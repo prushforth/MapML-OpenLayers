@@ -7,7 +7,7 @@ reference implementation. Unlike the [MapML-MapLibre](https://github.com/prushfo
 port, this project aims to **adhere closely to the MapML.js source code**: wherever
 possible, files here mirror their MapML.js counterparts one-to-one so the two trees
 can be compared side by side. The expectation is that many core Leaflet abstractions
-have near-direct equivalents in OpenLayers 10.
+have close equivalents in OpenLayers 10.
 
 This port follows **OpenLayers' own code conventions**: ESM JavaScript with JSDoc
 type annotations (not TypeScript), formatted with Prettier and linted with ESLint.

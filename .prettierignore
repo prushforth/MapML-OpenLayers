@@ -1,0 +1,11 @@
+dist
+test-results
+playwright-report
+coverage
+package-lock.json
+# Prettier only manages JS and CSS in this project.
+**/*.md
+**/*.html
+**/*.json
+**/*.yml
+**/*.yaml

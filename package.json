@@ -18,9 +18,40 @@
     "url": "git+https://github.com/prushforth/MapML-OpenLayers.git"
   },
   "type": "module",
-  "scripts": {},
+  "main": "./dist/mapml-ol.js",
+  "module": "./dist/mapml-ol.js",
+  "exports": {
+    ".": {
+      "import": "./dist/mapml-ol.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{js,css}\"",
+    "format:check": "prettier --check \"**/*.{js,css}\""
+  },
+  "dependencies": {
+    "proj4": "^2.15.0"
+  },
   "devDependencies": {
-    "ol": "^10.10.0"
+    "@eslint/js": "^9.15.0",
+    "@playwright/test": "^1.61.1",
+    "eslint": "^9.15.0",
+    "eslint-config-prettier": "^9.1.0",
+    "globals": "^15.12.0",
+    "ol": "^10.10.0",
+    "playwright": "^1.61.1",
+    "prettier": "^3.3.3",
+    "vite": "^6.0.0"
   },
   "license": "MIT"
 }
