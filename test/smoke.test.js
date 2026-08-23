@@ -23,4 +23,15 @@ test.describe('Phase 0 scaffold', () => {
     });
     expect(hasContainer).toBe(true);
   });
+
+  test('mapml-viewer creates an OpenLayers map', async ({ page }) => {
+    await page.goto('/demo/', { waitUntil: 'load' });
+    const hasViewport = await page.evaluate(() => {
+      const el = document.querySelector('mapml-viewer');
+      return Boolean(
+        el?.shadowRoot?.querySelector('.mapml-container .ol-viewport')
+      );
+    });
+    expect(hasViewport).toBe(true);
+  });
 });

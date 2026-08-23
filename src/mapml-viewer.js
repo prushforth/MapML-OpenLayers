@@ -1,21 +1,63 @@
 /**
  * `<mapml-viewer>` — root MapML map container.
  *
- * Phase 0 scaffold: registers the custom element and renders an empty
- * shadow-root container. The OpenLayers `Map`/`View` are wired in Phase 1.
+ * Phase 1: creates a native OpenLayers `Map` + `View` in the projection named
+ * by the `projection` attribute, using the resolutions/extent derived from the
+ * `M[projection]` tables (see mapml/geo/crs/olcrs.js). Method names mirror
+ * MapML.js's viewer (`_initShadowRoot`, `_createMap`) to keep the two ports
+ * diffable; the Leaflet `L.map(...)` call becomes an `ol/Map` + `View`.
+ *
+ * Controls, history, layer wiring and map-caption/locale handling are ported
+ * in later phases.
  */
+import Map from 'ol/Map.js';
+import View from 'ol/View.js';
+import { transform } from 'ol/proj.js';
+import olCss from 'ol/ol.css?inline';
+
+import './mapml/GlobalM.js';
+import { getProjection } from './mapml/geo/crs/olcrs.js';
+
+const DEFAULT_PROJECTION = 'OSMTILE';
+
 export class HTMLMapmlViewerElement extends HTMLElement {
   static get observedAttributes() {
     return ['lat', 'lon', 'zoom', 'projection', 'controls'];
   }
 
+  get projection() {
+    return this.getAttribute('projection') || DEFAULT_PROJECTION;
+  }
+  get lat() {
+    return +(this.getAttribute('lat') || 0);
+  }
+  get lon() {
+    return +(this.getAttribute('lon') || 0);
+  }
+  get zoom() {
+    return +(this.getAttribute('zoom') || 0);
+  }
+
   connectedCallback() {
-    if (this._container) {
+    if (this._map) {
       return;
     }
-    const shadow = this.attachShadow({ mode: 'open' });
+    this._initShadowRoot();
+    this._createMap();
+  }
+
+  disconnectedCallback() {
+    if (this._map) {
+      this._map.setTarget(null);
+      this._map = null;
+    }
+  }
+
+  _initShadowRoot() {
+    const shadow = this.shadowRoot || this.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = [
+      olCss,
       ':host { display: inline-block; contain: content; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
@@ -23,6 +65,32 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     container.className = 'mapml-container';
     shadow.append(style, container);
     this._container = container;
+  }
+
+  _createMap() {
+    if (this._map) {
+      return;
+    }
+    const mProj = window.M[this.projection];
+    const projection = getProjection(mProj);
+    // View center is in the view projection's units; attributes are lon/lat.
+    const center = transform(
+      [this.lon, this.lat],
+      'EPSG:4326',
+      projection.getCode()
+    );
+    this._view = new View({
+      projection,
+      center,
+      zoom: this.zoom,
+      resolutions: mProj.options.resolutions
+    });
+    this._map = new Map({
+      target: this._container,
+      view: this._view,
+      controls: [],
+      layers: []
+    });
   }
 }
 
