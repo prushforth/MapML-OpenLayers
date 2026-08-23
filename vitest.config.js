@@ -1,0 +1,13 @@
+import { defineConfig } from 'vitest/config';
+
+/**
+ * Vitest runs the fast unit tests for the framework-agnostic geometry shims
+ * (`src/mapml/geometry`, `src/mapml/geo`) and other pure-logic modules. These
+ * live under `test/unit/`; Playwright owns everything else in `test/`.
+ */
+export default defineConfig({
+  test: {
+    include: ['test/unit/**/*.test.js'],
+    environment: 'node'
+  }
+});
