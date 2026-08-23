@@ -1,3 +1,3 @@
-import { MapViewer } from './mapml-viewer.js';
+import { HTMLMapmlViewerElement } from './mapml-viewer.js';
 
-export { MapViewer };
+export { HTMLMapmlViewerElement };

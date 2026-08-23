@@ -4,7 +4,7 @@
  * Phase 0 scaffold: registers the custom element and renders an empty
  * shadow-root container. The OpenLayers `Map`/`View` are wired in Phase 1.
  */
-export class MapViewer extends HTMLElement {
+export class HTMLMapmlViewerElement extends HTMLElement {
   static get observedAttributes() {
     return ['lat', 'lon', 'zoom', 'projection', 'controls'];
   }
@@ -27,5 +27,5 @@ export class MapViewer extends HTMLElement {
 }
 
 if (!customElements.get('mapml-viewer')) {
-  customElements.define('mapml-viewer', MapViewer);
+  customElements.define('mapml-viewer', HTMLMapmlViewerElement);
 }
