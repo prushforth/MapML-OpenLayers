@@ -151,13 +151,14 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       zoom: this.zoom,
       resolutions: mProj.options.resolutions
     });
+    this._attributionControl = new AttributionControl();
     this._map = new Map({
       target: this._container,
       view: this._view,
       // Attribution is always present (mirrors MapML.js); tile sources feed it
       // via <map-link rel="license"> extracted in map-link. The circular
       // info-outline disclosure widget starts collapsed.
-      controls: [new AttributionControl()],
+      controls: [this._attributionControl],
       layers: []
     });
     // Optional controls are gated on the `controls` attribute (mirrors
@@ -224,6 +225,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     }
     this._layerControl = new LayerControl(this);
     this._map.addControl(this._layerControl);
+    // Keep attribution last so it follows the layer control in the tab order.
+    const attrEl = this._attributionControl.element;
+    attrEl.parentNode?.appendChild(attrEl);
   }
   _uninstallControls() {
     if (this._layerControl) {

@@ -80,3 +80,26 @@ test('settings panel reveals the nested extent sublayer', async ({ page }) => {
   ).not.toHaveAttribute('hidden', '');
   await expect(firstItem.locator('fieldset.mapml-layer-extent')).toHaveCount(1);
 });
+
+test('the attribution control follows the layer control in the tab order', async ({
+  page
+}) => {
+  const order = await page.evaluate(() => {
+    const parent = document
+      .querySelector('mapml-viewer')
+      .shadowRoot.querySelector('.ol-overlaycontainer-stopevent');
+    return Array.from(parent.children).map((c) => c.className.split(' ')[0]);
+  });
+  const layerIndex = order.indexOf('mapml-layer-control');
+  const attrIndex = order.indexOf('ol-attribution');
+  expect(layerIndex).toBeGreaterThanOrEqual(0);
+  expect(attrIndex).toBeGreaterThan(layerIndex);
+  // The disclosure button stays keyboard-reachable.
+  const tabIndex = await page.evaluate(
+    () =>
+      document
+        .querySelector('mapml-viewer')
+        .shadowRoot.querySelector('.ol-attribution button').tabIndex
+  );
+  expect(tabIndex).toBe(0);
+});
