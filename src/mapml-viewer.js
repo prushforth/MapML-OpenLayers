@@ -22,6 +22,8 @@ import { layerControlCss } from './mapml/control/layerControl.css.js';
 import { AttributionControl } from './mapml/control/AttributionControl.js';
 import { attributionControlCss } from './mapml/control/attributionControl.css.js';
 import { MapHistory } from './mapml/handlers/MapHistory.js';
+import { ContextMenu } from './mapml/handlers/ContextMenu.js';
+import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
@@ -32,7 +34,12 @@ const DEFAULT_LOCALE = {
   lmLayerSettings: 'Layer settings',
   lmRemoveExtent: 'Remove sublayer',
   lmExtentSettings: 'Sublayer settings',
-  lcOpacity: 'Opacity'
+  lcOpacity: 'Opacity',
+  cmBack: 'Back',
+  cmForward: 'Forward',
+  cmReload: 'Reload',
+  btnFullScreen: 'View fullscreen',
+  btnExitFullScreen: 'Exit fullscreen'
 };
 
 export class HTMLMapmlViewerElement extends HTMLElement {
@@ -84,6 +91,10 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     if (this._map) {
       return;
     }
+    // Focusable so keyboard shortcuts (context menu, history) reach the viewer.
+    if (!this.hasAttribute('tabindex')) {
+      this.setAttribute('tabindex', '0');
+    }
     this._initShadowRoot();
     this._createMap();
     this._resolveReady(this._map);
@@ -95,6 +106,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         'fullscreenchange',
         this._onFullscreenChange
       );
+      this._contextMenu?.destroy();
+      this._contextMenu = null;
       this._history?.disable();
       this._history = null;
       this._map.setTarget(null);
@@ -109,6 +122,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       olCss,
       layerControlCss,
       attributionControlCss,
+      contextMenuCss,
       ':host { display: inline-block; contain: content; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
@@ -149,6 +163,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._map.addControl(this._layerControl);
     this._history = new MapHistory(this._map);
     this._history.enable();
+    this._contextMenu = new ContextMenu(this);
     // Keep the map sized to its container when entering/leaving fullscreen.
     this._onFullscreenChange = () => this._map?.updateSize();
     document.addEventListener('fullscreenchange', this._onFullscreenChange);

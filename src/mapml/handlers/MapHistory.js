@@ -58,13 +58,29 @@ export class MapHistory {
       this._traversalCall--;
       return;
     }
+    const location = this._snapshot();
+    // OpenLayers can emit a `moveend` right after the first render that
+    // reports the same view as the initial reset() snapshot; skip such
+    // no-op moves so they don't spuriously enable Back/Reload.
+    const current = this._history[this._historyIndex];
+    if (current && this._sameLocation(current, location)) {
+      return;
+    }
     this._historyIndex++;
-    this._history.splice(this._historyIndex, 0, this._snapshot());
+    this._history.splice(this._historyIndex, 0, location);
     // Panning/zooming while inside the history truncates the future.
     if (this._historyIndex + 1 !== this._history.length) {
       this._history.length = this._historyIndex + 1;
     }
     this._notify();
+  }
+
+  _sameLocation(a, b) {
+    return (
+      a.zoom === b.zoom &&
+      a.center?.[0] === b.center?.[0] &&
+      a.center?.[1] === b.center?.[1]
+    );
   }
 
   back() {
