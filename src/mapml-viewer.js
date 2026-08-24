@@ -12,7 +12,6 @@
  */
 import Map from 'ol/Map.js';
 import View from 'ol/View.js';
-import Attribution from 'ol/control/Attribution.js';
 import { transform } from 'ol/proj.js';
 import olCss from 'ol/ol.css?inline';
 
@@ -20,6 +19,8 @@ import './mapml/GlobalM.js';
 import { getProjection } from './mapml/geo/crs/olcrs.js';
 import { LayerControl } from './mapml/control/LayerControl.js';
 import { layerControlCss } from './mapml/control/layerControl.css.js';
+import { AttributionControl } from './mapml/control/AttributionControl.js';
+import { attributionControlCss } from './mapml/control/attributionControl.css.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
@@ -100,6 +101,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     style.textContent = [
       olCss,
       layerControlCss,
+      attributionControlCss,
       ':host { display: inline-block; contain: content; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
@@ -131,8 +133,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       target: this._container,
       view: this._view,
       // Attribution is always present (mirrors MapML.js); tile sources feed it
-      // via <map-link rel="license"> extracted in map-link.
-      controls: [new Attribution({ collapsible: false })],
+      // via <map-link rel="license"> extracted in map-link. The circular
+      // info-outline disclosure widget starts collapsed.
+      controls: [new AttributionControl()],
       layers: []
     });
     this._layerControl = new LayerControl(this);

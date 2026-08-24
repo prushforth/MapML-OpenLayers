@@ -30,8 +30,29 @@ test.beforeEach(async ({ page }) => {
 test('renders the license link in the attribution control', async ({
   page
 }) => {
-  const link = page.locator('.ol-attribution a');
+  const link = page.locator(
+    '.ol-attribution a[href="https://example.test/copyright"]'
+  );
   await expect(link).toHaveText('© Example contributors');
-  await expect(link).toHaveAttribute('href', 'https://example.test/copyright');
   await expect(link).toHaveAttribute('target', '_blank');
+});
+
+test('prepends the fixed Maps for HTML Community Group attribution', async ({
+  page
+}) => {
+  const cgLink = page.locator(
+    '.ol-attribution a[href="https://www.w3.org/community/maps4html/"]'
+  );
+  await expect(cgLink).toHaveText('Maps for HTML Community Group');
+  // The fixed prefix is forced left-most, ahead of the source license.
+  const firstItem = page.locator('.ol-attribution ul li').first();
+  await expect(firstItem.locator('a')).toHaveAttribute(
+    'href',
+    'https://www.w3.org/community/maps4html/'
+  );
+});
+
+test('collapses to a circular disclosure button', async ({ page }) => {
+  await expect(page.locator('.ol-attribution')).toHaveClass(/ol-collapsed/);
+  await expect(page.locator('.ol-attribution button')).toBeVisible();
 });
