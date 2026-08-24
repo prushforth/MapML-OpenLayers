@@ -24,6 +24,9 @@
  *     - F → toggle fullscreen
  *     - Escape / ContextMenu → close
  */
+import KeyboardPan from 'ol/interaction/KeyboardPan.js';
+import KeyboardZoom from 'ol/interaction/KeyboardZoom.js';
+
 export class ContextMenu {
   constructor(viewer) {
     this._viewer = viewer;
@@ -174,6 +177,9 @@ export class ContextMenu {
     this._updateEnabledState();
     this._wasOpenedByKeyboard = byKeyboard;
     this._menu.hidden = false;
+    // Suspend OpenLayers' arrow-key pan/zoom so navigation keys reach the menu
+    // rather than moving the map (they act on any non-editable focus).
+    this._suspendMapKeyboard();
 
     const size = this._map.getSize() ?? [0, 0];
     const maxX = Math.max(0, size[0] - this._menu.offsetWidth - 2);
@@ -191,10 +197,32 @@ export class ContextMenu {
   close() {
     if (this._menu.hidden) return;
     this._menu.hidden = true;
+    this._restoreMapKeyboard();
     if (this._wasOpenedByKeyboard) {
       this._viewer.focus?.();
     }
     this._wasOpenedByKeyboard = false;
+  }
+
+  _suspendMapKeyboard() {
+    this._suspendedInteractions = [];
+    this._map.getInteractions().forEach((interaction) => {
+      if (
+        (interaction instanceof KeyboardPan ||
+          interaction instanceof KeyboardZoom) &&
+        interaction.getActive()
+      ) {
+        interaction.setActive(false);
+        this._suspendedInteractions.push(interaction);
+      }
+    });
+  }
+
+  _restoreMapKeyboard() {
+    this._suspendedInteractions?.forEach((interaction) =>
+      interaction.setActive(true)
+    );
+    this._suspendedInteractions = [];
   }
 
   _onMapContextMenu(evt) {
