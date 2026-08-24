@@ -58,4 +58,9 @@ img.mapml-ol-logo {
   vertical-align: middle;
   margin-right: 2px;
 }
+
+/* W3C Community Group badge aligned with its adjacent text. */
+img.mapml-cg-logo {
+  vertical-align: middle;
+}
 `;
