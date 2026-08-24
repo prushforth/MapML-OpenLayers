@@ -21,6 +21,7 @@ import { LayerControl } from './mapml/control/LayerControl.js';
 import { layerControlCss } from './mapml/control/layerControl.css.js';
 import { AttributionControl } from './mapml/control/AttributionControl.js';
 import { attributionControlCss } from './mapml/control/attributionControl.css.js';
+import { MapHistory } from './mapml/handlers/MapHistory.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
@@ -90,6 +91,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   disconnectedCallback() {
     if (this._map) {
+      this._history?.disable();
+      this._history = null;
       this._map.setTarget(null);
       this._map = null;
     }
@@ -140,6 +143,21 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     });
     this._layerControl = new LayerControl(this);
     this._map.addControl(this._layerControl);
+    this._history = new MapHistory(this._map);
+    this._history.enable();
+  }
+
+  // Navigation history API (mirrors MapML.js's viewer back/forward/reload).
+  back() {
+    this._history?.back();
+  }
+
+  forward() {
+    this._history?.forward();
+  }
+
+  reload() {
+    this._history?.reload();
   }
 }
 
