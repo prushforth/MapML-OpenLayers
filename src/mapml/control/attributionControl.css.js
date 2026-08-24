@@ -50,4 +50,12 @@ export const attributionControlCss = /* css */ `
 .ol-attribution ul li:not(:last-child)::after {
   content: ' | ';
 }
+
+/* OpenLayers brand mark sized inline in the openlayers.org attribution link. */
+img.mapml-ol-logo {
+  height: 16px;
+  width: auto;
+  vertical-align: middle;
+  margin-right: 2px;
+}
 `;

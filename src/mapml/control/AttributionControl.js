@@ -28,6 +28,22 @@ const MAPS4HTML_ATTRIBUTION_HTML =
   `<img src="${MAPS4HTML_W3CCG_ICON}" style="position: relative; top: 5px" alt="W3C Community and Business Groups logo"> ` +
   `<a href="https://www.w3.org/community/maps4html/" target="_blank" rel="noopener">Maps for HTML Community Group</a>`;
 
+// OpenLayers three-diamond brand mark (openlayers.org logo, base64 SVG), inlined
+// so the attribution has no network dependency. Rendered inside the permanent
+// openlayers.org link, to the right of the Maps4HTML entry.
+const OPENLAYERS_LOGO_ICON =
+  'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiPiA8ZGVmcz4gPGcgaWQ9ImxheWVyIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg1MCA1MCkiPiA8ZyB0cmFuc2Zvcm09InNjYWxlKDAuNzA3MSAwLjUpIj4gPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTUwIC01MCkiPiA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgcng9IjE1IiB0cmFuc2Zvcm09InJvdGF0ZSg0NSA1MCA1MCkiIC8+IDwvZz4gPC9nPiA8L2c+IDwvZGVmcz4gPGcgZmlsbD0iIzMzMzMzMyIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAxMCkiPiA8dXNlIHhsaW5rOmhyZWY9IiNsYXllciIvPiA8L2c+IDxnIGZpbGw9IiNGRkZGRkYiPiA8dXNlIHhsaW5rOmhyZWY9IiNsYXllciIvPiA8L2c+IDxnIGZpbGw9IiMwMEFBRkYiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAgLTEwKSI+IDx1c2UgeGxpbms6aHJlZj0iI2xheWVyIi8+IDwvZz48L3N2Zz4=';
+
+const OPENLAYERS_ATTRIBUTION_HTML =
+  `<a href="https://openlayers.org/" target="_blank" rel="noopener" title="OpenLayers">` +
+  `<img src="${OPENLAYERS_LOGO_ICON}" class="mapml-ol-logo" alt="">OpenLayers</a>`;
+
+// Fixed, always-present attributions in display order (left-to-right).
+const FIXED_ATTRIBUTIONS = [
+  MAPS4HTML_ATTRIBUTION_HTML,
+  OPENLAYERS_ATTRIBUTION_HTML
+];
+
 export class AttributionControl extends Attribution {
   constructor(options = {}) {
     super({
@@ -39,12 +55,13 @@ export class AttributionControl extends Attribution {
     });
   }
 
-  // Force the fixed W3C CG prefix left-most, then the source attributions in
-  // insertion order. Overrides OL's private hook (mirrors MapML-MapLibre).
+  // Force the fixed prefixes (W3C CG, then OpenLayers) left-most, then the
+  // source attributions in insertion order. Overrides OL's private hook
+  // (mirrors MapML-MapLibre).
   collectSourceAttributions_(frameState) {
     const sources = super
       .collectSourceAttributions_(frameState)
-      .filter((a) => a !== MAPS4HTML_ATTRIBUTION_HTML);
-    return [MAPS4HTML_ATTRIBUTION_HTML, ...sources];
+      .filter((a) => !FIXED_ATTRIBUTIONS.includes(a));
+    return [...FIXED_ATTRIBUTIONS, ...sources];
   }
 }

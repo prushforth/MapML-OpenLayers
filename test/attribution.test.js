@@ -52,6 +52,20 @@ test('prepends the fixed Maps for HTML Community Group attribution', async ({
   );
 });
 
+test('includes the permanent OpenLayers link with its logo', async ({
+  page
+}) => {
+  const olLink = page.locator(
+    '.ol-attribution a[href="https://openlayers.org/"]'
+  );
+  await expect(olLink).toHaveText('OpenLayers');
+  await expect(olLink).toHaveAttribute('target', '_blank');
+  await expect(olLink.locator('img.mapml-ol-logo')).toHaveCount(1);
+  // OpenLayers sits between the CG prefix and the source license.
+  const items = page.locator('.ol-attribution ul li a');
+  await expect(items.nth(1)).toHaveAttribute('href', 'https://openlayers.org/');
+});
+
 test('collapses to a circular disclosure button', async ({ page }) => {
   await expect(page.locator('.ol-attribution')).toHaveClass(/ol-collapsed/);
   await expect(page.locator('.ol-attribution button')).toBeVisible();
