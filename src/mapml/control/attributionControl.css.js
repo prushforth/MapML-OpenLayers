@@ -21,6 +21,11 @@ export const attributionControlCss = /* css */ `
   border-radius: 50%;
 }
 
+/* Expanded: round the corners of the attribution row's background. */
+.ol-attribution:not(.ol-collapsed) {
+  border-radius: 4px;
+}
+
 .ol-attribution button {
   background-color: #fff;
   /* MapML.js info-outline glyph (Material Design), baked to #000 fill. */
@@ -36,5 +41,11 @@ export const attributionControlCss = /* css */ `
 /* Hide the (emptied) OL expand/collapse label spans — the icon is the button. */
 .ol-attribution button span {
   display: none;
+}
+
+/* Separate entries with a pipe (MapML.js / MapLibre parity); OL defaults to a
+   plain space. */
+.ol-attribution ul li:not(:last-child)::after {
+  content: ' | ';
 }
 `;
