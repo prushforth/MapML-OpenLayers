@@ -25,6 +25,23 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     return ['lat', 'lon', 'zoom', 'projection', 'controls'];
   }
 
+  constructor() {
+    super();
+    // Resolved once _createMap() has run, so children (which upgrade before
+    // the parent's connectedCallback) can await the map before adding layers.
+    this._ready = new Promise((resolve) => {
+      this._resolveReady = resolve;
+    });
+  }
+
+  get map() {
+    return this._map;
+  }
+
+  whenReady() {
+    return this._ready;
+  }
+
   get projection() {
     return this.getAttribute('projection') || DEFAULT_PROJECTION;
   }
@@ -44,6 +61,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     }
     this._initShadowRoot();
     this._createMap();
+    this._resolveReady(this._map);
   }
 
   disconnectedCallback() {
