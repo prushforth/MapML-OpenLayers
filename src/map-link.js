@@ -102,11 +102,47 @@ export class HTMLLinkElement extends HTMLElement {
     return url;
   }
 
-  // Attribution comes from a rel="license" link's title in the parent layer.
+  // Build attribution HTML from the owning layer's `<map-link rel="license">`
+  // children. MapML conveys attribution through license links (per the
+  // `<map-link>` spec) rather than an `attribution=` attribute. Multiple
+  // license links are joined with `; `.
   _attribution() {
-    const license = this.closest('map-layer')?.querySelector(
-      'map-link[rel="license"]'
-    );
-    return license?.getAttribute('title') || undefined;
+    const layer = this.closest('map-layer');
+    if (!layer) {
+      return undefined;
+    }
+    const parts = [];
+    for (const child of layer.children) {
+      if (child.tagName.toLowerCase() !== 'map-link') {
+        continue;
+      }
+      if ((child.getAttribute('rel') || '').toLowerCase() !== 'license') {
+        continue;
+      }
+      const title = child.getAttribute('title') || '';
+      const href = child.getAttribute('href') || '';
+      if (!title && !href) {
+        continue;
+      }
+      parts.push(formatLicenseLink(title, href));
+    }
+    return parts.length > 0 ? parts.join('; ') : undefined;
   }
+}
+
+function formatLicenseLink(title, href) {
+  const text = escapeHtml(title || href);
+  if (!href) {
+    return text;
+  }
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${text}</a>`;
+}
+
+function escapeHtml(s) {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

@@ -21,6 +21,11 @@ export const layerControlCss = /* css */ `
   top: 0.5em;
   right: 0.5em;
   z-index: 1;
+  /* Leaflet's default UI font, normally set on .leaflet-container by leaflet.css
+     (which we don't ship in the OL port). */
+  font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  line-height: 1.5;
   color: #333;
   background-color: #fff;
   border: 1px solid #e3e3e3;

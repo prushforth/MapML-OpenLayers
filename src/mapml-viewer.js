@@ -12,6 +12,7 @@
  */
 import Map from 'ol/Map.js';
 import View from 'ol/View.js';
+import Attribution from 'ol/control/Attribution.js';
 import { transform } from 'ol/proj.js';
 import olCss from 'ol/ol.css?inline';
 
@@ -129,7 +130,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._map = new Map({
       target: this._container,
       view: this._view,
-      controls: [],
+      // Attribution is always present (mirrors MapML.js); tile sources feed it
+      // via <map-link rel="license"> extracted in map-link.
+      controls: [new Attribution({ collapsible: false })],
       layers: []
     });
     this._layerControl = new LayerControl(this);
