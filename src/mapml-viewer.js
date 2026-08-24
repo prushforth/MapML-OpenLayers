@@ -29,22 +29,6 @@ import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
-// Default UI strings for the layer control. Sourced from mapml-extension's
-// locale bundles in a later i18n phase; hard-coded English for now.
-const DEFAULT_LOCALE = {
-  lmRemoveLayer: 'Remove layer',
-  lmLayerSettings: 'Layer settings',
-  lmRemoveExtent: 'Remove sublayer',
-  lmExtentSettings: 'Sublayer settings',
-  lcOpacity: 'Opacity',
-  cmBack: 'Back',
-  cmForward: 'Forward',
-  cmReload: 'Reload',
-  cmToggleControls: 'Toggle Controls',
-  btnFullScreen: 'View fullscreen',
-  btnExitFullScreen: 'Exit fullscreen'
-};
-
 export class HTMLMapmlViewerElement extends HTMLElement {
   static get observedAttributes() {
     return ['lat', 'lon', 'zoom', 'projection', 'controls'];
@@ -63,9 +47,22 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     return this._map;
   }
 
-  // UI strings for the viewer chrome (layer control, etc.).
+  // UI strings for the viewer chrome (layer control, context menu, etc.),
+  // resolved from the element's `:lang()` by _setLocale(). Falls back to the
+  // browser-picked default before connection.
   get locale() {
-    return DEFAULT_LOCALE;
+    return this._locale || window.M.options.locale;
+  }
+
+  _setLocale() {
+    if (this.closest(':lang(fr)') === this) {
+      this._locale = window.M.options.localeFr;
+    } else if (this.closest(':lang(en)') === this) {
+      this._locale = window.M.options.localeEn;
+    } else {
+      // "browser" locale
+      this._locale = window.M.options.locale;
+    }
   }
 
   // The direct-child <map-layer> elements, in DOM order.
@@ -98,6 +95,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     if (!this.hasAttribute('tabindex')) {
       this.setAttribute('tabindex', '0');
     }
+    this._setLocale();
     this._initShadowRoot();
     this._createMap();
     this._resolveReady(this._map);

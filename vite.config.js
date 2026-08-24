@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
+import loadLocalePlugin from './load-locales.js';
 
 export default defineConfig(({ command }) => ({
+  plugins: [loadLocalePlugin()],
   build:
     command === 'build'
       ? {

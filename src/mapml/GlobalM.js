@@ -7,17 +7,26 @@ import { toBounds as bounds } from './geometry/Bounds.js';
 import { toPoint as point } from './geometry/Point.js';
 import { toLatLngBounds as latLngBounds } from './geo/LatLngBounds.js';
 import Proj from './geo/crs/Proj.js';
+import { Options } from './DefaultMapOptions.js';
 // TODO(later phases): restore ported imports as they land:
 //   QueryHandler, ContextMenu, AnnounceMovement, FeatureIndex (handlers),
-//   Util (utils/Util.js), Options (DefaultMapOptions.js), keyboard.js.
+//   Util (utils/Util.js), keyboard.js.
 
-(function (window) {
+(function (window, document) {
   let M = {};
   window.M = M;
   M.mime = 'text/mapml';
 
-  // TODO(phase 10): port DefaultMapOptions.js + mapml-extension locale wiring
-  // and restore `M.options` (map-options parsing + localeEn deep copy).
+  let mapOptions = document.head.querySelector('map-options');
+  // key fact is that M.options now refers to the Options object, it's not copied
+  M.options = Options;
+  // make a DEEP copy of the default locale strings under a new name localeEn
+  // to support gcds-map
+  M.options.localeEn = JSON.parse(JSON.stringify(Options.locale));
+  // if there's a locale field in mapOptions.innerHTML, it will overwrite the
+  // field of the same name in M.options
+  if (mapOptions)
+    M.options = Object.assign(M.options, JSON.parse(mapOptions.innerHTML));
 
   // see https://leafletjs.com/reference-1.5.0.html#crs-l-crs-base
   // "new classes can't inherit from (CRS), and methods can't be added
@@ -714,5 +723,5 @@ import Proj from './geo/crs/Proj.js';
   M.FALLBACK_PROJECTION = 'OSMTILE';
   M.FALLBACK_CS = 'TILEMATRIX';
   M.BLANK_TT_TREF = 'mapmltemplatedtileplaceholder';
-})(window);
+})(window, document);
 export default window.M;

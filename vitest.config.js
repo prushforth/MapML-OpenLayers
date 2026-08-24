@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import loadLocalePlugin from './load-locales.js';
 
 /**
  * Vitest runs the fast unit tests for the framework-agnostic geometry shims
@@ -6,6 +7,7 @@ import { defineConfig } from 'vitest/config';
  * live under `test/unit/`; Playwright owns everything else in `test/`.
  */
 export default defineConfig({
+  plugins: [loadLocalePlugin()],
   test: {
     include: ['test/unit/**/*.test.js'],
     environment: 'node'
