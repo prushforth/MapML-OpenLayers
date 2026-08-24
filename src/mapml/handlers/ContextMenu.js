@@ -97,10 +97,25 @@ export class ContextMenu {
         label: L.btnFullScreen,
         kbd: 'F',
         run: () => this._viewer.toggleFullScreen()
+      },
+      { separator: true },
+      {
+        id: 'toggle-controls',
+        label: L.cmToggleControls,
+        kbd: 'T',
+        run: () => this._viewer.toggleControls()
       }
     ];
 
-    this._items = defs.map((def) => {
+    this._items = [];
+    for (const def of defs) {
+      if (def.separator) {
+        const sep = document.createElement('div');
+        sep.className = 'mapml-contextmenu-separator';
+        sep.setAttribute('role', 'separator');
+        this._menu.appendChild(sep);
+        continue;
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mapml-contextmenu-item';
@@ -114,12 +129,12 @@ export class ContextMenu {
         this.close();
       });
       this._menu.appendChild(btn);
-      return {
+      this._items.push({
         el: btn,
         id: def.id,
         isEnabled: def.isEnabled ?? (() => true)
-      };
-    });
+      });
+    }
   }
 
   _historyState() {
@@ -233,6 +248,12 @@ export class ContextMenu {
       this.close();
       return true;
     }
+    if (e.code === 'KeyT') {
+      e.preventDefault();
+      this._viewer.toggleControls();
+      this.close();
+      return true;
+    }
     return false;
   }
 
@@ -309,6 +330,7 @@ export class ContextMenu {
         return;
       }
       case 'KeyF':
+      case 'KeyT':
         this._handleMenuLetterShortcut(e);
         return;
     }

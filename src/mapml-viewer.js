@@ -38,6 +38,7 @@ const DEFAULT_LOCALE = {
   cmBack: 'Back',
   cmForward: 'Forward',
   cmReload: 'Reload',
+  cmToggleControls: 'Toggle Controls',
   btnFullScreen: 'View fullscreen',
   btnExitFullScreen: 'Exit fullscreen'
 };
@@ -159,8 +160,12 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       controls: [new AttributionControl()],
       layers: []
     });
-    this._layerControl = new LayerControl(this);
-    this._map.addControl(this._layerControl);
+    // Optional controls are gated on the `controls` attribute (mirrors
+    // MapML.js). Attribution is sacred and lives outside this path so authors
+    // cannot suppress the data-licensing UI.
+    if (this.controls) {
+      this._installControls();
+    }
     this._history = new MapHistory(this._map);
     this._history.enable();
     this._contextMenu = new ContextMenu(this);
@@ -180,6 +185,51 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   reload() {
     this._history?.reload();
+  }
+
+  // Whether the optional controls (currently the layer control) are shown.
+  // Presence of the `controls` attribute gates them, mirroring MapML.js.
+  get controls() {
+    return this.hasAttribute('controls');
+  }
+  set controls(value) {
+    if (value) {
+      this.setAttribute('controls', '');
+    } else {
+      this.removeAttribute('controls');
+    }
+  }
+
+  // Flip control visibility. Mirrors MapML.js's _toggleControls (which flips
+  // mapEl.controls); the attribute observer installs/uninstalls the controls.
+  toggleControls() {
+    this.controls = !this.controls;
+  }
+
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (name !== 'controls' || !this._map) {
+      return;
+    }
+    if (oldValue === null && newValue !== null) {
+      this._installControls();
+    } else if (oldValue !== null && newValue === null) {
+      this._uninstallControls();
+    }
+  }
+
+  // Install/uninstall the optional controls. Attribution is untouched.
+  _installControls() {
+    if (this._layerControl) {
+      return;
+    }
+    this._layerControl = new LayerControl(this);
+    this._map.addControl(this._layerControl);
+  }
+  _uninstallControls() {
+    if (this._layerControl) {
+      this._map.removeControl(this._layerControl);
+      this._layerControl = null;
+    }
   }
 
   // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
