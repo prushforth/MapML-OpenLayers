@@ -91,6 +91,10 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   disconnectedCallback() {
     if (this._map) {
+      document.removeEventListener(
+        'fullscreenchange',
+        this._onFullscreenChange
+      );
       this._history?.disable();
       this._history = null;
       this._map.setTarget(null);
@@ -145,6 +149,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._map.addControl(this._layerControl);
     this._history = new MapHistory(this._map);
     this._history.enable();
+    // Keep the map sized to its container when entering/leaving fullscreen.
+    this._onFullscreenChange = () => this._map?.updateSize();
+    document.addEventListener('fullscreenchange', this._onFullscreenChange);
   }
 
   // Navigation history API (mirrors MapML.js's viewer back/forward/reload).
@@ -158,6 +165,19 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   reload() {
     this._history?.reload();
+  }
+
+  // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
+  // fullscreen plugin (`map.toggleFullscreen()`); OpenLayers ships no such
+  // helper, so drive the standard Fullscreen API on the host element. Like
+  // MapML.js there is no corner button — fullscreen is reached from the
+  // context menu / keyboard only.
+  toggleFullScreen() {
+    if (document.fullscreenElement === this) {
+      document.exitFullscreen?.();
+    } else {
+      this.requestFullscreen?.();
+    }
   }
 }
 
