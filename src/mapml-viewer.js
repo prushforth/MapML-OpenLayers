@@ -12,6 +12,7 @@
  */
 import Map from 'ol/Map.js';
 import View from 'ol/View.js';
+import { defaults as defaultInteractions } from 'ol/interaction/defaults.js';
 import { transform } from 'ol/proj.js';
 import olCss from 'ol/ol.css?inline';
 
@@ -22,6 +23,7 @@ import { layerControlCss } from './mapml/control/layerControl.css.js';
 import { AttributionControl } from './mapml/control/AttributionControl.js';
 import { attributionControlCss } from './mapml/control/attributionControl.css.js';
 import { MapHistory } from './mapml/handlers/MapHistory.js';
+import { MapKeyboard } from './mapml/handlers/MapKeyboard.js';
 import { ContextMenu } from './mapml/handlers/ContextMenu.js';
 import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 
@@ -125,6 +127,10 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       attributionControlCss,
       contextMenuCss,
       ':host { display: inline-block; contain: content; }',
+      // Draw the keyboard focus ring on the map itself (focus lands on the
+      // host), inset so it frames the viewport rather than sitting outside it.
+      ':host(:focus) { outline: none; }',
+      ':host(:focus-visible) .mapml-container { outline: 3px solid #1a73e8; outline-offset: -3px; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
     const container = document.createElement('div');
@@ -159,6 +165,12 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       // via <map-link rel="license"> extracted in map-link. The circular
       // info-outline disclosure widget starts collapsed.
       controls: [this._attributionControl],
+      // Replace OpenLayers' split KeyboardPan/KeyboardZoom with a single
+      // MapML.js-style handler (Shift/Ctrl+Arrow pan modifiers, whole-level
+      // +/- zoom).
+      interactions: defaultInteractions({ keyboard: false }).extend([
+        new MapKeyboard()
+      ]),
       layers: []
     });
     // Optional controls are gated on the `controls` attribute (mirrors

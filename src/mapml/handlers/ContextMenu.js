@@ -24,8 +24,7 @@
  *     - F → toggle fullscreen
  *     - Escape / ContextMenu → close
  */
-import KeyboardPan from 'ol/interaction/KeyboardPan.js';
-import KeyboardZoom from 'ol/interaction/KeyboardZoom.js';
+import { MapKeyboard } from './MapKeyboard.js';
 
 export class ContextMenu {
   constructor(viewer) {
@@ -207,11 +206,7 @@ export class ContextMenu {
   _suspendMapKeyboard() {
     this._suspendedInteractions = [];
     this._map.getInteractions().forEach((interaction) => {
-      if (
-        (interaction instanceof KeyboardPan ||
-          interaction instanceof KeyboardZoom) &&
-        interaction.getActive()
-      ) {
+      if (interaction instanceof MapKeyboard && interaction.getActive()) {
         interaction.setActive(false);
         this._suspendedInteractions.push(interaction);
       }
