@@ -17,8 +17,20 @@ import olCss from 'ol/ol.css?inline';
 
 import './mapml/GlobalM.js';
 import { getProjection } from './mapml/geo/crs/olcrs.js';
+import { LayerControl } from './mapml/control/LayerControl.js';
+import { layerControlCss } from './mapml/control/layerControl.css.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
+
+// Default UI strings for the layer control. Sourced from mapml-extension's
+// locale bundles in a later i18n phase; hard-coded English for now.
+const DEFAULT_LOCALE = {
+  lmRemoveLayer: 'Remove layer',
+  lmLayerSettings: 'Layer settings',
+  lmRemoveExtent: 'Remove sublayer',
+  lmExtentSettings: 'Sublayer settings',
+  lcOpacity: 'Opacity'
+};
 
 export class HTMLMapmlViewerElement extends HTMLElement {
   static get observedAttributes() {
@@ -36,6 +48,16 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   get map() {
     return this._map;
+  }
+
+  // UI strings for the viewer chrome (layer control, etc.).
+  get locale() {
+    return DEFAULT_LOCALE;
+  }
+
+  // The direct-child <map-layer> elements, in DOM order.
+  get layers() {
+    return Array.from(this.querySelectorAll(':scope > map-layer'));
   }
 
   whenReady() {
@@ -76,6 +98,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     const style = document.createElement('style');
     style.textContent = [
       olCss,
+      layerControlCss,
       ':host { display: inline-block; contain: content; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
@@ -109,6 +132,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       controls: [],
       layers: []
     });
+    this._layerControl = new LayerControl(this);
+    this._map.addControl(this._layerControl);
   }
 }
 
