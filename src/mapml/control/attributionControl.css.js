@@ -21,9 +21,11 @@ export const attributionControlCss = /* css */ `
   border-radius: 50%;
 }
 
-/* Expanded: round the corners of the attribution row's background. */
+/* Expanded: a tall white pill (MapML.js uses border-radius: 1.5em on a
+   30px-min-height bar, so the rounded right end wraps the info circle). */
 .ol-attribution:not(.ol-collapsed) {
-  border-radius: 4px;
+  border-radius: 1.5em;
+  min-height: 30px;
 }
 
 .ol-attribution button {
