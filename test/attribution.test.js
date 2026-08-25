@@ -44,9 +44,10 @@ test('prepends the fixed Maps for HTML Community Group attribution', async ({
     '.ol-attribution a[href="https://www.w3.org/community/maps4html/"]'
   );
   await expect(cgLink).toHaveText('Maps for HTML Community Group');
-  // The fixed prefix is forced left-most, ahead of the source license.
-  const firstItem = page.locator('.ol-attribution ul li').first();
-  await expect(firstItem.locator('a')).toHaveAttribute(
+  // The shortcuts button is left-most; the CG prefix is the first anchor,
+  // ahead of the source license.
+  const firstAnchor = page.locator('.ol-attribution ul li a').first();
+  await expect(firstAnchor).toHaveAttribute(
     'href',
     'https://www.w3.org/community/maps4html/'
   );
@@ -68,5 +69,39 @@ test('includes the permanent OpenLayers link with its logo', async ({
 
 test('collapses to a circular disclosure button', async ({ page }) => {
   await expect(page.locator('.ol-attribution')).toHaveClass(/ol-collapsed/);
-  await expect(page.locator('.ol-attribution button')).toBeVisible();
+  await expect(page.locator('.ol-attribution > button')).toBeVisible();
+});
+
+test('exposes a localized aria-label and role on the control', async ({
+  page
+}) => {
+  const control = page.locator('.ol-attribution');
+  await expect(control).toHaveAttribute('aria-label', 'Map data attribution');
+  await expect(control).toHaveAttribute('role', 'group');
+  // The toggle button's tooltip/aria-label are localized too (OL defaults
+  // both to 'Attributions').
+  const button = control.locator('> button');
+  await expect(button).toHaveAttribute('title', 'Map data attribution');
+  await expect(button).toHaveAttribute('aria-label', 'Map data attribution');
+});
+
+test('the keyboard-shortcuts button is left-most and opens the dialog', async ({
+  page
+}) => {
+  // The shortcuts button is the very first attribution entry.
+  const firstItem = page.locator('.ol-attribution ul li').first();
+  await expect(firstItem.locator('.shortcuts-button')).toHaveText(
+    'Keyboard shortcuts'
+  );
+
+  // Expand the control, then activate the button to open the modal dialog.
+  await page.locator('.ol-attribution > button').click();
+  await page.locator('.ol-attribution .shortcuts-button').click();
+  const isOpen = await page.evaluate(
+    () =>
+      document
+        .querySelector('mapml-viewer')
+        .shadowRoot.querySelector('.shortcuts-dialog').open
+  );
+  expect(isOpen).toBe(true);
 });

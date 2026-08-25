@@ -14,6 +14,12 @@ import Attribution from 'ol/control/Attribution.js';
  * button styled by `attributionControl.css.js`; the labels are emptied
  * so only the icon shows.
  *
+ * The expanded row also carries a left-most "Keyboard shortcuts" button
+ * (localized via `locale.kbdShortcuts`) that opens a `<dialog>` listing
+ * the MapKeyboard shortcuts, and the control element gets a localized
+ * `aria-label` (`locale.btnAttribution`) — both ported from MapML.js's
+ * `AttributionButton`.
+ *
  * The fixed content is ported from MapML-MapLibre's viewer
  * (`MAPS4HTML_ATTRIBUTION_HTML`) minus the MapLibre wordmark link, which
  * does not apply to the OpenLayers port.
@@ -46,22 +52,104 @@ const FIXED_ATTRIBUTIONS = [
 
 export class AttributionControl extends Attribution {
   constructor(options = {}) {
+    const { viewer, ...rest } = options;
     super({
       collapsible: true,
       // Empty labels — the circular info-outline icon comes from CSS.
       label: '',
       collapseLabel: '',
-      ...options
+      ...rest
     });
+    // Viewer supplies the resolved locale (see mapml-viewer _setLocale).
+    this._viewer = viewer;
   }
 
-  // Force the fixed prefixes (W3C CG, then OpenLayers) left-most, then the
-  // source attributions in insertion order. Overrides OL's private hook
-  // (mirrors MapML-MapLibre).
+  _locale() {
+    return this._viewer?.locale || window.M.options.locale;
+  }
+
+  // Left-most entry: a button that opens the keyboard-shortcuts dialog. The
+  // inline onclick (mirrors MapML.js's AttributionButton) survives OL's
+  // innerHTML re-renders, unlike an attached listener.
+  _shortcutsButtonHtml() {
+    const locale = this._locale();
+    return (
+      `<button type="button" class="shortcuts-button mapml-button" ` +
+      `onclick="this.closest('.mapml-container')?.querySelector('.shortcuts-dialog')?.showModal()">` +
+      `${locale.kbdShortcuts}</button>`
+    );
+  }
+
+  // Force the shortcuts button, then the fixed prefixes (W3C CG, then
+  // OpenLayers) left-most, then the source attributions in insertion order.
+  // Overrides OL's private hook (mirrors MapML-MapLibre).
   collectSourceAttributions_(frameState) {
     const sources = super
       .collectSourceAttributions_(frameState)
       .filter((a) => !FIXED_ATTRIBUTIONS.includes(a));
-    return [...FIXED_ATTRIBUTIONS, ...sources];
+    return [this._shortcutsButtonHtml(), ...FIXED_ATTRIBUTIONS, ...sources];
+  }
+
+  setMap(map) {
+    super.setMap(map);
+    if (map) {
+      // role + aria-label mirror MapML.js's attribution container semantics.
+      const label = this._locale().btnAttribution;
+      this.element.setAttribute('role', 'group');
+      this.element.setAttribute('aria-label', label);
+      // OL's toggle tooltip/aria-label default to 'Attributions'; localize it.
+      const button = this.element.querySelector('button');
+      if (button) {
+        button.title = label;
+        button.setAttribute('aria-label', label);
+      }
+      this._ensureShortcutsDialog(map);
+    } else {
+      this._shortcutsDialog?.remove();
+      this._shortcutsDialog = null;
+    }
+  }
+
+  _ensureShortcutsDialog(map) {
+    const target = map.getTargetElement();
+    if (!target || this._shortcutsDialog?.isConnected) {
+      return;
+    }
+    const locale = this._locale();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'shortcuts-dialog';
+    dialog.setAttribute('autofocus', '');
+    dialog.addEventListener('click', (e) => {
+      // Close on the ✕ button (same glyph as the layer control's remove
+      // button); swallow clicks so they don't reach the map.
+      if (e.target.closest('.shortcuts-close')) dialog.close();
+      e.stopPropagation();
+    });
+    // The viewer's keyboard handling can preventDefault Escape (suppressing
+    // the dialog's native cancel), so close explicitly here.
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        dialog.close();
+      }
+    });
+    // Shortcuts listed reflect this port's MapKeyboard handler: arrow pan,
+    // +/- whole-level zoom, Shift = 3×, Ctrl = 0.25× pan increment. (Feature
+    // navigation is added when map-feature lands.)
+    dialog.innerHTML =
+      `<b>${locale.kbdShortcuts} </b>` +
+      `<button type="button" aria-label="Close" class="shortcuts-close mapml-button"><span aria-hidden="true">&#10005;</span></button>` +
+      `<ul><b>${locale.kbdMovement}</b>` +
+      `<li><kbd>&#8593;</kbd> ${locale.kbdPanUp}</li>` +
+      `<li><kbd>&#8595;</kbd> ${locale.kbdPanDown}</li>` +
+      `<li><kbd>&#8592;</kbd> ${locale.kbdPanLeft}</li>` +
+      `<li><kbd>&#8594;</kbd> ${locale.kbdPanRight}</li>` +
+      `<li><kbd>+</kbd> ${locale.btnZoomIn}</li>` +
+      `<li><kbd>-</kbd> ${locale.btnZoomOut}</li>` +
+      `<li><kbd>shift</kbd> + <kbd>&#8592;/&#8593;/&#8594;/&#8595;</kbd> 3x ${locale.kbdPanIncrement}</li>` +
+      `<li><kbd>ctrl</kbd> + <kbd>&#8592;/&#8593;/&#8594;/&#8595;</kbd> 0.25x ${locale.kbdPanIncrement}</li>` +
+      `</ul>`;
+    target.appendChild(dialog);
+    this._shortcutsDialog = dialog;
   }
 }

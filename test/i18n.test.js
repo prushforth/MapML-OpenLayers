@@ -93,3 +93,19 @@ test('French viewer renders localized chrome', async ({ page }) => {
     'Rechargez'
   );
 });
+
+test('French viewer localizes the attribution control', async ({ page }) => {
+  const control = page.locator('#fr').locator('.ol-attribution');
+  await expect(control).toHaveAttribute(
+    'aria-label',
+    'Attribution des données cartographiques'
+  );
+  // The toggle button tooltip is localized (not OL's default 'Attributions').
+  await expect(control.locator('> button')).toHaveAttribute(
+    'title',
+    'Attribution des données cartographiques'
+  );
+  await expect(
+    page.locator('#fr').locator('.ol-attribution .shortcuts-button')
+  ).toHaveText('Raccourcis clavier');
+});

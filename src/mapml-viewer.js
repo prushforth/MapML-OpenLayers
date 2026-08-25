@@ -155,7 +155,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       zoom: this.zoom,
       resolutions: mProj.options.resolutions
     });
-    this._attributionControl = new AttributionControl();
+    this._attributionControl = new AttributionControl({ viewer: this });
     this._map = new Map({
       target: this._container,
       view: this._view,
