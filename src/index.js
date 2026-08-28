@@ -4,6 +4,7 @@ import { HTMLExtentElement } from './map-extent.js';
 import { HTMLInputElement } from './map-input.js';
 import { HTMLLinkElement } from './map-link.js';
 import { HTMLMapCaptionElement } from './map-caption.js';
+import { HTMLMapMetaElement } from './map-meta.js';
 
 if (!customElements.get('map-layer')) {
   customElements.define('map-layer', HTMLLayerElement);
@@ -20,6 +21,9 @@ if (!customElements.get('map-link')) {
 if (!customElements.get('map-caption')) {
   customElements.define('map-caption', HTMLMapCaptionElement);
 }
+if (!customElements.get('map-meta')) {
+  customElements.define('map-meta', HTMLMapMetaElement);
+}
 
 export {
   HTMLMapmlViewerElement,
@@ -27,5 +31,6 @@ export {
   HTMLExtentElement,
   HTMLInputElement,
   HTMLLinkElement,
-  HTMLMapCaptionElement
+  HTMLMapCaptionElement,
+  HTMLMapMetaElement
 };

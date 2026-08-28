@@ -10,6 +10,7 @@
  */
 import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
+import { Util } from './mapml/utils/Util.js';
 
 export class HTMLLayerElement extends HTMLElement {
   static get observedAttributes() {
@@ -19,10 +20,28 @@ export class HTMLLayerElement extends HTMLElement {
   constructor() {
     super();
     this._settingsExpanded = false;
+    // Dedup key for the "no projection assigned" warning (see getProjection).
+    this.loggedMessages = new Set();
   }
 
   get label() {
     return this.getAttribute('label') || '';
+  }
+
+  // The layer's extent envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom),
+  // ported from MapML.js layer.js. Bounds are (re)derived on every read.
+  get extent() {
+    this._calculateBounds();
+    return this.bounds
+      ? Object.assign(
+          Util._convertAndFormatPCRS(
+            this.bounds,
+            window.M[this.getProjection()],
+            this.getProjection()
+          ),
+          { zoom: this.zoomBounds }
+        )
+      : null;
   }
 
   get checked() {
@@ -95,5 +114,74 @@ export class HTMLLayerElement extends HTMLElement {
   // against MapML.js).
   getLayerControlHTML(locale) {
     return createLayerControlForLayer(this, locale);
+  }
+
+  // Derive this.bounds (PCRS) + this.zoomBounds from the layer's own
+  // <map-meta name="extent"|"zoom">. Ported from the meta-initialization branch
+  // of MapML.js MapLayer.js `_calculateBounds`. Unioning child <map-extent> and
+  // <map-feature> bounds lands in a later increment; until then a meta-less
+  // layer falls back to the whole projection extent + its zoom range.
+  _calculateBounds() {
+    delete this.bounds;
+    delete this.zoomBounds;
+    const projection = this.getProjection();
+    const crs = window.M[projection];
+    let bnds = this.querySelector(':scope > map-meta[name=extent][content]')
+      ? Util.getBoundsFromMeta(this)
+      : undefined;
+    let zoomBounds = this.querySelector(':scope > map-meta[name=zoom][content]')
+      ? Util.getZoomBoundsFromMeta(this)
+      : undefined;
+    if (!bnds) {
+      // Whole projection PCRS extent (matches MapML.js's projection default).
+      bnds = crs.options.bounds;
+    }
+    if (!zoomBounds) {
+      zoomBounds = {
+        minZoom: 0,
+        maxZoom: crs.options.resolutions.length - 1
+      };
+    }
+    this.bounds = bnds;
+    this.zoomBounds = zoomBounds;
+  }
+
+  // Resolve the layer's projection: its own <map-meta name="projection">, else a
+  // unanimous <map-extent units>, else the parent viewer's projection (warning
+  // once when nothing declares one). Ported from MapML.js layer.js; the src /
+  // shadowRoot (remote-layer) branch lands with <map-layer src>.
+  getProjection() {
+    let mapml = this;
+    let projection = this.parentElement.projection;
+    if (mapml.querySelector('map-meta[name=projection][content]')) {
+      projection =
+        Util._metaContentToObject(
+          mapml
+            .querySelector('map-meta[name=projection]')
+            .getAttribute('content')
+        ).content || projection;
+    } else if (mapml.querySelector('map-extent[units]')) {
+      const getProjectionFrom = (extents) => {
+        let extentProj = extents[0].attributes.units.value;
+        let isMatch = true;
+        for (let i = 0; i < extents.length; i++) {
+          if (extentProj !== extents[i].attributes.units.value) {
+            isMatch = false;
+          }
+        }
+        return isMatch ? extentProj : null;
+      };
+      projection =
+        getProjectionFrom(
+          Array.from(mapml.querySelectorAll('map-extent[units]'))
+        ) || projection;
+    } else {
+      const message = `A projection was not assigned to the '${mapml.label}' Layer. \nPlease specify a projection for that layer using a map-meta element. \nSee more here - https://maps4html.org/web-map-doc/docs/elements/meta/`;
+      if (!this.loggedMessages.has(message)) {
+        console.log(message);
+        this.loggedMessages.add(message);
+      }
+    }
+    return projection;
   }
 }
