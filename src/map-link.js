@@ -85,7 +85,24 @@ export class HTMLLinkElement extends HTMLElement {
       url: this._toOLTemplate(this.tref, this._extent.getInputs()),
       attributions: this._attribution()
     });
-    this._layer = new TileLayer({ source });
+    const layerOptions = { source };
+    // Constrain display zoom + geographic extent from the extent's derived
+    // bounds, mirroring MapML.js's TemplatedTileLayer (zoomBounds -> GridLayer
+    // min/maxZoom; extentBounds -> visibility). OL's layer minZoom is
+    // exclusive, so subtract 1 to keep the inclusive MapML minZoom visible.
+    if (this._templateVars) {
+      const zoomBounds = this.getZoomBounds();
+      const extentBounds = this.getBounds();
+      layerOptions.minZoom = zoomBounds.minZoom - 1;
+      layerOptions.maxZoom = zoomBounds.maxZoom;
+      layerOptions.extent = [
+        extentBounds.min.x,
+        extentBounds.min.y,
+        extentBounds.max.x,
+        extentBounds.max.y
+      ];
+    }
+    this._layer = new TileLayer(layerOptions);
     // Render order is driven by zIndex, mirroring MapML.js's `zIndex: this.zIndex`.
     this._layer.setZIndex(this.zIndex);
     // Nest inside the extent's ol/layer/Group (in DOM order), not the map root.

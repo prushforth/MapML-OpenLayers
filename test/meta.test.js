@@ -144,3 +144,44 @@ test('layer.extent zoom reflects child extent + layer meta union', async ({
   expect(extent.zoom.minZoom).toBe(3);
   expect(extent.zoom.maxZoom).toBe(7);
 });
+
+test('tile layer applies derived display-zoom range (OL exclusive min)', async ({
+  page
+}) => {
+  // #input-layer's tile link resolves zoom min=3,max=7 (from the layer's
+  // <map-meta name="zoom">); OL layer minZoom is exclusive, so it is min-1.
+  const zoom = await page.$eval('#input-layer map-link[rel=tile]', (link) => ({
+    min: link._layer.getMinZoom(),
+    max: link._layer.getMaxZoom()
+  }));
+  expect(zoom.min).toBe(2);
+  expect(zoom.max).toBe(7);
+});
+
+test('tile layer applies a finite, ordered extent from map-input bounds', async ({
+  page
+}) => {
+  const extent = await page.$eval('#input-layer map-link[rel=tile]', (link) =>
+    link._layer.getExtent()
+  );
+  expect(Array.isArray(extent)).toBe(true);
+  expect(extent).toHaveLength(4);
+  expect(extent.every((n) => Number.isFinite(n))).toBe(true);
+  expect(extent[2]).toBeGreaterThan(extent[0]);
+  expect(extent[3]).toBeGreaterThan(extent[1]);
+});
+
+test('tile layer without a zoom range still gets whole-projection extent', async ({
+  page
+}) => {
+  // #nometa-layer's zoom input is min=0,max=10 with no location bounds, so the
+  // extent falls back to the whole projection and stays renderable at zoom 1.
+  const info = await page.$eval('#nometa-layer map-link[rel=tile]', (link) => ({
+    min: link._layer.getMinZoom(),
+    max: link._layer.getMaxZoom(),
+    extent: link._layer.getExtent()
+  }));
+  expect(info.min).toBe(-1);
+  expect(info.max).toBe(10);
+  expect(info.extent.every((n) => Number.isFinite(n))).toBe(true);
+});
