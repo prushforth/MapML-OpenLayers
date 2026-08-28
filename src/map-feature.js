@@ -1,0 +1,259 @@
+/**
+ * `<map-feature>` — a single vector feature. Ported from MapML.js
+ * `src/map-feature.js` (the custom-element surface: `zoom`/`min`/`max`/`extent`
+ * getters, lifecycle, native-zoom bounds). Rendering is re-architected: instead
+ * of a Leaflet SVG `Geometry`, a `<map-feature>` contributes one `ol/Feature`
+ * to its `<map-layer>`'s `MapFeatureLayer` (an `ol/layer/Vector`).
+ *
+ * First slice: static inline features whose parent is a `<map-layer>`.
+ * Templated/queried/remote features (`_parentEl` a `<map-link>` or shadow root),
+ * the MutationObserver re-render, interactivity, popups and a11y focus proxies
+ * are deferred to later Phase 5/6/7 slices.
+ */
+import { Util } from './mapml/utils/Util.js';
+import { toPoint as point } from './mapml/geometry/Point.js';
+import { toBounds as bounds } from './mapml/geometry/Bounds.js';
+
+export class HTMLFeatureElement extends HTMLElement {
+  static get observedAttributes() {
+    return ['zoom', 'min', 'max'];
+  }
+
+  // Native zoom the feature's coordinates are authored at. For static features:
+  // the `zoom` attribute, else the map's zoom when the feature connected.
+  get zoom() {
+    return +(this.hasAttribute('zoom')
+      ? this.getAttribute('zoom')
+      : this._initialZoom);
+  }
+  set zoom(val) {
+    var parsedVal = parseInt(val, 10);
+    if (!isNaN(parsedVal) && parsedVal >= this.min && parsedVal <= this.max) {
+      this.setAttribute('zoom', parsedVal);
+    }
+  }
+
+  get min() {
+    let meta = {},
+      metaEl = this.getMeta('zoom');
+    if (metaEl) meta = Util._metaContentToObject(metaEl.getAttribute('content'));
+    let projectionMinZoom = 0;
+    // min attribute || map-meta zoom min || projection minZoom
+    return +(this.hasAttribute('min')
+      ? this.getAttribute('min')
+      : meta.min
+      ? meta.min
+      : projectionMinZoom);
+  }
+
+  get max() {
+    let meta = {},
+      metaEl = this.getMeta('zoom');
+    if (metaEl) meta = Util._metaContentToObject(metaEl.getAttribute('content'));
+    const projection = this.getLayerEl().getProjection();
+    let projectionMaxZoom =
+      window.M[projection].options.resolutions.length - 1;
+    // max attribute || map-meta zoom max || projection maxZoom
+    return +(this.hasAttribute('max')
+      ? this.getAttribute('max')
+      : meta.max
+      ? meta.max
+      : projectionMaxZoom);
+  }
+
+  get extent() {
+    if (!this.isConnected) {
+      return undefined;
+    }
+    if (!this._getFeatureExtent) {
+      this._getFeatureExtent = this._memoizeExtent();
+    }
+    return this._getFeatureExtent();
+  }
+
+  getMapEl() {
+    return Util.getClosest(this, 'mapml-viewer,map[is=web-map]');
+  }
+  getLayerEl() {
+    return Util.getClosest(this, 'map-layer,layer-');
+  }
+
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (this._hasConnected) {
+      switch (name) {
+        case 'min':
+        case 'max':
+        case 'zoom':
+          if (oldValue !== newValue) {
+            this.reRender(this._featureLayer);
+          }
+          break;
+      }
+    }
+  }
+
+  constructor() {
+    super();
+  }
+
+  async connectedCallback() {
+    this._hasConnected = true;
+    this._parentEl = this.parentNode;
+    // First slice: only static features directly under a <map-layer>.
+    if (this._parentEl?.nodeName !== 'MAP-LAYER') {
+      return;
+    }
+    this._viewer = this.getMapEl();
+    // initial zoom is the fallback native zoom for static features
+    this._initialZoom = this._viewer?.zoom ?? 0;
+    await this._viewer.whenReady();
+    if (!this.isConnected) {
+      return;
+    }
+    // ensure the layer's ol/Group exists, then attach to its feature layer
+    this._parentEl.getLayerGroup();
+    const featureLayer = this._parentEl._getFeatureLayer();
+    this.addFeature(featureLayer);
+  }
+
+  disconnectedCallback() {
+    if (this._featureLayer && this._olFeature) {
+      this.removeFeature(this._featureLayer);
+    }
+  }
+
+  reRender(layerToRenderOn) {
+    if (!layerToRenderOn || !this.isConnected) return;
+    if (this._olFeature) {
+      layerToRenderOn.removeLayer(this._olFeature);
+    }
+    delete this._getFeatureExtent;
+    this.addFeature(layerToRenderOn);
+  }
+
+  addFeature(layerToAddTo) {
+    this._featureLayer = layerToAddTo;
+    if (!this.querySelector('map-geometry')) return;
+    const fallbackCS = this._getFallbackCS();
+    this._olFeature = layerToAddTo.createGeometry(this, fallbackCS);
+    if (!this._olFeature) return;
+    layerToAddTo.addLayer(this._olFeature);
+  }
+
+  removeFeature(layerToRemoveFrom) {
+    layerToRemoveFrom.removeLayer(this._olFeature);
+    this._olFeature = null;
+    if (this._getFeatureExtent) delete this._getFeatureExtent;
+  }
+
+  // native cs: the fallback cs for <map-geometry> when its cs attribute is
+  // absent. Static path: the layer's map-meta[name=cs], else 'gcrs'.
+  _getFallbackCS() {
+    const layerEl = this.getLayerEl();
+    const csMeta = layerEl?.querySelector('map-meta[name=cs][content]');
+    return csMeta
+      ? Util._metaContentToObject(csMeta.getAttribute('content')).content
+      : 'gcrs';
+  }
+
+  _getZoomBounds() {
+    // ** native zoom is only used for zoomTo() **
+    return {
+      minZoom: this.min,
+      maxZoom: this.max,
+      minNativeZoom: this.zoom,
+      maxNativeZoom: this.zoom
+    };
+  }
+
+  getMeta(metaName) {
+    let name = metaName.toLowerCase();
+    if (name !== 'cs' && name !== 'zoom' && name !== 'projection') return;
+    const layerEl = this.getLayerEl();
+    return layerEl?.querySelector(`:scope > map-meta[name=${name}][content]`);
+  }
+
+  // Compute + memoize the feature's extent (PCRS bounds -> {gcrs,pcrs,tcrs,
+  // tilematrix, zoom}). Ported from MapML.js `_memoizeExtent`.
+  _memoizeExtent() {
+    let extentCache;
+    return function () {
+      if (extentCache && this._getFeatureExtent) {
+        return extentCache;
+      }
+      let projection = this.getLayerEl().getProjection(),
+        crs = window.M[projection],
+        geometry = this.querySelector('map-geometry'),
+        cs = geometry.getAttribute('cs') || this._getFallbackCS(),
+        zoom = this.zoom,
+        shapes = geometry.querySelectorAll(
+          'map-point, map-linestring, map-polygon, map-multipoint, map-multilinestring'
+        ),
+        bboxExtent = [
+          Infinity,
+          Infinity,
+          Number.NEGATIVE_INFINITY,
+          Number.NEGATIVE_INFINITY
+        ];
+      for (let shape of shapes) {
+        let coord = shape.querySelectorAll('map-coordinates');
+        for (let i = 0; i < coord.length; ++i) {
+          bboxExtent = _updateExtent(shape, coord[i], bboxExtent);
+        }
+      }
+      let topLeft = point(bboxExtent[0], bboxExtent[1]);
+      let bottomRight = point(bboxExtent[2], bboxExtent[3]);
+      let pcrsBound = Util.boundsToPCRSBounds(
+        bounds(topLeft, bottomRight),
+        zoom,
+        projection,
+        cs
+      );
+      if (shapes.length === 1 && shapes[0].tagName.toUpperCase() === 'MAP-POINT') {
+        let maxZoom = this.hasAttribute('max')
+            ? +this.getAttribute('max')
+            : crs.options.resolutions.length - 1,
+          tileCenter = crs.options.crs.tile.bounds.getCenter(),
+          pixel = crs.transformation.transform(
+            pcrsBound.min,
+            crs.scale(+this.zoom || maxZoom)
+          );
+        pcrsBound = Util.pixelToPCRSBounds(
+          bounds(pixel.subtract(tileCenter), pixel.add(tileCenter)),
+          this.zoom || maxZoom,
+          projection
+        );
+      }
+      let result = Object.assign(
+        Util._convertAndFormatPCRS(pcrsBound, crs, projection),
+        { zoom: this._getZoomBounds() }
+      );
+      extentCache = result;
+      return result;
+    };
+
+    function _updateExtent(shape, coord, bboxExtent) {
+      let data = coord.innerHTML
+        .trim()
+        .replace(/<[^>]+>/g, '')
+        .replace(/\s+/g, ' ')
+        .split(/[<> ]/g);
+      switch (shape.tagName.toUpperCase()) {
+        case 'MAP-POINT':
+          bboxExtent = Util._updateExtent(bboxExtent, +data[0], +data[1]);
+          break;
+        case 'MAP-LINESTRING':
+        case 'MAP-POLYGON':
+        case 'MAP-MULTIPOINT':
+        case 'MAP-MULTILINESTRING':
+          for (let i = 0; i < data.length; i += 2) {
+            bboxExtent = Util._updateExtent(bboxExtent, +data[i], +data[i + 1]);
+          }
+          break;
+        default:
+          break;
+      }
+      return bboxExtent;
+    }
+  }
+}

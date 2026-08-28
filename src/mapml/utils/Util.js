@@ -458,6 +458,25 @@ export const Util = {
         maxZoom: +meta.max
       };
   },
+  // _parseNumber parses a string as a floating point number, helper function for _splitCoordinate
+  _parseNumber: function (element) {
+    this.push(parseFloat(element));
+  },
+
+  // _updateExtent: [min x, min y, max x, max y], x, y -> [min x, min y, max x, max y]
+  _updateExtent: function (bboxExtent, x, y) {
+    // Upstream MapML.js no-op preserved verbatim: `bboxExtent === {}` compares
+    // against a fresh object literal so it is always false (never short-circuits).
+    // eslint-disable-next-line no-constant-binary-expression
+    if (bboxExtent === {}) {
+      return bboxExtent;
+    }
+    bboxExtent[0] = Math.min(x, bboxExtent[0]);
+    bboxExtent[1] = Math.min(y, bboxExtent[1]);
+    bboxExtent[2] = Math.max(x, bboxExtent[2]);
+    bboxExtent[3] = Math.max(y, bboxExtent[3]);
+    return bboxExtent;
+  },
   getClosest(node, selector) {
     if (!node) {
       return null;

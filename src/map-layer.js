@@ -11,6 +11,7 @@
 /* global M */
 import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
+import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import { Util } from './mapml/utils/Util.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
@@ -111,6 +112,22 @@ export class HTMLLayerElement extends HTMLElement {
     return this._layerGroup;
   }
 
+  // Lazily create the layer's static-feature vector layer (the `_mapmlvectors`
+  // member, MapML.js MapLayer). One per <map-layer>; child <map-feature>
+  // elements add their ol/Feature to it. Added to the layer's ol/Group so it
+  // inherits visibility/opacity and z-order.
+  _getFeatureLayer() {
+    if (this._mapmlvectors) {
+      return this._mapmlvectors;
+    }
+    this._mapmlvectors = new MapFeatureLayer({
+      projection: this.getProjection(),
+      mapEl: this._viewer
+    });
+    this.getLayerGroup().getLayers().push(this._mapmlvectors);
+    return this._mapmlvectors;
+  }
+
   // Build the per-layer fieldset for the layer control. Delegates to the
   // ported createLayerControlForLayer.js builder (kept standalone to diff 1:1
   // against MapML.js).
@@ -120,10 +137,10 @@ export class HTMLLayerElement extends HTMLElement {
 
   // Derive this.bounds (PCRS) + this.zoomBounds from the layer's own
   // <map-meta name="extent"|"zoom"> unioned with the bounds/zoom of every child
-  // <map-extent>. Ported from MapML.js MapLayer.js `_calculateBounds` (the
-  // _extentLayer branch); the _mapmlvectors (<map-feature>) and inline-tile
-  // branches land when those elements are ported. Falls back to the whole
-  // projection extent + zoom range for a layer with no bounds source.
+  // <map-extent> and the layer's static-feature vector layer (_mapmlvectors).
+  // Ported from MapML.js MapLayer.js `_calculateBounds`; the inline-tile
+  // (<map-tile>) branch lands when that element is ported. Falls back to the
+  // whole projection extent + zoom range for a layer with no bounds source.
   _calculateBounds() {
     delete this.bounds;
     delete this.zoomBounds;
@@ -175,6 +192,40 @@ export class HTMLLayerElement extends HTMLElement {
             zoomBounds.minNativeZoom = minNativeZoom;
             zoomBounds.maxNativeZoom = maxNativeZoom;
           }
+        }
+      }
+    }
+    // _mapmlvectors: union the static-feature vector layer's bounds/zoom.
+    const featureLayers = this._layerGroup
+      ? this._layerGroup
+          .getLayers()
+          .getArray()
+          .filter((l) => l instanceof MapFeatureLayer)
+      : [];
+    for (const layer of featureLayers) {
+      if (layer.layerBounds) {
+        if (!bnds) {
+          bnds = bounds(layer.layerBounds.min, layer.layerBounds.max);
+        } else {
+          bnds.extend(layer.layerBounds);
+        }
+      }
+      if (layer.zoomBounds) {
+        if (!zoomBounds) {
+          zoomBounds = layer.zoomBounds;
+          zoomMax = zoomBounds.maxZoom;
+          zoomMin = zoomBounds.minZoom;
+          maxNativeZoom = zoomBounds.maxNativeZoom ?? -Infinity;
+          minNativeZoom = zoomBounds.minNativeZoom ?? Infinity;
+        } else {
+          zoomMax = Math.max(zoomMax, layer.zoomBounds.maxZoom);
+          zoomMin = Math.min(zoomMin, layer.zoomBounds.minZoom);
+          maxNativeZoom = Math.max(maxNativeZoom, layer.zoomBounds.maxNativeZoom);
+          minNativeZoom = Math.min(minNativeZoom, layer.zoomBounds.minNativeZoom);
+          zoomBounds.minZoom = zoomMin;
+          zoomBounds.maxZoom = zoomMax;
+          zoomBounds.minNativeZoom = minNativeZoom;
+          zoomBounds.maxNativeZoom = maxNativeZoom;
         }
       }
     }

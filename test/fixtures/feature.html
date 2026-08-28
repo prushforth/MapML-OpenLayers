@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers map-feature fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        height: 100vh;
+      }
+    </style>
+    <script>
+      document.write(`
+      <mapml-viewer projection="OSMTILE" lat="0" lon="0" zoom="2" controls>
+        <map-layer id="feature-layer" label="Features" checked>
+          <map-feature id="pt" zoom="2">
+            <map-geometry cs="gcrs">
+              <map-point><map-coordinates>-75 45</map-coordinates></map-point>
+            </map-geometry>
+          </map-feature>
+          <map-feature id="line" zoom="2">
+            <map-geometry cs="gcrs">
+              <map-linestring>
+                <map-coordinates>-100 40 -90 45 -80 50</map-coordinates>
+              </map-linestring>
+            </map-geometry>
+          </map-feature>
+          <map-feature id="poly" zoom="2">
+            <map-geometry cs="gcrs">
+              <map-polygon>
+                <map-coordinates>10 10 40 10 40 40 10 40 10 10</map-coordinates>
+              </map-polygon>
+            </map-geometry>
+          </map-feature>
+          <map-feature id="multipt" zoom="2">
+            <map-geometry cs="gcrs">
+              <map-multipoint>
+                <map-coordinates>-20 -20 -30 -30 -40 -40</map-coordinates>
+              </map-multipoint>
+            </map-geometry>
+          </map-feature>
+        </map-layer>
+        <map-layer id="pcrs-layer" label="PCRS feature" checked>
+          <map-feature id="pcrs-poly" zoom="2" min="1" max="8">
+            <map-geometry cs="pcrs">
+              <map-polygon>
+                <map-coordinates>
+                  -8000000 4000000 8000000 4000000 8000000 8000000
+                  -8000000 8000000 -8000000 4000000
+                </map-coordinates>
+              </map-polygon>
+            </map-geometry>
+          </map-feature>
+        </map-layer>
+      </mapml-viewer>`);
+    </script>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body></body>
+</html>

@@ -5,6 +5,10 @@ import { HTMLInputElement } from './map-input.js';
 import { HTMLLinkElement } from './map-link.js';
 import { HTMLMapCaptionElement } from './map-caption.js';
 import { HTMLMapMetaElement } from './map-meta.js';
+import { HTMLFeatureElement } from './map-feature.js';
+import { HTMLGeometryElement } from './map-geometry.js';
+import { HTMLPropertiesElement } from './map-properties.js';
+import { HTMLSpanElement } from './map-span.js';
 
 if (!customElements.get('map-layer')) {
   customElements.define('map-layer', HTMLLayerElement);
@@ -24,6 +28,18 @@ if (!customElements.get('map-caption')) {
 if (!customElements.get('map-meta')) {
   customElements.define('map-meta', HTMLMapMetaElement);
 }
+if (!customElements.get('map-feature')) {
+  customElements.define('map-feature', HTMLFeatureElement);
+}
+if (!customElements.get('map-geometry')) {
+  customElements.define('map-geometry', HTMLGeometryElement);
+}
+if (!customElements.get('map-properties')) {
+  customElements.define('map-properties', HTMLPropertiesElement);
+}
+if (!customElements.get('map-span')) {
+  customElements.define('map-span', HTMLSpanElement);
+}
 
 export {
   HTMLMapmlViewerElement,
@@ -32,5 +48,9 @@ export {
   HTMLInputElement,
   HTMLLinkElement,
   HTMLMapCaptionElement,
-  HTMLMapMetaElement
+  HTMLMapMetaElement,
+  HTMLFeatureElement,
+  HTMLGeometryElement,
+  HTMLPropertiesElement,
+  HTMLSpanElement
 };
