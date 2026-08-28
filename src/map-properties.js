@@ -1,7 +1,7 @@
 /**
  * `<map-properties>` — holds a feature's metadata (a property table or freeform
- * HTML), rendered into the feature popup. Ported from MapML.js
- * `src/map-properties.js`; popup rendering lands with feature interactivity.
+ * HTML), rendered into the feature popup by `FeatureInteraction`. Ported from
+ * MapML.js `src/map-properties.js`.
  */
 export class HTMLPropertiesElement extends HTMLElement {
   static get observedAttributes() {

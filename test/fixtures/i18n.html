@@ -14,28 +14,44 @@
         height: 300px;
       }
     </style>
-    <!-- Classic inline script runs before the deferred module, so the markup
-         exists when index.js upgrades the custom elements. `<html lang="fr">`
-         drives :lang() resolution: the first viewer inherits French, the
-         second overrides to English, the third opts out of every bundled
-         language (falls back to M.options.locale). -->
-    <script>
-      const layer = `
-        <map-layer label="Base" checked>
-          <map-link rel="license" title="© placeholder"></map-link>
-          <map-extent units="OSMTILE" checked>
-            <map-input name="z" type="zoom" min="0" max="10"></map-input>
-            <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
-            <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
-            <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
-          </map-extent>
-        </map-layer>`;
-      document.write(`
-      <mapml-viewer id="fr" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>${layer}</mapml-viewer>
-      <mapml-viewer id="en" lang="en" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>${layer}</mapml-viewer>
-      <mapml-viewer id="browser" lang="browser-language" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>${layer}</mapml-viewer>`);
-    </script>
     <script type="module" src="/src/index.js"></script>
   </head>
-  <body></body>
+  <!-- `<html lang="fr">` drives :lang() resolution: the first viewer inherits
+       French, the second overrides to English, the third opts out of every
+       bundled language (falls back to M.options.locale). -->
+  <body>
+    <mapml-viewer id="fr" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>
+      <map-layer label="Base" checked>
+        <map-link rel="license" title="© placeholder"></map-link>
+        <map-extent units="OSMTILE" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+    <mapml-viewer id="en" lang="en" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>
+      <map-layer label="Base" checked>
+        <map-link rel="license" title="© placeholder"></map-link>
+        <map-extent units="OSMTILE" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+    <mapml-viewer id="browser" lang="browser-language" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>
+      <map-layer label="Base" checked>
+        <map-link rel="license" title="© placeholder"></map-link>
+        <map-extent units="OSMTILE" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+  </body>
 </html>

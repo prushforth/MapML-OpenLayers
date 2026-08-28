@@ -26,6 +26,8 @@ import { MapHistory } from './mapml/handlers/MapHistory.js';
 import { MapKeyboard } from './mapml/handlers/MapKeyboard.js';
 import { ContextMenu } from './mapml/handlers/ContextMenu.js';
 import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
+import { FeatureInteraction } from './mapml/handlers/FeatureInteraction.js';
+import { featureInteractionCss } from './mapml/handlers/featureInteraction.css.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
@@ -109,6 +111,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       );
       this._contextMenu?.destroy();
       this._contextMenu = null;
+      this._featureInteraction?.destroy();
+      this._featureInteraction = null;
       this._history?.disable();
       this._history = null;
       this._map.setTarget(null);
@@ -124,6 +128,11 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       layerControlCss,
       attributionControlCss,
       contextMenuCss,
+      featureInteractionCss,
+      // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
+      // author `display` rules like `.mapml-layer-item-settings > *`, which
+      // otherwise reveal an empty [hidden] sublayers fieldset.
+      '[hidden] { display: none !important; }',
       ':host { display: inline-block; contain: content; }',
       // Draw the keyboard focus ring on the map itself (focus lands on the
       // host), inset so it frames the viewport rather than sitting outside it.
@@ -180,6 +189,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._history = new MapHistory(this._map);
     this._history.enable();
     this._contextMenu = new ContextMenu(this);
+    this._featureInteraction = new FeatureInteraction(this);
     // Keep the map sized to its container when entering/leaving fullscreen.
     this._onFullscreenChange = () => this._map?.updateSize();
     document.addEventListener('fullscreenchange', this._onFullscreenChange);

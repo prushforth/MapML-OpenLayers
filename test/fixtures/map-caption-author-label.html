@@ -14,21 +14,19 @@
         height: 100vh;
       }
     </style>
-    <script>
-      document.write(`
-      <mapml-viewer projection="OSMTILE" lat="0" lon="0" zoom="1" aria-label="Author label">
-        <map-caption>Caption text</map-caption>
-        <map-layer label="tiles" checked>
-          <map-extent units="OSMTILE" checked>
-            <map-input name="z" type="zoom" min="0" max="10"></map-input>
-            <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
-            <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
-            <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
-          </map-extent>
-        </map-layer>
-      </mapml-viewer>`);
-    </script>
     <script type="module" src="/src/index.js"></script>
   </head>
-  <body></body>
+  <body>
+    <mapml-viewer projection="OSMTILE" lat="0" lon="0" zoom="1" aria-label="Author label">
+      <map-caption>Caption text</map-caption>
+      <map-layer label="tiles" checked>
+        <map-extent units="OSMTILE" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+  </body>
 </html>

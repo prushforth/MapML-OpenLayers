@@ -6,9 +6,10 @@
  * to its `<map-layer>`'s `MapFeatureLayer` (an `ol/layer/Vector`).
  *
  * First slice: static inline features whose parent is a `<map-layer>`.
- * Templated/queried/remote features (`_parentEl` a `<map-link>` or shadow root),
- * the MutationObserver re-render, interactivity, popups and a11y focus proxies
- * are deferred to later Phase 5/6/7 slices.
+ * Templated/queried/remote features (`_parentEl` a `<map-link>` or shadow root)
+ * and the MutationObserver re-render are deferred to later Phase 5/6 slices.
+ * Hover tooltip + click popup interactivity is handled at the map level by
+ * `FeatureInteraction`; keyboard/focus a11y proxies are still deferred.
  */
 import { Util } from './mapml/utils/Util.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
@@ -144,6 +145,49 @@ export class HTMLFeatureElement extends HTMLElement {
     layerToRemoveFrom.removeLayer(this._olFeature);
     this._olFeature = null;
     if (this._getFeatureExtent) delete this._getFeatureExtent;
+  }
+
+  // Simulate a user click: dispatch a cancelable `click` on this element (so
+  // `addEventListener('click')` handlers run) and, unless suppressed, toggle
+  // this feature's properties popup. Ported from MapML.js `map-feature.click`,
+  // re-routed through the map-level FeatureInteraction handler since OL has no
+  // per-feature DOM to click.
+  click() {
+    const clickEv = new PointerEvent('click', { cancelable: true });
+    this.dispatchEvent(clickEv);
+    const featureInteraction = this._viewer?._featureInteraction;
+    if (
+      !this.querySelector('map-properties') ||
+      !this.isConnected ||
+      clickEv.defaultPrevented ||
+      !featureInteraction
+    ) {
+      return;
+    }
+    if (featureInteraction.isPopupOpenFor(this)) {
+      featureInteraction.closePopup();
+    } else {
+      featureInteraction.openPopup(this);
+    }
+  }
+
+  // Centre the viewport on this feature's extent. Ported from MapML.js
+  // `map-feature.zoomTo`; OL's `view.fit` supplies the "show the whole feature"
+  // behaviour of MapML.js's `getZoomToZoom`/`Util.getMaxZoom`.
+  zoomTo() {
+    const geometry = this._olFeature?.getGeometry();
+    const view = this._viewer?.map?.getView();
+    if (!geometry || !view) return;
+    const extent = geometry.getExtent();
+    if (this.hasAttribute('zoom')) {
+      view.setCenter([
+        (extent[0] + extent[2]) / 2,
+        (extent[1] + extent[3]) / 2
+      ]);
+      view.setZoom(this.zoom);
+    } else {
+      view.fit(extent, { maxZoom: this.max });
+    }
   }
 
   // native cs: the fallback cs for <map-geometry> when its cs attribute is
