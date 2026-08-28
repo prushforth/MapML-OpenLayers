@@ -35,6 +35,15 @@
             <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
           </map-extent>
         </map-layer>
+        <map-layer id="input-layer" label="Inputs" checked>
+          <map-meta name="zoom" content="min=3,max=7"></map-meta>
+          <map-extent units="OSMTILE" checked>
+            <map-input name="z" type="zoom"></map-input>
+            <map-input name="x" type="location" axis="column" units="tilematrix" min="10" max="20"></map-input>
+            <map-input name="y" type="location" axis="row" units="tilematrix" min="10" max="20"></map-input>
+            <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+          </map-extent>
+        </map-layer>
       </mapml-viewer>`);
     </script>
     <script type="module" src="/src/index.js"></script>

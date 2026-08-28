@@ -99,3 +99,48 @@ test('layer without meta falls back to the whole projection extent', async ({
   expect(extent.zoom.minZoom).toBe(0);
   expect(extent.zoom.maxZoom).toBeGreaterThan(6);
 });
+
+test('map-input zoom min/max fall back to an ancestor map-meta zoom', async ({
+  page
+}) => {
+  // #input-layer's zoom input declares no min/max; the parent layer carries
+  // <map-meta name="zoom" content="min=3,max=7">, so input.min/max resolve to
+  // the layer's derived extent zoom range.
+  const result = await page.$eval('#input-layer map-input[type=zoom]', (z) => ({
+    min: z.min,
+    max: z.max
+  }));
+  expect(result.min).toBe('3');
+  expect(result.max).toBe('7');
+});
+
+test('map-extent derives bounds from location inputs and zoom from meta', async ({
+  page
+}) => {
+  const ext = await page.$eval('#input-layer map-extent', (extent) => {
+    extent._calculateBounds();
+    const layer = extent._extentGroup;
+    return {
+      minX: layer.bounds.min.x,
+      maxX: layer.bounds.max.x,
+      minY: layer.bounds.min.y,
+      maxY: layer.bounds.max.y,
+      zoom: layer.zoomBounds
+    };
+  });
+  // Location inputs (min/max present) drive a finite, ordered PCRS envelope.
+  expect(Number.isFinite(ext.minX)).toBe(true);
+  expect(ext.maxX).toBeGreaterThan(ext.minX);
+  expect(ext.maxY).toBeGreaterThan(ext.minY);
+  // Zoom range comes from the ancestor <map-meta name="zoom"> (min=3,max=7).
+  expect(ext.zoom.minZoom).toBe(3);
+  expect(ext.zoom.maxZoom).toBe(7);
+});
+
+test('layer.extent zoom reflects child extent + layer meta union', async ({
+  page
+}) => {
+  const extent = await page.$eval('#input-layer', (layer) => layer.extent);
+  expect(extent.zoom.minZoom).toBe(3);
+  expect(extent.zoom.maxZoom).toBe(7);
+});

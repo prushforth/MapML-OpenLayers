@@ -11,6 +11,11 @@ export default [
       ecmaVersion: 'latest',
       sourceType: 'module',
       globals: { ...globals.browser }
+    },
+    rules: {
+      // Code ported from MapML.js (JSHint-linted upstream) keeps its unused
+      // `catch (e)` bindings; keep no-unused-vars active for real variables.
+      'no-unused-vars': ['error', { caughtErrors: 'none' }]
     }
   },
   {

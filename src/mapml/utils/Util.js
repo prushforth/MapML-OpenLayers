@@ -1,9 +1,4 @@
 /* global M */
-/* eslint-disable no-unused-vars, no-case-declarations, no-constant-binary-expression --
-   the function bodies below are ported verbatim from MapML.js
-   src/mapml/utils/Util.js so they can be diffed 1:1; the empty catch bindings,
-   switch-case `let` declarations, and upstream's `'TCRS' || 'TILE'` expression
-   are all preserved as-authored. */
 
 /*
  * Ported from MapML.js `src/mapml/utils/Util.js`.
@@ -224,7 +219,7 @@ export const Util = {
       case 'PCRS':
         return pcrsBounds;
       case 'TCRS':
-      case 'TILEMATRIX':
+      case 'TILEMATRIX': {
         let minPixel = projection.transformation.transform(
             pcrsBounds.min,
             projection.scale(+zoom)
@@ -239,13 +234,15 @@ export const Util = {
           point(minPixel.x / tileSize, minPixel.y / tileSize),
           point(maxPixel.x / tileSize, maxPixel.y / tileSize)
         );
-      case 'GCRS':
+      }
+      case 'GCRS': {
         let minGCRS = projection.unproject(pcrsBounds.min),
           maxGCRS = projection.unproject(pcrsBounds.max);
         return bounds(
           point(minGCRS.lng, minGCRS.lat),
           point(maxGCRS.lng, maxGCRS.lat)
         );
+      }
       default:
         return undefined;
     }
@@ -274,6 +271,10 @@ export const Util = {
         );
       case 'PCRS':
         return pt;
+      // Upstream MapML.js bug preserved verbatim: `'TCRS' || 'TILE'` evaluates
+      // to 'TCRS', so a 'TILE' cs never matches here. Kept for behavioural
+      // parity; TODO(upstream): should be `case 'TCRS': case 'TILE':`.
+      // eslint-disable-next-line no-constant-binary-expression
       case 'TCRS' || 'TILE':
         return Util.pixelToPCRSPoint(pt, zoom, projection);
       case 'GCRS':
@@ -456,5 +457,23 @@ export const Util = {
       return {
         maxZoom: +meta.max
       };
+  },
+  getClosest(node, selector) {
+    if (!node) {
+      return null;
+    }
+    if (node instanceof ShadowRoot) {
+      return Util.getClosest(node.host, selector);
+    }
+
+    if (node instanceof HTMLElement) {
+      if (node.matches(selector)) {
+        return node;
+      } else {
+        return Util.getClosest(node.parentNode, selector);
+      }
+    }
+
+    return Util.getClosest(node.parentNode, selector);
   }
 };

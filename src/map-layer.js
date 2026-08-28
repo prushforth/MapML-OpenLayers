@@ -8,9 +8,11 @@
  * control markup/events are built by `getLayerControlHTML()` (ported from
  * MapML.js's createLayerControlForLayer.js).
  */
+/* global M */
 import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
 import { Util } from './mapml/utils/Util.js';
+import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLLayerElement extends HTMLElement {
   static get observedAttributes() {
@@ -117,32 +119,85 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   // Derive this.bounds (PCRS) + this.zoomBounds from the layer's own
-  // <map-meta name="extent"|"zoom">. Ported from the meta-initialization branch
-  // of MapML.js MapLayer.js `_calculateBounds`. Unioning child <map-extent> and
-  // <map-feature> bounds lands in a later increment; until then a meta-less
-  // layer falls back to the whole projection extent + its zoom range.
+  // <map-meta name="extent"|"zoom"> unioned with the bounds/zoom of every child
+  // <map-extent>. Ported from MapML.js MapLayer.js `_calculateBounds` (the
+  // _extentLayer branch); the _mapmlvectors (<map-feature>) and inline-tile
+  // branches land when those elements are ported. Falls back to the whole
+  // projection extent + zoom range for a layer with no bounds source.
   _calculateBounds() {
     delete this.bounds;
     delete this.zoomBounds;
     const projection = this.getProjection();
-    const crs = window.M[projection];
     let bnds = this.querySelector(':scope > map-meta[name=extent][content]')
       ? Util.getBoundsFromMeta(this)
       : undefined;
     let zoomBounds = this.querySelector(':scope > map-meta[name=zoom][content]')
       ? Util.getZoomBoundsFromMeta(this)
       : undefined;
-    if (!bnds) {
-      // Whole projection PCRS extent (matches MapML.js's projection default).
-      bnds = crs.options.bounds;
+    const mapExtents = this.querySelectorAll(':scope > map-extent');
+    let zoomMax, zoomMin, minNativeZoom, maxNativeZoom;
+    if (zoomBounds) {
+      zoomMax = zoomBounds.maxZoom;
+      zoomMin = zoomBounds.minZoom;
+      maxNativeZoom = zoomBounds.maxNativeZoom
+        ? zoomBounds.maxNativeZoom
+        : -Infinity;
+      minNativeZoom = zoomBounds.minNativeZoom
+        ? zoomBounds.minNativeZoom
+        : Infinity;
     }
-    if (!zoomBounds) {
-      zoomBounds = {
-        minZoom: 0,
-        maxZoom: crs.options.resolutions.length - 1
-      };
+    for (let i = 0; i < mapExtents.length; i++) {
+      mapExtents[i]._calculateBounds();
+      let mapExtentLayer = mapExtents[i]._extentGroup;
+      if (mapExtentLayer?.bounds) {
+        if (!bnds) {
+          bnds = bounds(mapExtentLayer.bounds.min, mapExtentLayer.bounds.max);
+        } else {
+          bnds.extend(mapExtentLayer.bounds);
+        }
+        if (mapExtentLayer.zoomBounds) {
+          if (!zoomBounds) {
+            zoomBounds = mapExtentLayer.zoomBounds;
+          } else {
+            // Extend layer zoombounds
+            zoomMax = Math.max(zoomMax, mapExtentLayer.zoomBounds.maxZoom);
+            zoomMin = Math.min(zoomMin, mapExtentLayer.zoomBounds.minZoom);
+            maxNativeZoom = Math.max(
+              maxNativeZoom,
+              mapExtentLayer.zoomBounds.maxNativeZoom
+            );
+            minNativeZoom = Math.min(
+              minNativeZoom,
+              mapExtentLayer.zoomBounds.minNativeZoom
+            );
+            zoomBounds.minZoom = zoomMin;
+            zoomBounds.maxZoom = zoomMax;
+            zoomBounds.minNativeZoom = minNativeZoom;
+            zoomBounds.maxNativeZoom = maxNativeZoom;
+          }
+        }
+      }
     }
-    this.bounds = bnds;
+    if (bnds) {
+      this.bounds = bnds;
+    } else {
+      let projectionBounds = M[projection].options.bounds;
+      this.bounds = bounds(projectionBounds.min, projectionBounds.max);
+    }
+    // we could get here and zoomBounds might still not be defined (empty layer)
+    if (!zoomBounds) zoomBounds = {};
+    if (!zoomBounds.minZoom) {
+      zoomBounds.minZoom = 0;
+    }
+    if (!zoomBounds.maxZoom) {
+      zoomBounds.maxZoom = M[projection].options.resolutions.length - 1;
+    }
+    if (zoomBounds.minNativeZoom === Infinity) {
+      zoomBounds.minNativeZoom = zoomBounds.minZoom;
+    }
+    if (zoomBounds.maxNativeZoom === -Infinity) {
+      zoomBounds.maxNativeZoom = zoomBounds.maxZoom;
+    }
     this.zoomBounds = zoomBounds;
   }
 

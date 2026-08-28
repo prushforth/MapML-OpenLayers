@@ -8,9 +8,12 @@
  * The layer-control sub-fieldset is built by `getLayerControlHTML()` (ported
  * from MapML.js's createLayerControlForExtent.js).
  */
+/* global M */
 import LayerGroup from 'ol/layer/Group.js';
 import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
 import { createLayerControlForExtent } from './mapml/elementSupport/extents/createLayerControlForExtent.js';
+import { Util } from './mapml/utils/Util.js';
+import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLExtentElement extends HTMLElement {
   static get observedAttributes() {
@@ -87,6 +90,119 @@ export class HTMLExtentElement extends HTMLElement {
   // Live list of the child <map-input> elements declaring tref variables.
   getInputs() {
     return Array.from(this.querySelectorAll(':scope > map-input'));
+  }
+
+  // Resolve a <map-meta name=extent|zoom|cs> for this extent: its own child
+  // first, then the containing <map-layer>'s. Ported from MapML.js
+  // map-extent.js getMeta (local-content branch; the map-layer[src] shadowRoot
+  // branch lands with remote layers).
+  getMeta(metaName) {
+    let name = metaName.toLowerCase();
+    if (name !== 'extent' && name !== 'zoom' && name !== 'cs') return;
+    let layerEl = this.closest('map-layer');
+    return (
+      this.querySelector(`:scope > map-meta[name=${name}]`) ||
+      layerEl?.querySelector(`:scope > map-meta[name=${name}]`)
+    );
+  }
+
+  // Derive the extent's PCRS bounds + zoomBounds by unioning the child
+  // <map-link> template bounds/zoom over the extent's own <map-meta>. Ported
+  // from MapML.js map-extent.js _calculateBounds. As in MapML.js — where the
+  // result lives on the Leaflet `_extentLayer` LayerGroup — the OL port stores
+  // it on `_extentGroup`, this extent's `ol/layer/Group` (its OL analog), which
+  // the parent <map-layer> union reads. The dead top-of-function zoom
+  // accumulators from the source (shadowed by the loop's own locals) are omitted.
+  _calculateBounds() {
+    const extentLayer = this.getLayerGroup();
+    delete extentLayer.bounds;
+    delete extentLayer.zoomBounds;
+    let templates = this.querySelectorAll(
+      'map-link[rel=image]:not([disabled]),map-link[rel=tile]:not([disabled]),map-link[rel=features]:not([disabled]),map-link[rel=query]:not([disabled])'
+    );
+
+    // initialize bounds from this.scope > map-meta
+    let bnds = this.querySelector(':scope > map-meta[name=extent][content]')
+      ? Util.getBoundsFromMeta(this)
+      : undefined;
+
+    // initialize zoom bounds from this.scope > map-meta
+    let zoomBounds = this.querySelector(':scope > map-meta[name=zoom][content]')
+      ? Util.getZoomBoundsFromMeta(this)
+      : undefined;
+
+    // bounds should be able to be calculated unconditionally, not depend on map-extent.checked
+    for (let j = 0; j < templates.length; j++) {
+      const templateZoomBounds = templates[j].getZoomBounds(),
+        templateBounds = templates[j].getBounds();
+      let zoomMax =
+          zoomBounds && Object.hasOwn(zoomBounds, 'maxZoom')
+            ? zoomBounds.maxZoom
+            : -Infinity,
+        zoomMin =
+          zoomBounds && Object.hasOwn(zoomBounds, 'minZoom')
+            ? zoomBounds.minZoom
+            : Infinity,
+        minNativeZoom =
+          zoomBounds && Object.hasOwn(zoomBounds, 'minNativeZoom')
+            ? zoomBounds.minNativeZoom
+            : Infinity,
+        maxNativeZoom =
+          zoomBounds && Object.hasOwn(zoomBounds, 'maxNativeZoom')
+            ? zoomBounds.maxNativeZoom
+            : -Infinity;
+      if (!zoomBounds) {
+        zoomBounds = Object.assign({}, templateZoomBounds);
+      } else {
+        zoomMax = Math.max(zoomMax, templateZoomBounds.maxZoom);
+        zoomMin = Math.min(zoomMin, templateZoomBounds.minZoom);
+        maxNativeZoom = Math.max(
+          maxNativeZoom,
+          templateZoomBounds.maxNativeZoom
+        );
+        minNativeZoom = Math.min(
+          minNativeZoom,
+          templateZoomBounds.minNativeZoom
+        );
+        zoomBounds.minZoom = zoomMin;
+        zoomBounds.maxZoom = zoomMax;
+        zoomBounds.minNativeZoom = minNativeZoom;
+        zoomBounds.maxNativeZoom = maxNativeZoom;
+      }
+      if (!bnds) {
+        bnds = bounds(templateBounds.min, templateBounds.max);
+      } else {
+        bnds.extend(templateBounds);
+      }
+    }
+    if (bnds) {
+      extentLayer.bounds = bnds;
+    } else {
+      extentLayer.bounds = bounds(
+        M[this.units].options.bounds.min,
+        M[this.units].options.bounds.max
+      );
+    }
+    if (!zoomBounds) zoomBounds = {};
+    if (!Object.hasOwn(zoomBounds, 'minZoom')) {
+      zoomBounds.minZoom = 0;
+    }
+    if (!Object.hasOwn(zoomBounds, 'maxZoom')) {
+      zoomBounds.maxZoom = M[this.units].options.resolutions.length - 1;
+    }
+    if (
+      !Object.hasOwn(zoomBounds, 'minNativeZoom') ||
+      zoomBounds.minNativeZoom === Infinity
+    ) {
+      zoomBounds.minNativeZoom = zoomBounds.minZoom;
+    }
+    if (
+      !Object.hasOwn(zoomBounds, 'maxNativeZoom') ||
+      zoomBounds.maxNativeZoom === -Infinity
+    ) {
+      zoomBounds.maxNativeZoom = zoomBounds.maxZoom;
+    }
+    extentLayer.zoomBounds = zoomBounds;
   }
 
   // Lazily create the extent group and nest it in the parent layer's group
