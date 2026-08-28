@@ -61,4 +61,70 @@ export const featureInteractionCss = `
   font: 13px/1.4 system-ui, sans-serif;
   color: #1a73e8;
 }
+
+/* --- Popup skip-button navigation bar (ported from MapML.js MapLayer.js) --- */
+.mapml-popup-divider {
+  margin: 8px 0 6px;
+  border: none;
+  border-top: 1px solid #ddd;
+}
+
+.mapml-focus-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mapml-popup-button {
+  padding: 0 6px;
+  border: 1px solid #ccc;
+  border-radius: 3px;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #222;
+  cursor: pointer;
+}
+
+.mapml-popup-button:hover {
+  background: #f0f0f0;
+}
+
+.mapml-feature-count {
+  margin: 0 4px;
+  font: 12px/1.4 system-ui, sans-serif;
+  color: #444;
+}
+
+/* --- Focusable proxies over canvas-rendered features (a11y) --- */
+.mapml-feature-focus-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.mapml-feature-focus-layer .mapml-feature-focus-proxy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  outline: none;
+}
+
+.mapml-feature-focus-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #1a73e8;
+  border-radius: 3px;
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.25);
+  pointer-events: none;
+}
 `;

@@ -67,12 +67,14 @@ export class MapFeatureLayer extends VectorLayer {
     this.getSource().addFeature(olFeature);
     this._features.push(olFeature);
     this._calculateLayerBounds();
+    this._mapEl?._featureIndex?.scheduleRefresh();
   }
 
   removeLayer(olFeature) {
     this.getSource().removeFeature(olFeature);
     this._features = this._features.filter((f) => f !== olFeature);
     this._calculateLayerBounds();
+    this._mapEl?._featureIndex?.scheduleRefresh();
   }
 
   // Union of member features' PCRS bounds + zoom bounds. Read by

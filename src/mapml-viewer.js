@@ -27,6 +27,7 @@ import { MapKeyboard } from './mapml/handlers/MapKeyboard.js';
 import { ContextMenu } from './mapml/handlers/ContextMenu.js';
 import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 import { FeatureInteraction } from './mapml/handlers/FeatureInteraction.js';
+import { FeatureIndex } from './mapml/handlers/FeatureIndex.js';
 import { featureInteractionCss } from './mapml/handlers/featureInteraction.css.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
@@ -111,6 +112,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       );
       this._contextMenu?.destroy();
       this._contextMenu = null;
+      this._featureIndex?.destroy();
+      this._featureIndex = null;
       this._featureInteraction?.destroy();
       this._featureInteraction = null;
       this._history?.disable();
@@ -190,6 +193,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._history.enable();
     this._contextMenu = new ContextMenu(this);
     this._featureInteraction = new FeatureInteraction(this);
+    this._featureIndex = new FeatureIndex(this);
     // Keep the map sized to its container when entering/leaving fullscreen.
     this._onFullscreenChange = () => this._map?.updateSize();
     document.addEventListener('fullscreenchange', this._onFullscreenChange);

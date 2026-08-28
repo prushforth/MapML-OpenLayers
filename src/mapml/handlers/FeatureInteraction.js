@@ -52,6 +52,8 @@ export class FeatureInteraction {
 
     this._onPointerMove = this._onPointerMove.bind(this);
     this._onSingleClick = this._onSingleClick.bind(this);
+    this._onPopupKeyDown = this._onPopupKeyDown.bind(this);
+    this._popupEl.addEventListener('keydown', this._onPopupKeyDown);
     this._map.on('pointermove', this._onPointerMove);
     this._map.on('singleclick', this._onSingleClick);
   }
@@ -123,6 +125,20 @@ export class FeatureInteraction {
     return this._openFeatureEl === featureEl;
   }
 
+  // Escape from an open popup closes it and returns focus to the source
+  // feature (matches MapML.js, where the tooltip reappears on the feature).
+  _onPopupKeyDown(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const featureEl = this._openFeatureEl;
+    this.closePopup();
+    if (!featureEl) return;
+    if (!this._viewer._featureIndex?.focusFeature(featureEl)) {
+      this._viewer.focus();
+    }
+  }
+
   // The view-projection centre of a feature's geometry (PCRS == view CRS).
   _featureCoordinate(featureEl) {
     const geometry = featureEl._olFeature?.getGeometry();
@@ -165,10 +181,62 @@ export class FeatureInteraction {
     });
 
     this._popupEl.append(closeButton, content, zoomLink);
+    this._popupEl.append(this._buildSkipButtons(featureEl, locale));
     this._popupEl.hidden = false;
     this._popup.setPosition(coord);
     this._openFeatureEl = featureEl;
     content.focus();
+  }
+
+  // The keyboard skip-button nav bar appended to every feature popup. Ported
+  // from MapML.js `MapLayer._attachSkipButtons`: focus-map | prev | count |
+  // next | focus-controls. Feature-to-feature navigation and the map/control
+  // focus jumps are delegated to the map-level `FeatureIndex`.
+  _buildSkipButtons(featureEl, locale) {
+    const index = this._viewer._featureIndex;
+    const nav = document.createElement('nav');
+    nav.className = 'mapml-focus-buttons';
+
+    const button = (glyph, title, onClick) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mapml-popup-button';
+      btn.title = title;
+      btn.innerHTML = `<span aria-hidden='true'>${glyph}</span>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onClick();
+      });
+      return btn;
+    };
+
+    // Inline/static feature popups represent a single feature: "1/1". The
+    // counter only paginates for query-result popups (which set a total feature
+    // count); those land in Phase 7. Mirrors MapML.js `_attachSkipButtons`
+    // (`totalFeatures = this._totalFeatureCount ? this._totalFeatureCount : 1`).
+    const count = document.createElement('p');
+    count.className = 'mapml-feature-count';
+    count.textContent = '1/1';
+
+    nav.append(
+      button('|&#10094;', locale.kbdFocusMap, () => index?.focusMap()),
+      button('&#10094;', locale.kbdPrevFeature, () =>
+        index?.previousFeature(featureEl)
+      ),
+      count,
+      button('&#10095;', locale.kbdNextFeature, () =>
+        index?.nextFeature(featureEl)
+      ),
+      button('&#10095;|', locale.kbdFocusControls, () =>
+        index?.focusControls()
+      )
+    );
+
+    const divider = document.createElement('hr');
+    divider.className = 'mapml-popup-divider';
+    const wrapper = document.createDocumentFragment();
+    wrapper.append(divider, nav);
+    return wrapper;
   }
 
   closePopup() {

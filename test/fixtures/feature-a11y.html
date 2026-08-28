@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers feature a11y fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        height: 100vh;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <!--
+      Four captioned point features at increasing distance from the map centre
+      (0,0), so the distance-sorted focus order is deterministic:
+      Center (0,0) < East (15,0) < West (-40,0) < North (0,55).
+    -->
+    <mapml-viewer projection="OSMTILE" lat="0" lon="0" zoom="2" controls>
+      <map-layer id="a11y-layer" label="Cities" checked>
+        <map-feature id="center" zoom="2">
+          <map-featurecaption>Center</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>0 0</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table>
+              <tr><th>name</th><td>Center</td></tr>
+            </table>
+          </map-properties>
+        </map-feature>
+        <map-feature id="east" zoom="2">
+          <map-featurecaption>East</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>15 0</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table>
+              <tr><th>name</th><td>East</td></tr>
+            </table>
+          </map-properties>
+        </map-feature>
+        <map-feature id="west" zoom="2">
+          <map-featurecaption>West</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>-40 0</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table>
+              <tr><th>name</th><td>West</td></tr>
+            </table>
+          </map-properties>
+        </map-feature>
+        <map-feature id="north" zoom="2">
+          <map-featurecaption>North</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>0 55</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table>
+              <tr><th>name</th><td>North</td></tr>
+            </table>
+          </map-properties>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>
