@@ -8,7 +8,7 @@
  * two sibling ports.
  *
  * MVP item set (order + shortcut hints from MapML.js): Back / Forward /
- * Reload / Fullscreen. Copy / Paste / Toggle Controls / Debug / View Source
+ * Reload / Fullscreen / Paste / Toggle Controls. Copy / Debug / View Source
  * arrive in later slices.
  *
  * Keyboard semantics mirror MapML.js:
@@ -25,6 +25,7 @@
  *     - Escape / ContextMenu → close
  */
 import { MapKeyboard } from './MapKeyboard.js';
+import { Util } from '../utils/Util.js';
 
 export class ContextMenu {
   constructor(viewer) {
@@ -102,6 +103,13 @@ export class ContextMenu {
       },
       { separator: true },
       {
+        id: 'paste',
+        label: L.cmPasteLayer,
+        kbd: 'P',
+        run: () => this._paste()
+      },
+      { separator: true },
+      {
         id: 'toggle-controls',
         label: L.cmToggleControls,
         kbd: 'T',
@@ -166,6 +174,15 @@ export class ContextMenu {
       ? this._locale.btnExitFullScreen
       : this._locale.btnFullScreen;
     item.el.innerHTML = `<span>${label}</span><kbd>F</kbd>`;
+  }
+
+  // Read the clipboard and delegate to Util._pasteLayer, which appends a
+  // <map-layer> to the viewer for pasted <map-layer>/<map-feature> markup, a
+  // URL (as <map-layer src>), or GeoJSON. Ported from MapML.js ContextMenu._paste.
+  _paste() {
+    navigator.clipboard.readText().then((text) => {
+      Util._pasteLayer(this._viewer, text);
+    });
   }
 
   get isOpen() {
@@ -277,6 +294,12 @@ export class ContextMenu {
       this.close();
       return true;
     }
+    if (e.code === 'KeyP') {
+      e.preventDefault();
+      this._paste();
+      this.close();
+      return true;
+    }
     return false;
   }
 
@@ -354,6 +377,7 @@ export class ContextMenu {
       }
       case 'KeyF':
       case 'KeyT':
+      case 'KeyP':
         this._handleMenuLetterShortcut(e);
         return;
     }

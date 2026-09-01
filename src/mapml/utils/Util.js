@@ -18,6 +18,23 @@ import { toLatLng as latLng } from '../geo/LatLng.js';
 import { toLatLngBounds as latLngBounds } from '../geo/LatLngBounds.js';
 
 export const Util = {
+  /* Scheme-allowlist an author-supplied URL, resolved against the page's
+   * base URI, returning '' for anything that is not http(s). Pasted or
+   * remotely fetched MapML documents are treated as untrusted: a malicious
+   * feed can otherwise smuggle a `javascript:` URL into an attribute and
+   * turn a click into arbitrary script execution in the embedding page's
+   * origin.
+   */
+  sanitizeUrl: function (raw) {
+    if (typeof raw !== 'string' || raw === '') return '';
+    try {
+      var u = new URL(raw, document.baseURI);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    } catch (e) {
+      // malformed URL — fall through to empty return
+    }
+    return '';
+  },
   // _convertAndFormatPCRS returns the converted CRS and formatted pcrsBounds in gcrs, pcrs, tcrs, and tilematrix. Used for setting extent for the map and layer (map.extent, layer.extent).
   // _convertAndFormatPCRS: Bounds, _map, projection -> {...}
   _convertAndFormatPCRS: function (pcrsBounds, crs, projection) {
@@ -494,5 +511,91 @@ export const Util = {
     }
 
     return Util.getClosest(node.parentNode, selector);
+  },
+
+  // Pastes text to a mapml-viewer/map element(mapEl), text can be a mapml link, GeoJSON link, GeoJSON,
+  //    or a map-layer used for pasting layers through ctrl+v, drag/drop, and pasting through the contextmenu
+  // _pasteLayer: HTMLElement Str -> None
+  // Effects: append a map-layer element to mapEl, if it is valid
+  _pasteLayer: async function (mapEl, text) {
+    try {
+      // try to process text as a link
+      new URL(text);
+      // get the content type of the link
+      const response = await fetch(text);
+      const contentType = response.headers.get('Content-Type');
+      // get the file extension by removing any query strings that may exist
+      let ext = response.url
+        .split('?')[0]
+        .split('#')[0]
+        .split('.')
+        .pop()
+        .toLowerCase();
+      if (
+        contentType === 'application/json' ||
+        contentType === 'application/geo+json' ||
+        ext === 'geojson' ||
+        ext === 'json'
+      ) {
+        // try to process as GeoJSON
+        const textContent = await response.text();
+        try {
+          mapEl.geojson2mapml(JSON.parse(textContent));
+        } catch {
+          console.log('Error parsing GeoJSON from: ' + text);
+        }
+      } else {
+        // try to process as a mapml file
+        // create a new <map-layer> child of the <mapml-viewer> element.
+        // The pasted `text` is author-untrusted: even though it parsed
+        // as a URL above, string-concatenating it into an HTML `src="…"`
+        // attribute lets a payload such as
+        // `http://x/"><img src=y onerror=…>` break out of the attribute
+        // and inject markup. Scheme-allowlist the URL and build the
+        // element with DOM APIs (which escape attribute values) instead.
+        const safeSrc = Util.sanitizeUrl(text);
+        if (!safeSrc) {
+          console.log('Ignoring paste of URL with disallowed scheme: ' + text);
+          return;
+        }
+        const layerEl = document.createElement('map-layer');
+        layerEl.setAttribute('src', safeSrc);
+        layerEl.setAttribute('label', mapEl.locale.dfLayer);
+        layerEl.setAttribute('checked', '');
+        mapEl.appendChild(layerEl);
+        layerEl.whenReady().catch(() => {
+          if (mapEl && layerEl.parentNode === mapEl) {
+            // should invoke lifecyle callbacks automatically by removing it from DOM
+            mapEl.removeChild(layerEl);
+          }
+        });
+      }
+    } catch (err) {
+      text = text
+        .replace(/(<!--.*?-->)|(<!--[\S\s]+?-->)|(<!--[\S\s]*?$)/g, '')
+        .trim();
+      if (
+        text.slice(0, 10) === '<map-layer' &&
+        text.slice(-12) === '</map-layer>'
+      ) {
+        mapEl.insertAdjacentHTML('beforeend', text);
+      } else if (
+        text.slice(0, 12) === '<map-feature' &&
+        text.slice(-14) === '</map-feature>'
+      ) {
+        let layer =
+          `<map-layer label="${mapEl.locale.dfPastedLayer}" checked>
+                       <map-meta name='projection' content='${mapEl.projection}'></map-meta>` +
+          text +
+          '</map-layer>';
+        mapEl.insertAdjacentHTML('beforeend', layer);
+      } else {
+        try {
+          mapEl.geojson2mapml(JSON.parse(text));
+        } catch {
+          console.log('Invalid Input!');
+        }
+      }
+    }
   }
 };
