@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers feature-index preference fixture</title>
+    <!--
+      A user/UA preference forcing the feature-index overlay on. Mirrors
+      MapML.js's featureIndexOverlay.html fixture: a classic <script> appends
+      <map-options> to <head> (DOM insertion, so the parser doesn't relocate it
+      the way it does for parsed non-metadata markup), and it runs before the
+      deferred module. GlobalM then merges the JSON into M.options at init, so
+      featureIndexOverlayOption is 'on' when the viewer connects: the overlay
+      starts enabled and the megaphone button is disabled (an a11y preference
+      can't be overridden from the map UI).
+    -->
+    <script>
+      const options = document.createElement('map-options');
+      options.innerHTML = '{"featureIndexOverlayOption":"on"}';
+      document.head.appendChild(options);
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        height: 100vh;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <mapml-viewer
+      projection="OSMTILE"
+      lat="0"
+      lon="0"
+      zoom="2"
+      controls
+      controlslist="featureindex"
+    >
+      <map-layer id="index-layer" label="Cities" checked>
+        <map-feature id="f0" zoom="2">
+          <map-featurecaption>Feature 0</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>0 0</map-coordinates></map-point>
+          </map-geometry>
+        </map-feature>
+        <map-feature id="f1" zoom="2">
+          <map-featurecaption>Feature 1</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>1 0</map-coordinates></map-point>
+          </map-geometry>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>

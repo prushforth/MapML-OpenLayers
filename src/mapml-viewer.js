@@ -29,12 +29,51 @@ import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 import { FeatureInteraction } from './mapml/handlers/FeatureInteraction.js';
 import { FeatureIndex } from './mapml/handlers/FeatureIndex.js';
 import { featureInteractionCss } from './mapml/handlers/featureInteraction.css.js';
+import {
+  FeatureIndexOverlay,
+  featureIndexPreference
+} from './mapml/layers/FeatureIndexOverlay.js';
+import { featureIndexOverlayCss } from './mapml/layers/featureIndexOverlay.css.js';
+import { FeatureIndexControl } from './mapml/control/FeatureIndexControl.js';
+import { featureIndexControlCss } from './mapml/control/featureIndexControl.css.js';
+import { DOMTokenList } from './mapml/utils/DOMTokenList.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
+// Logical tab order of the map's controls, matching Leaflet/MapML.js, whose
+// control-position corners sit in the DOM as top-left, top-right, bottom-left,
+// bottom-right. OpenLayers instead renders every control into one container in
+// add-order, so `_orderControls()` restores this spatial order. The full tab
+// order is: viewer host (focus ring) -> features (one stop, arrow-navigated)
+// -> these corners in order.
+//
+// Preserve this as controls are added: tag each control element with
+// `dataset.mapmlCorner` (which corner) and `dataset.mapmlOrder` (rank within
+// the corner; lower is earlier). Each corner has a fixed ANCHOR control
+// (mapmlOrder 0) that must always lead it, so screen-reader users hear a stable
+// first control per corner regardless of install order:
+//   top-left    : Fullscreen (under evaluation) else Zoom
+//   top-right   : Layer control
+//   bottom-left : Scale bar
+//   bottom-right: Attribution
+const CONTROL_CORNER_ORDER = [
+  'top-left',
+  'top-right',
+  'bottom-left',
+  'bottom-right'
+];
+
 export class HTMLMapmlViewerElement extends HTMLElement {
   static get observedAttributes() {
-    return ['lat', 'lon', 'zoom', 'projection', 'controls'];
+    return [
+      'lat',
+      'lon',
+      'zoom',
+      'projection',
+      'controls',
+      'controlslist',
+      'featureindex'
+    ];
   }
 
   constructor() {
@@ -98,6 +137,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     if (!this.hasAttribute('tabindex')) {
       this.setAttribute('tabindex', '0');
     }
+    // Expose the map as an ARIA application (mirrors MapML.js); its accessible
+    // name comes from <map-caption> via map-caption.js.
+    this.setAttribute('role', 'application');
     this._setLocale();
     this._initShadowRoot();
     this._createMap();
@@ -112,6 +154,13 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       );
       this._contextMenu?.destroy();
       this._contextMenu = null;
+      if (this._featureIndexControl) {
+        this._map.removeControl(this._featureIndexControl);
+        this._featureIndexControl.destroy();
+        this._featureIndexControl = null;
+      }
+      this._featureIndexOverlay?.destroy();
+      this._featureIndexOverlay = null;
       this._featureIndex?.destroy();
       this._featureIndex = null;
       this._featureInteraction?.destroy();
@@ -132,15 +181,28 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       attributionControlCss,
       contextMenuCss,
       featureInteractionCss,
+      featureIndexOverlayCss,
+      featureIndexControlCss,
       // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
       // author `display` rules like `.mapml-layer-item-settings > *`, which
       // otherwise reveal an empty [hidden] sublayers fieldset.
       '[hidden] { display: none !important; }',
       ':host { display: inline-block; contain: content; }',
-      // Draw the keyboard focus ring on the map itself (focus lands on the
-      // host), inset so it frames the viewport rather than sitting outside it.
+      // Single source of truth for the focus-ring colour, inherited by every
+      // control and the feature ring in this shadow root. Owned (not the UA's
+      // -webkit-focus-ring-color) so it's consistent cross-platform and needs no
+      // vendor prefix; forced-colors mode swaps to a system colour.
+      ':host { --mapml-focus-ring-color: #e59700; }',
+      '@media (forced-colors: active) { :host { --mapml-focus-ring-color: Highlight; } }',
+      // Frame the whole map whenever focus is anywhere inside the viewer (the
+      // map surface, a feature proxy, or a control). Unlike :host(:focus-visible),
+      // :focus-within fires when focus lands on an inner element (the normal case
+      // once features or controls exist), so the map's focus is actually visible.
+      // The ring is a ::after overlay on OpenLayers' top-most map child so it
+      // paints above the tile canvas: an inset outline on .mapml-container hides
+      // beneath the canvas, and an outset one is clipped by :host{contain:content}.
       ':host(:focus) { outline: none; }',
-      ':host(:focus-visible) .mapml-container { outline: 3px solid #1a73e8; outline-offset: -3px; }',
+      ':host(:focus-within) .ol-viewport::after { content: ""; position: absolute; inset: 0; pointer-events: none; outline: 2px solid var(--mapml-focus-ring-color); outline-offset: -3px; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
     const container = document.createElement('div');
@@ -168,6 +230,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       resolutions: mProj.options.resolutions
     });
     this._attributionControl = new AttributionControl({ viewer: this });
+    this._attributionControl.element.dataset.mapmlCorner = 'bottom-right';
+    this._attributionControl.element.dataset.mapmlOrder = '0';
     this._map = new Map({
       target: this._container,
       view: this._view,
@@ -183,6 +247,19 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       ]),
       layers: []
     });
+    // OpenLayers, unlike Leaflet, doesn't move DOM focus into the map when the
+    // user drags/clicks the map surface, so keyboard features that need map
+    // focus (MapKeyboard pan/zoom, the feature-index number keys) go dead after
+    // a mouse pan. Mirror Leaflet: focus the viewport on pointerdown on the map
+    // surface, but let clicks on a control focus their own button.
+    const viewport = this._map.getViewport();
+    if (!viewport.hasAttribute('tabindex')) {
+      viewport.setAttribute('tabindex', '-1');
+    }
+    viewport.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.ol-control')) return;
+      viewport.focus({ preventScroll: true });
+    });
     // Optional controls are gated on the `controls` attribute (mirrors
     // MapML.js). Attribution is sacred and lives outside this path so authors
     // cannot suppress the data-licensing UI.
@@ -194,6 +271,30 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._contextMenu = new ContextMenu(this);
     this._featureInteraction = new FeatureInteraction(this);
     this._featureIndex = new FeatureIndex(this);
+    this._featureIndexOverlay = new FeatureIndexOverlay(this);
+    // controlslist DOMTokenList (mirrors MapML.js); `featureindex` is the token
+    // that installs the feature-index overlay control. The other tokens are
+    // kept in the domain for forward-compat as their controls land.
+    this._controlsList = new DOMTokenList(
+      this.getAttribute('controlslist'),
+      this,
+      'controlslist',
+      [
+        'noreload',
+        'nofullscreen',
+        'nozoom',
+        'nolayer',
+        'noscale',
+        'geolocation',
+        'search',
+        'static',
+        'featureindex'
+      ]
+    );
+    // Resolve the overlay's initial state first so the control (created by
+    // _applyControlsList) renders the correct aria-pressed on construction.
+    this._initFeatureIndexState();
+    this._applyControlsList();
     // Keep the map sized to its container when entering/leaving fullscreen.
     this._onFullscreenChange = () => this._map?.updateSize();
     document.addEventListener('fullscreenchange', this._onFullscreenChange);
@@ -231,14 +332,95 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this.controls = !this.controls;
   }
 
+  // The controlslist DOMTokenList (mirrors MapML.js's `controlsList` property).
+  get controlsList() {
+    return this._controlsList;
+  }
+  set controlsList(value) {
+    this._controlsList.value = value;
+    this.setAttribute('controlslist', value);
+  }
+
+  // Whether the feature-index accessibility overlay (reticle + aria-live list)
+  // is active. A user/UA preference (M.options.featureIndexOverlayOption) wins
+  // over this setter, so it can't be toggled from the map UI when forced.
+  get featureIndex() {
+    return Boolean(this._featureIndexActive);
+  }
+  set featureIndex(value) {
+    if (featureIndexPreference() !== undefined) return;
+    const on = Boolean(value);
+    this._featureIndexActive = on;
+    if (on) this._featureIndexOverlay?.enable();
+    else this._featureIndexOverlay?.disable();
+    // Reflect to the attribute only when it is already present, so a control
+    // toggle doesn't churn author markup (matches MapML-MapLibre).
+    if (!on && this.hasAttribute('featureindex')) {
+      this.removeAttribute('featureindex');
+    }
+    this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
+  }
+
+  // Install/uninstall optional controls named by the controlslist tokens.
+  // Currently only the `featureindex` token maps to a control.
+  _applyControlsList() {
+    if (!this._controlsList || !this._map) return;
+    const wantIndex = this._controlsList.contains('featureindex');
+    if (wantIndex && !this._featureIndexControl) {
+      this._featureIndexControl = new FeatureIndexControl(this);
+      this._map.addControl(this._featureIndexControl);
+      this._featureIndexControl.element.dataset.mapmlCorner = 'top-right';
+      this._featureIndexControl.element.dataset.mapmlOrder = '10';
+      this._orderControls();
+    } else if (!wantIndex && this._featureIndexControl) {
+      this._map.removeControl(this._featureIndexControl);
+      this._featureIndexControl.destroy();
+      this._featureIndexControl = null;
+    }
+  }
+
+  // Apply the initial feature-index overlay state: a user/UA preference forces
+  // it on/off, otherwise the `featureindex` boolean attribute opts in.
+  _initFeatureIndexState() {
+    const pref = featureIndexPreference();
+    const on = pref === 'on' || (pref === undefined && this.hasAttribute('featureindex'));
+    this._featureIndexActive = on;
+    if (on) this._featureIndexOverlay?.enable();
+  }
+
   attributeChangedCallback(name, oldValue, newValue) {
-    if (name !== 'controls' || !this._map) {
+    if (!this._map) {
       return;
     }
-    if (oldValue === null && newValue !== null) {
-      this._installControls();
-    } else if (oldValue !== null && newValue === null) {
-      this._uninstallControls();
+    switch (name) {
+      case 'controls':
+        if (oldValue === null && newValue !== null) {
+          this._installControls();
+        } else if (oldValue !== null && newValue === null) {
+          this._uninstallControls();
+        }
+        break;
+      case 'controlslist':
+        if (this._controlsList && this._controlsList.valueSet === false) {
+          this._controlsList.value = newValue;
+        }
+        this._applyControlsList();
+        break;
+      case 'featureindex': {
+        // Author toggled the boolean attribute; a forced preference wins.
+        if (featureIndexPreference() !== undefined) break;
+        const present = newValue !== null;
+        if (present && !this._featureIndexActive) {
+          this._featureIndexActive = true;
+          this._featureIndexOverlay?.enable();
+          this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
+        } else if (!present && this._featureIndexActive) {
+          this._featureIndexActive = false;
+          this._featureIndexOverlay?.disable();
+          this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
+        }
+        break;
+      }
     }
   }
 
@@ -249,9 +431,28 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     }
     this._layerControl = new LayerControl(this);
     this._map.addControl(this._layerControl);
-    // Keep attribution last so it follows the layer control in the tab order.
-    const attrEl = this._attributionControl.element;
-    attrEl.parentNode?.appendChild(attrEl);
+    this._layerControl.element.dataset.mapmlCorner = 'top-right';
+    this._layerControl.element.dataset.mapmlOrder = '0';
+    this._orderControls();
+  }
+
+  // Reorder the control elements in OpenLayers' single control container to the
+  // logical corner tab order (CONTROL_CORNER_ORDER), then by each corner's
+  // fixed anchor rank (dataset.mapmlOrder). Controls are absolutely positioned,
+  // so moving them in the DOM changes only tab order, not layout.
+  _orderControls() {
+    const stopEvent = this._map
+      ?.getViewport()
+      .querySelector('.ol-overlaycontainer-stopevent');
+    if (!stopEvent) return;
+    const corner = (el) => {
+      const i = CONTROL_CORNER_ORDER.indexOf(el.dataset.mapmlCorner);
+      return i === -1 ? CONTROL_CORNER_ORDER.length : i;
+    };
+    const order = (el) => Number(el.dataset.mapmlOrder) || 0;
+    [...stopEvent.querySelectorAll(':scope > [data-mapml-corner]')]
+      .sort((a, b) => corner(a) - corner(b) || order(a) - order(b))
+      .forEach((el) => stopEvent.appendChild(el));
   }
   _uninstallControls() {
     if (this._layerControl) {

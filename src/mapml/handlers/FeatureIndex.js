@@ -30,6 +30,9 @@ export class FeatureIndex {
     this._currentIndex = 0;
     // featureEl -> proxy <button>, reused across refreshes to preserve focus.
     this._proxies = new Map();
+    // Subscribers (the FeatureIndexOverlay) notified when the in-view set
+    // changes, so the reticle overlay re-reads a fresh, current set.
+    this._entriesListeners = new Set();
 
     this._container = document.createElement('div');
     this._container.className = 'mapml-feature-focus-layer';
@@ -77,6 +80,7 @@ export class FeatureIndex {
     );
     this._container.remove();
     this._proxies.clear();
+    this._entriesListeners.clear();
     this._sorted = [];
   }
 
@@ -185,6 +189,47 @@ export class FeatureIndex {
     });
     this._currentIndex = 0;
     this._reposition();
+    this._notifyEntriesChanged();
+  }
+
+  // --- FeatureIndexOverlay host API ---
+
+  // Subscribe to in-view-set changes; returns an unsubscribe function. The
+  // overlay listens here rather than to `moveend` so it always reads the
+  // freshly-recomputed set (refresh is rAF-debounced, one frame after the
+  // event) and also picks up feature add/remove, which don't fire `moveend`.
+  onEntriesChanged(listener) {
+    this._entriesListeners.add(listener);
+    return () => this._entriesListeners.delete(listener);
+  }
+
+  _notifyEntriesChanged() {
+    for (const listener of this._entriesListeners) listener();
+  }
+
+  // The in-view features, nearest-to-centre first, as { label, extent (view
+  // projection coords), activate() } — the data the reticle overlay indexes.
+  getInboundEntries() {
+    return this._sorted.map((entry) => ({
+      label: this._featureCaption(entry.featureEl),
+      extent: entry.olFeature.getGeometry().getExtent(),
+      activate: () => this._activateFeature(entry.featureEl)
+    }));
+  }
+
+  // Number-key activation from the overlay: open the feature's popup if it has
+  // <map-properties>, otherwise focus it (mirrors MapML.js FeatureIndexOverlay
+  // `_onKeyDown`: popup if present, else focus the feature group).
+  _activateFeature(featureEl) {
+    if (featureEl.querySelector('map-properties')) {
+      this._viewer._featureInteraction?.closePopup();
+      this._viewer._featureInteraction?.openPopup(featureEl);
+    } else {
+      // Dismiss any popup left open by a previously activated feature, so it
+      // isn't mistaken for this (property-less) feature's popup.
+      this._viewer._featureInteraction?.closePopup();
+      this.focusFeature(featureEl);
+    }
   }
 
   // Position every proxy over its feature's projected centre, and reflow the

@@ -56,10 +56,11 @@ export const featureInteractionCss = `
 }
 
 .mapml-zoom-link {
-  display: inline-block;
+  display: block;
   margin-top: 8px;
   font: 13px/1.4 system-ui, sans-serif;
   color: #1a73e8;
+  text-align: center;
 }
 
 /* --- Popup skip-button navigation bar (ported from MapML.js MapLayer.js) --- */
@@ -70,19 +71,36 @@ export const featureInteractionCss = `
 }
 
 .mapml-focus-buttons {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  display: block;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.mapml-focus-buttons button {
+  display: inline-block;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: 44px;
 }
 
 .mapml-popup-button {
-  padding: 0 6px;
-  border: 1px solid #ccc;
-  border-radius: 3px;
-  background: #fff;
-  font-size: 13px;
-  line-height: 1.6;
-  color: #222;
+  padding: 0 4px;
+  border: none;
+  text-align: center;
+  font: 16px/14px Tahoma, Verdana, sans-serif;
+  color: inherit;
+  text-decoration: none;
+  font-weight: bold;
+  background: transparent;
+  white-space: nowrap;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
   cursor: pointer;
 }
 
@@ -91,9 +109,11 @@ export const featureInteractionCss = `
 }
 
 .mapml-feature-count {
-  margin: 0 4px;
-  font: 12px/1.4 system-ui, sans-serif;
-  color: #444;
+  display: inline;
+  white-space: nowrap;
+  text-align: center;
+  padding: 0 5px;
+  line-height: 44px;
 }
 
 /* --- Focusable proxies over canvas-rendered features (a11y) --- */
@@ -121,10 +141,8 @@ export const featureInteractionCss = `
 .mapml-feature-focus-ring {
   position: absolute;
   box-sizing: border-box;
-  border: 2px solid #1a73e8;
-  border-radius: 3px;
-  outline: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.25);
+  outline: 2px solid var(--mapml-focus-ring-color);
+  outline-offset: 2px;
   pointer-events: none;
 }
 `;

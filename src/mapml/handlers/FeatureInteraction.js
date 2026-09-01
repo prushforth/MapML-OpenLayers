@@ -185,6 +185,7 @@ export class FeatureInteraction {
     this._popupEl.hidden = false;
     this._popup.setPosition(coord);
     this._openFeatureEl = featureEl;
+    this._viewer.dispatchEvent(new CustomEvent('mapml:contentpopupopen'));
     content.focus();
   }
 
@@ -244,5 +245,6 @@ export class FeatureInteraction {
     this._popupEl.hidden = true;
     this._popup.setPosition(undefined);
     this._openFeatureEl = null;
+    this._viewer.dispatchEvent(new CustomEvent('mapml:contentpopupclose'));
   }
 }

@@ -100,15 +100,22 @@ test('the viewport shows a focus ring on keyboard focus', async ({ page }) => {
   await page.keyboard.press('Tab');
   const ring = await page.evaluate(() => {
     const viewer = document.querySelector('mapml-viewer');
-    const container = viewer.shadowRoot.querySelector('.mapml-container');
-    const cs = getComputedStyle(container);
+    // The whole-map ring is a ::after overlay on OL's top-most map child so it
+    // paints above the tile canvas (an inset outline on .mapml-container is
+    // hidden beneath it).
+    const viewport = viewer.shadowRoot.querySelector('.ol-viewport');
+    const cs = getComputedStyle(viewport, '::after');
     return {
       focused: document.activeElement === viewer,
       style: cs.outlineStyle,
-      width: parseFloat(cs.outlineWidth)
+      width: parseFloat(cs.outlineWidth),
+      color: cs.outlineColor
     };
   });
   expect(ring.focused).toBe(true);
   expect(ring.style).toBe('solid');
   expect(ring.width).toBeGreaterThan(0);
+  // Owned focus-ring colour (--mapml-focus-ring-color: #e59700), shared with the
+  // controls and feature ring.
+  expect(ring.color).toBe('rgb(229, 151, 0)');
 });

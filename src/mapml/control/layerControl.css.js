@@ -37,6 +37,13 @@ export const layerControlCss = /* css */ `
   display: none;
 }
 
+/* Shared focus ring (see --mapml-focus-ring-color on :host) so the layer
+   control matches the other controls and the map/feature rings. */
+.mapml-layer-control :is(a, button, input):focus-visible {
+  outline: 2px solid var(--mapml-focus-ring-color);
+  outline-offset: 1px;
+}
+
 .mapml-layer-control:not(.leaflet-control-layers-expanded)
   .leaflet-control-layers-list {
   display: none;

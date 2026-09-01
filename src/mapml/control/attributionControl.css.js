@@ -67,16 +67,16 @@ export const attributionControlCss = /* css */ `
 }
 
 /* OL's ol.css puts a 1px solid subtle-gray outline on .ol-control button for
-   both :hover and :focus, which renders as a thin gray ring on the info circle
-   and diverges from the native focus ring the layer-control toggle uses. Drop
-   the hover outline and restore the browser's default focus-visible ring so
-   both controls show the same focus indicator. */
+   both :hover and :focus, which renders as a thin gray ring on the info circle.
+   Drop it and draw the shared focus ring so every control shows the same
+   indicator (see --mapml-focus-ring-color on :host). */
 .ol-attribution > button:hover,
 .ol-attribution > button:focus:not(:focus-visible) {
   outline: none;
 }
 .ol-attribution > button:focus-visible {
-  outline: revert;
+  outline: 2px solid var(--mapml-focus-ring-color);
+  outline-offset: 1px;
 }
 
 /* Hide the (emptied) OL expand/collapse label spans — the icon is the button. */
