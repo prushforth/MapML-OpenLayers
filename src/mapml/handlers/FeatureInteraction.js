@@ -147,7 +147,8 @@ export class FeatureInteraction {
     return [(minX + maxX) / 2, (minY + maxY) / 2];
   }
 
-  openPopup(featureEl, coordinate) {
+  openPopup(featureEl, coordinate, options = {}) {
+    const { sandbox = false, paginate = null } = options;
     const properties = featureEl.querySelector('map-properties');
     if (!properties) return;
     const coord = coordinate ?? this._featureCoordinate(featureEl);
@@ -168,7 +169,18 @@ export class FeatureInteraction {
     content.className = 'mapml-popup-content';
     content.setAttribute('tabindex', '-1');
     content.setAttribute('role', 'document');
-    content.insertAdjacentHTML('afterbegin', properties.innerHTML);
+    if (sandbox) {
+      // Query responses are remote/untrusted: isolate their markup in a
+      // sandboxed iframe (mirrors MapML.js's query popup), rather than
+      // injecting it into the viewer's own DOM.
+      const iframe = document.createElement('iframe');
+      iframe.style = 'border: none';
+      iframe.setAttribute('sandbox', 'allow-same-origin allow-forms');
+      iframe.srcdoc = properties.innerHTML;
+      content.appendChild(iframe);
+    } else {
+      content.insertAdjacentHTML('afterbegin', properties.innerHTML);
+    }
 
     const zoomLink = document.createElement('a');
     zoomLink.href = '#';
@@ -181,7 +193,7 @@ export class FeatureInteraction {
     });
 
     this._popupEl.append(closeButton, content, zoomLink);
-    this._popupEl.append(this._buildSkipButtons(featureEl, locale));
+    this._popupEl.append(this._buildSkipButtons(featureEl, locale, paginate));
     this._popupEl.hidden = false;
     this._popup.setPosition(coord);
     this._openFeatureEl = featureEl;
@@ -193,7 +205,7 @@ export class FeatureInteraction {
   // from MapML.js `MapLayer._attachSkipButtons`: focus-map | prev | count |
   // next | focus-controls. Feature-to-feature navigation and the map/control
   // focus jumps are delegated to the map-level `FeatureIndex`.
-  _buildSkipButtons(featureEl, locale) {
+  _buildSkipButtons(featureEl, locale, paginate = null) {
     const index = this._viewer._featureIndex;
     const nav = document.createElement('nav');
     nav.className = 'mapml-focus-buttons';
@@ -211,23 +223,28 @@ export class FeatureInteraction {
       return btn;
     };
 
-    // Inline/static feature popups represent a single feature: "1/1". The
-    // counter only paginates for query-result popups (which set a total feature
-    // count); those land in Phase 7. Mirrors MapML.js `_attachSkipButtons`
-    // (`totalFeatures = this._totalFeatureCount ? this._totalFeatureCount : 1`).
+    // Inline/static feature popups represent a single feature: "1/1". Query
+    // result popups pass `paginate` to cycle through the fetched feature set;
+    // their prev/next re-open the popup on the neighbouring feature. Mirrors
+    // MapML.js `_attachSkipButtons` / `showPaginationFeature`.
     const count = document.createElement('p');
     count.className = 'mapml-feature-count';
-    count.textContent = '1/1';
+    count.textContent = paginate
+      ? `${paginate.index + 1}/${paginate.total}`
+      : '1/1';
+
+    const onPrev = paginate
+      ? () => paginate.onNavigate(-1)
+      : () => index?.previousFeature(featureEl);
+    const onNext = paginate
+      ? () => paginate.onNavigate(1)
+      : () => index?.nextFeature(featureEl);
 
     nav.append(
       button('|&#10094;', locale.kbdFocusMap, () => index?.focusMap()),
-      button('&#10094;', locale.kbdPrevFeature, () =>
-        index?.previousFeature(featureEl)
-      ),
+      button('&#10094;', locale.kbdPrevFeature, onPrev),
       count,
-      button('&#10095;', locale.kbdNextFeature, () =>
-        index?.nextFeature(featureEl)
-      ),
+      button('&#10095;', locale.kbdNextFeature, onNext),
       button('&#10095;|', locale.kbdFocusControls, () =>
         index?.focusControls()
       )

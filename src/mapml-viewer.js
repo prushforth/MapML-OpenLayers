@@ -28,6 +28,7 @@ import { ContextMenu } from './mapml/handlers/ContextMenu.js';
 import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 import { FeatureInteraction } from './mapml/handlers/FeatureInteraction.js';
 import { FeatureIndex } from './mapml/handlers/FeatureIndex.js';
+import { QueryHandler } from './mapml/handlers/QueryHandler.js';
 import { featureInteractionCss } from './mapml/handlers/featureInteraction.css.js';
 import {
   FeatureIndexOverlay,
@@ -165,6 +166,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._featureIndex = null;
       this._featureInteraction?.destroy();
       this._featureInteraction = null;
+      this._queryHandler?.destroy();
+      this._queryHandler = null;
       this._history?.disable();
       this._history = null;
       this._map.setTarget(null);
@@ -270,6 +273,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._history.enable();
     this._contextMenu = new ContextMenu(this);
     this._featureInteraction = new FeatureInteraction(this);
+    this._queryHandler = new QueryHandler(this);
+    this._queryHandler.enable();
     this._featureIndex = new FeatureIndex(this);
     this._featureIndexOverlay = new FeatureIndexOverlay(this);
     // controlslist DOMTokenList (mirrors MapML.js); `featureindex` is the token

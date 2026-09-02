@@ -1,0 +1,22 @@
+<mapml- xmlns="http://www.w3.org/1999/xhtml">
+  <map-head>
+    <map-title>GetFeatureInfo Results</map-title>
+    <map-meta name="projection" content="CBMTILE"></map-meta>
+    <map-meta name="cs" content="gcrs"></map-meta>
+    <map-meta name="zoom" content="min=0,max=6"></map-meta>
+  </map-head>
+  <map-body>
+    <map-feature zoom="0">
+      <map-properties><h1>Alabama</h1></map-properties>
+      <map-geometry cs="gcrs">
+        <map-point><map-coordinates>-86.6801555 32.62418749999957</map-coordinates></map-point>
+      </map-geometry>
+    </map-feature>
+    <map-feature zoom="0">
+      <map-properties><h1>Arizona</h1></map-properties>
+      <map-geometry cs="gcrs">
+        <map-point><map-coordinates>-111.9288505 34.168684499999635</map-coordinates></map-point>
+      </map-geometry>
+    </map-feature>
+  </map-body>
+</mapml->

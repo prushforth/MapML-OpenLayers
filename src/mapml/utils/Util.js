@@ -494,6 +494,469 @@ export const Util = {
     bboxExtent[3] = Math.max(y, bboxExtent[3]);
     return bboxExtent;
   },
+
+  // Takes GeoJSON Properties to return an HTML table, helper function
+  //    for geojson2mapml
+  // _properties2Table: geojsonPropertiesOBJ -> HTML Table
+  _properties2Table: function (json) {
+    let table = document.createElement('table');
+
+    // Creating a Table Header
+    let thead = table.createTHead();
+    let row = thead.insertRow();
+    let th1 = document.createElement('th');
+    let th2 = document.createElement('th');
+    th1.appendChild(document.createTextNode(M.options.locale.popupPropName));
+    th2.appendChild(document.createTextNode(M.options.locale.popupPropValue));
+    th1.setAttribute('role', 'columnheader');
+    th2.setAttribute('role', 'columnheader');
+    th1.setAttribute('scope', 'col');
+    th2.setAttribute('scope', 'col');
+    row.appendChild(th1);
+    row.appendChild(th2);
+
+    // Creating table body and populating it from the JSON
+    let tbody = table.createTBody();
+    for (let key in json) {
+      if (Object.prototype.hasOwnProperty.call(json, key)) {
+        let row = tbody.insertRow();
+        let th = document.createElement('th');
+        let td = document.createElement('td');
+        th.appendChild(document.createTextNode(key));
+        td.appendChild(document.createTextNode(json[key]));
+        th.setAttribute('scope', 'row');
+        td.setAttribute('itemprop', key);
+        row.appendChild(th);
+        row.appendChild(td);
+      }
+    }
+    return table;
+  },
+
+  // Takes a GeoJSON geojson and an options Object which returns a <map-layer> Element
+  // The options object can contain the following:
+  //      label            - String, contains the layer name, if included overrides the default label mapping
+  //      projection       - String, contains the projection of the layer (OSMTILE, WGS84, CBMTILE, APSTILE), defaults to OSMTILE
+  //      caption          - Function | String, function accepts one argument being the feature object which produces the featurecaption string OR a string that is the name of the property that will be mapped to featurecaption
+  //      properties       - Function | String | HTMLElement, a function which maps the geojson feature to an HTMLElement or a string that will be parsed as an HTMLElement or an HTMLElement
+  //      geometryFunction - Function, A function you supply that can add classes, hyperlinks and spans to the created <map-geometry> element, default would be the plain map-geometry element
+  // geojson2mapml: geojson Object <map-layer> [min x, min y, max x, max y] -> <map-layer>
+  geojson2mapml: function (json, options = {}, layer = null, bboxExtent = {}) {
+    let defaults = {
+      label: null,
+      projection: 'OSMTILE',
+      caption: null,
+      properties: null,
+      geometryFunction: null
+    };
+    // assign default values for undefined options
+    options = Object.assign({}, defaults, options);
+
+    // If string json is received
+    if (typeof json === 'string') {
+      json = JSON.parse(json);
+    }
+    let geometryType = [
+      'POINT',
+      'LINESTRING',
+      'POLYGON',
+      'MULTIPOINT',
+      'MULTILINESTRING',
+      'MULTIPOLYGON',
+      'GEOMETRYCOLLECTION'
+    ];
+    let jsonType = json.type.toUpperCase();
+    let out = '';
+    let setExtent = false;
+
+    // HTML parser
+    let parser = new DOMParser();
+
+    // initializing layer
+    if (layer === null) {
+      if (!json.bbox) {
+        setExtent = true;
+      }
+      // creating an empty mapml layer
+      let xmlStringLayer =
+        "<map-layer label='' checked><map-meta name='projection' content='" +
+        options.projection +
+        "'></map-meta><map-meta name='cs' content='gcrs'></map-meta></map-layer>";
+      layer = parser.parseFromString(xmlStringLayer, 'text/html');
+      if (options.label !== null) {
+        layer.querySelector('map-layer').setAttribute('label', options.label);
+      } else if (json.name) {
+        layer.querySelector('map-layer').setAttribute('label', json.name);
+      } else if (json.title) {
+        layer.querySelector('map-layer').setAttribute('label', json.title);
+      } else {
+        layer
+          .querySelector('map-layer')
+          .setAttribute('label', M.options.locale.dfLayer);
+      }
+    }
+    let ptElStr = '<map-point></map-point>',
+      ptEl = parser.parseFromString(ptElStr, 'text/html');
+
+    let multiPoint =
+      '<map-multipoint><map-coordinates></map-coordinates></map-multipoint>';
+    multiPoint = parser.parseFromString(multiPoint, 'text/html');
+
+    let linestring =
+      '<map-linestring><map-coordinates></map-coordinates></map-linestring>';
+    linestring = parser.parseFromString(linestring, 'text/html');
+
+    let multilinestring = '<map-multilinestring></map-multilinestring>';
+    multilinestring = parser.parseFromString(multilinestring, 'text/html');
+
+    let polygon = '<map-polygon></map-polygon>';
+    polygon = parser.parseFromString(polygon, 'text/html');
+
+    let multiPolygon = '<map-multipolygon></map-multipolygon>';
+    multiPolygon = parser.parseFromString(multiPolygon, 'text/html');
+
+    let geometrycollection =
+      '<map-geometrycollection></map-geometrycollection>';
+    geometrycollection = parser.parseFromString(
+      geometrycollection,
+      'text/html'
+    );
+
+    let feature =
+      '<map-feature><map-featurecaption></map-featurecaption><map-geometry></map-geometry><map-properties></map-properties></map-feature>';
+    feature = parser.parseFromString(feature, 'text/html');
+
+    // Template to add coordinates to Geometries
+    let coords = '<map-coordinates></map-coordinates>';
+    coords = parser.parseFromString(coords, 'text/html');
+
+    if (jsonType === 'FEATURECOLLECTION') {
+      // Setting bbox if it exists
+      if (json.bbox) {
+        layer
+          .querySelector('map-layer')
+          .insertAdjacentHTML(
+            'afterbegin',
+            "<map-meta name='extent' content='top-left-longitude=" +
+              json.bbox[0] +
+              ', top-left-latitude=' +
+              json.bbox[1] +
+              ', bottom-right-longitude=' +
+              json.bbox[2] +
+              ',bottom-right-latitude=' +
+              json.bbox[3] +
+              "'></map-meta>"
+          );
+      } else {
+        bboxExtent = [
+          Infinity,
+          Infinity,
+          Number.NEGATIVE_INFINITY,
+          Number.NEGATIVE_INFINITY
+        ];
+      }
+
+      let features = json.features;
+      for (let l = 0; l < features.length; l++) {
+        Util.geojson2mapml(features[l], options, layer, bboxExtent);
+      }
+    } else if (jsonType === 'FEATURE') {
+      let clone_feature = feature.cloneNode(true);
+      let curr_feature = clone_feature.querySelector('map-feature');
+
+      // Setting bbox if it exists
+      if (json.bbox) {
+        layer
+          .querySelector('map-layer')
+          .insertAdjacentHTML(
+            'afterbegin',
+            "<map-meta name='extent' content='top-left-longitude=" +
+              json.bbox[0] +
+              ', top-left-latitude=' +
+              json.bbox[1] +
+              ', bottom-right-longitude=' +
+              json.bbox[2] +
+              ',bottom-right-latitude=' +
+              json.bbox[3] +
+              "'></map-meta>"
+          );
+      } else if (
+        typeof bboxExtent === 'object' &&
+        bboxExtent.length === undefined
+      ) {
+        bboxExtent = [
+          Infinity,
+          Infinity,
+          Number.NEGATIVE_INFINITY,
+          Number.NEGATIVE_INFINITY
+        ];
+      }
+
+      // Setting featurecaption
+      let featureCaption = layer
+        .querySelector('map-layer')
+        .getAttribute('label');
+      if (typeof options.caption === 'function') {
+        featureCaption = options.caption(json);
+      } else if (typeof options.caption === 'string') {
+        featureCaption = json.properties[options.caption];
+        // if property does not exist
+        if (featureCaption === undefined) {
+          featureCaption = options.caption;
+        }
+      } else if (json.id) {
+        // when no caption option available try setting id as featurecaption
+        featureCaption = json.id;
+      }
+      // textContent (not innerHTML) so that an author-untrusted
+      // featurecaption — e.g. a pasted GeoJSON feature whose `id` or
+      // caption property is `<img src=x onerror=…>` — cannot inject
+      // markup into the feature/popup.
+      curr_feature.querySelector('map-featurecaption').textContent =
+        featureCaption;
+
+      // Setting Properties
+      let p;
+      // if properties function is passed
+      if (typeof options.properties === 'function') {
+        p = options.properties(json);
+        // if function output is not an element, ignore the properties.
+        if (!(p instanceof Element)) {
+          p = false;
+          console.error(
+            'options.properties function returns a string instead of an HTMLElement.'
+          );
+        }
+      } else if (typeof options.properties === 'string') {
+        // if properties string is passed
+        curr_feature
+          .querySelector('map-properties')
+          .insertAdjacentHTML('beforeend', options.properties);
+        p = false;
+      } else if (options.properties instanceof HTMLElement) {
+        // if an HTMLElement is passed - NOT TESTED
+        p = options.properties;
+      } else {
+        // If no properties function, string or HTMLElement is passed
+        p = Util._properties2Table(json.properties);
+      }
+
+      if (p) {
+        curr_feature.querySelector('map-properties').appendChild(p);
+      }
+
+      // Setting map-geometry
+      let g = Util.geojson2mapml(json.geometry, options, layer, bboxExtent);
+      if (typeof options.geometryFunction === 'function') {
+        curr_feature
+          .querySelector('map-geometry')
+          .appendChild(options.geometryFunction(g, json));
+      } else {
+        curr_feature.querySelector('map-geometry').appendChild(g);
+      }
+
+      // Appending feature to layer
+      layer.querySelector('map-layer').appendChild(curr_feature);
+    } else if (geometryType.includes(jsonType)) {
+      switch (jsonType) {
+        case 'POINT': {
+          bboxExtent = Util._updateExtent(
+            bboxExtent,
+            json.coordinates[0],
+            json.coordinates[1]
+          );
+          out = json.coordinates[0] + ' ' + json.coordinates[1];
+
+          // Create Point element
+          let clone_point = ptEl.cloneNode(true);
+          clone_point = clone_point.querySelector('map-point');
+
+          // Create map-coords to add to the polygon
+          let clone_coords = coords.cloneNode(true);
+          clone_coords = clone_coords.querySelector('map-coordinates');
+
+          clone_coords.innerHTML = out;
+
+          clone_point.appendChild(clone_coords);
+          return clone_point;
+        }
+
+        case 'LINESTRING': {
+          let clone_linestring = linestring.cloneNode(true);
+          let linestring_coordindates =
+            clone_linestring.querySelector('map-coordinates');
+
+          out = '';
+
+          for (let x = 0; x < json.coordinates.length; x++) {
+            bboxExtent = Util._updateExtent(
+              bboxExtent,
+              json.coordinates[x][0],
+              json.coordinates[x][1]
+            );
+            out =
+              out + json.coordinates[x][0] + ' ' + json.coordinates[x][1] + ' ';
+          }
+
+          linestring_coordindates.innerHTML = out;
+          return clone_linestring.querySelector('map-linestring');
+        }
+
+        case 'POLYGON': {
+          let clone_polygon = polygon.cloneNode(true);
+          clone_polygon = clone_polygon.querySelector('map-polygon');
+
+          // Going over each coordinates
+          for (let y = 0; y < json.coordinates.length; y++) {
+            let out = '';
+            let clone_coords = coords.cloneNode(true);
+            clone_coords = clone_coords.querySelector('map-coordinates');
+
+            // Going over coordinates for the polygon
+            for (let x = 0; x < json.coordinates[y].length; x++) {
+              bboxExtent = Util._updateExtent(
+                bboxExtent,
+                json.coordinates[y][x][0],
+                json.coordinates[y][x][1]
+              );
+              out =
+                out +
+                json.coordinates[y][x][0] +
+                ' ' +
+                json.coordinates[y][x][1] +
+                ' ';
+            }
+
+            // Create map-coordinates element and append it to clone_polygon
+            clone_coords.innerHTML = out;
+
+            clone_polygon.appendChild(clone_coords);
+          }
+          return clone_polygon;
+        }
+
+        case 'MULTIPOINT': {
+          out = '';
+          // Create multipoint element
+          let clone_multipoint = multiPoint.cloneNode(true);
+          clone_multipoint = clone_multipoint.querySelector('map-multipoint');
+
+          for (let i = 0; i < json.coordinates.length; i++) {
+            bboxExtent = Util._updateExtent(
+              bboxExtent,
+              json.coordinates[i][0],
+              json.coordinates[i][1]
+            );
+            out =
+              out + json.coordinates[i][0] + ' ' + json.coordinates[i][1] + ' ';
+          }
+          clone_multipoint.querySelector('map-coordinates').innerHTML = out;
+          return clone_multipoint;
+        }
+
+        case 'MULTILINESTRING': {
+          let clone_multilinestring = multilinestring.cloneNode(true);
+          clone_multilinestring = clone_multilinestring.querySelector(
+            'map-multilinestring'
+          );
+
+          for (let i = 0; i < json.coordinates.length; i++) {
+            let out = '';
+            let clone_coords = coords.cloneNode(true);
+            clone_coords = clone_coords.querySelector('map-coordinates');
+            for (let y = 0; y < json.coordinates[i].length; y++) {
+              bboxExtent = Util._updateExtent(
+                bboxExtent,
+                json.coordinates[i][y][0],
+                json.coordinates[i][y][1]
+              );
+              out =
+                out +
+                json.coordinates[i][y][0] +
+                ' ' +
+                json.coordinates[i][y][1] +
+                ' ';
+            }
+            clone_coords.innerHTML = out;
+            clone_multilinestring.appendChild(clone_coords);
+          }
+          return clone_multilinestring;
+        }
+
+        case 'MULTIPOLYGON': {
+          let m = multiPolygon.cloneNode(true);
+          m = m.querySelector('map-multiPolygon');
+
+          // Going over each Polygon
+          for (let i = 0; i < json.coordinates.length; i++) {
+            let clone_polygon = polygon.cloneNode(true);
+            clone_polygon = clone_polygon.querySelector('map-polygon');
+
+            // Going over each coordinates
+            for (let y = 0; y < json.coordinates[i].length; y++) {
+              let out = '';
+              let clone_coords = coords.cloneNode(true);
+              clone_coords = clone_coords.querySelector('map-coordinates');
+
+              // Going over coordinates for the polygon
+              for (let x = 0; x < json.coordinates[i][y].length; x++) {
+                bboxExtent = Util._updateExtent(
+                  bboxExtent,
+                  json.coordinates[i][y][x][0],
+                  json.coordinates[i][y][x][1]
+                );
+                out =
+                  out +
+                  json.coordinates[i][y][x][0] +
+                  ' ' +
+                  json.coordinates[i][y][x][1] +
+                  ' ';
+              }
+
+              // Create map-coordinates element and append it to clone_polygon
+              clone_coords.innerHTML = out;
+
+              clone_polygon.appendChild(clone_coords);
+            }
+            m.appendChild(clone_polygon);
+          }
+          return m;
+        }
+        case 'GEOMETRYCOLLECTION': {
+          let g = geometrycollection.cloneNode(true);
+          g = g.querySelector('map-geometrycollection');
+          for (let i = 0; i < json.geometries.length; i++) {
+            let fg = Util.geojson2mapml(
+              json.geometries[i],
+              options,
+              layer,
+              bboxExtent
+            );
+            g.appendChild(fg);
+          }
+          return g;
+        }
+      }
+    }
+    //Add default bbox
+    if (setExtent) {
+      layer
+        .querySelector('map-layer')
+        .insertAdjacentHTML(
+          'afterbegin',
+          "<map-meta name='extent' content='top-left-longitude=" +
+            bboxExtent[0] +
+            ', top-left-latitude=' +
+            bboxExtent[1] +
+            ', bottom-right-longitude=' +
+            bboxExtent[2] +
+            ',bottom-right-latitude=' +
+            bboxExtent[3] +
+            "'></map-meta>"
+        );
+    }
+    return layer.querySelector('map-layer');
+  },
   getClosest(node, selector) {
     if (!node) {
       return null;

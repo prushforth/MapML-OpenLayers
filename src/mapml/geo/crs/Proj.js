@@ -58,7 +58,19 @@ Proj.CRS = class {
 
   // @method project(latlng: LatLng): Point
   project(latlng) {
-    const point = this._proj.forward([latlng.lng, latlng.lat]);
+    let lat = latlng.lat;
+    // Constrain latitude to the projection's own valid domain before
+    // projecting. For Web Mercator (EPSG:3857) that domain is ≈±85.0511° — the
+    // gcrs vertical range derived by unprojecting the projected bounds, i.e.
+    // the very numbers olcrs.js hands OL as the projection's worldExtent.
+    // Outside it, proj4 returns Infinity/null at the pole singularity; this
+    // keeps derived bounds finite and consistent with OL's own clamping. A
+    // no-op for EPSG:4326, whose domain is the full ±90°.
+    const vertical = this.options?.crs?.gcrs?.vertical;
+    if (vertical) {
+      lat = Math.max(Math.min(vertical.max, lat), vertical.min);
+    }
+    const point = this._proj.forward([latlng.lng, lat]);
     return new Point(point[0], point[1]);
   }
 

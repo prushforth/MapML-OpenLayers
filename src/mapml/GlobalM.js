@@ -8,9 +8,10 @@ import { toPoint as point } from './geometry/Point.js';
 import { toLatLngBounds as latLngBounds } from './geo/LatLngBounds.js';
 import Proj from './geo/crs/Proj.js';
 import { Options } from './DefaultMapOptions.js';
+import { Util } from './utils/Util.js';
 // TODO(later phases): restore ported imports as they land:
 //   QueryHandler, ContextMenu, AnnounceMovement, FeatureIndex (handlers),
-//   Util (utils/Util.js), keyboard.js.
+//   keyboard.js.
 
 (function (window, document) {
   let M = {};
@@ -709,8 +710,8 @@ import { Options } from './DefaultMapOptions.js';
     }
   });
 
+  M.geojson2mapml = Util.geojson2mapml;
   // TODO(later phases): restore once utils/handlers are ported:
-  //   M.geojson2mapml = Util.geojson2mapml;
   //   M.mapml2geojson = Util.mapml2geojson;
   //   Map.addInitHook('addHandler', 'query', QueryHandler);
   //   Map.addInitHook('addHandler', 'contextMenu', ContextMenu);

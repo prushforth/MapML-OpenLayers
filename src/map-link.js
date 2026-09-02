@@ -10,7 +10,11 @@
  */
 /* global M */
 import TileLayer from 'ol/layer/Tile.js';
+import ImageLayer from 'ol/layer/Image.js';
 import XYZ from 'ol/source/XYZ.js';
+import ImageSource from 'ol/source/Image.js';
+import { decode } from 'ol/Image.js';
+import { getHeight, getWidth } from 'ol/extent.js';
 
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
@@ -31,14 +35,25 @@ export class HTMLLinkElement extends HTMLElement {
     return this.getAttribute('tref') || '';
   }
   get type() {
-    return this.getAttribute('type') || '';
+    return this.getAttribute('type') || 'image/*';
   }
 
   connectedCallback() {
-    this._viewer = this.closest('mapml-viewer');
+    this._viewer = Util.getClosest(this, 'mapml-viewer');
     this._extent = this.closest('map-extent');
     if (this._extent) {
       this._initTemplateVars();
+      if (this.rel === 'query' && this._templateVars) {
+        // A query link renders no persistent layer; it is consulted by the
+        // map-level QueryHandler on click. Extend its template vars with the
+        // role -> input-name map and give it a shadow root to hold the queried
+        // <map-feature>s (mirrors MapML.js map-link.js `_processTemplate`).
+        Object.assign(this._templateVars, this._setupQueryVars(this._templateVars));
+        this._templateVars.linkEl = this;
+        if (!this.shadowRoot) {
+          this.attachShadow({ mode: 'open' });
+        }
+      }
     }
     void this._apply();
   }
@@ -51,10 +66,16 @@ export class HTMLLinkElement extends HTMLElement {
     this._targetCollection = null;
   }
 
-  async _apply() {
-    if (this.rel !== 'tile') {
-      return;
+  _apply() {
+    if (this.rel === 'tile') {
+      return this._applyTile();
     }
+    if (this.rel === 'image') {
+      return this._applyImage();
+    }
+  }
+
+  async _applyTile() {
     if (!RASTER_IMAGE_TYPES.test(this.type)) {
       console.warn(
         `<map-link rel="tile">: unsupported type ${JSON.stringify(this.type)}.`
@@ -110,6 +131,159 @@ export class HTMLLinkElement extends HTMLElement {
     this._targetCollection.push(this._layer);
   }
 
+  // `rel="image"` — a templated single image (WMS GetMap-style). Ported from
+  // MapML.js TemplatedImageLayer: a fresh image covering the current view is
+  // requested on every view change, its bounds/size substituted into `tref`.
+  // In OL this maps onto an ol/source/Image `loader`, whose requested extent is
+  // the view extent (in PCRS metres, = the view projection) and resolution is
+  // the map resolution, so width/height derive to the map's CSS-pixel size.
+  async _applyImage() {
+    if (!this.tref || !this._extent || !this._viewer) {
+      return;
+    }
+
+    const viewer = this._viewer;
+    await viewer.whenReady();
+    if (!this.isConnected) {
+      return;
+    }
+
+    const mProj = window.M[viewer.projection];
+    // DOM-order z-index among the renderable links in this extent, matching
+    // MapML.js: Array.from(parentExtent.querySelectorAll(...)).indexOf(this).
+    this.zIndex = Array.from(
+      this._extent.querySelectorAll(
+        'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
+      )
+    ).indexOf(this);
+
+    // Map author input names to width/height/left/right/top/bottom (+ hidden)
+    // roles the template expects (MapML.js `_setUpExtentTemplateVars`).
+    const extentVars = this._setUpExtentTemplateVars(this._templateVars);
+    const source = new ImageSource({
+      projection: getProjection(mProj),
+      attributions: this._attribution(),
+      loader: (extent, resolution) => {
+        const url = this._imageUrl(extentVars, extent, resolution);
+        const image = new Image();
+        return decode(image, url).then((img) => {
+          const resX = getWidth(extent) / img.width;
+          const resY = getHeight(extent) / img.height;
+          return {
+            image: img,
+            extent,
+            resolution: resX !== resY ? [resX, resY] : resY,
+            pixelRatio: 1
+          };
+        });
+      }
+    });
+    const layerOptions = { source };
+    // Constrain display zoom + geographic extent from the extent's derived
+    // bounds, mirroring the tile branch (see _applyTile).
+    if (this._templateVars) {
+      const zoomBounds = this.getZoomBounds();
+      const extentBounds = this.getBounds();
+      layerOptions.minZoom = zoomBounds.minZoom - 1;
+      layerOptions.maxZoom = zoomBounds.maxZoom;
+      layerOptions.extent = [
+        extentBounds.min.x,
+        extentBounds.min.y,
+        extentBounds.max.x,
+        extentBounds.max.y
+      ];
+    }
+    this._layer = new ImageLayer(layerOptions);
+    this._layer.setZIndex(this.zIndex);
+    this._targetCollection = this._extent.getLayerGroup().getLayers();
+    this._targetCollection.push(this._layer);
+  }
+
+  // Substitute the extent template variables for the given view `extent` (PCRS
+  // metres [minX,minY,maxX,maxY]) + `resolution`, mirroring MapML.js
+  // TemplatedImageLayer.getImageUrl. width/height are the request size in CSS
+  // pixels; left/right/top/bottom are the PCRS bounds; other (hidden/select)
+  // variables are resolved by name (functions are called, as Leaflet's
+  // template does).
+  _imageUrl(extentVars, extent, resolution) {
+    const [minX, minY, maxX, maxY] = extent;
+    const ev = extentVars.extent;
+    const obj = {};
+    obj[ev.width] = Math.round((maxX - minX) / resolution);
+    obj[ev.height] = Math.round((maxY - minY) / resolution);
+    obj[ev.left] = minX;
+    obj[ev.right] = maxX;
+    obj[ev.top] = maxY;
+    obj[ev.bottom] = minY;
+    for (const v in ev) {
+      if (['width', 'height', 'left', 'right', 'top', 'bottom'].indexOf(v) < 0) {
+        obj[v] = typeof ev[v] === 'function' ? ev[v]() : ev[v];
+      }
+    }
+    return this.tref.replace(/{(.*?)}/g, (match, name) =>
+      obj[name] !== undefined ? obj[name] : match
+    );
+  }
+
+  // Port of MapML.js TemplatedImageLayer `_setUpExtentTemplateVars`: build an
+  // { extent: { width, height, left, right, top, bottom, ...hidden } } map from
+  // the inputs associated to this link, keyed role -> author input NAME.
+  _setUpExtentTemplateVars(template) {
+    const extentVarNames = { extent: {} },
+      inputs = template.values;
+
+    for (let i = 0; i < template.values.length; i++) {
+      const type = inputs[i].getAttribute('type'),
+        units = inputs[i].getAttribute('units'),
+        axis = inputs[i].getAttribute('axis'),
+        name = inputs[i].getAttribute('name'),
+        position = inputs[i].getAttribute('position'),
+        select = inputs[i].tagName.toLowerCase() === 'map-select';
+      if (type === 'width') {
+        extentVarNames.extent.width = name;
+      } else if (type === 'height') {
+        extentVarNames.extent.height = name;
+      } else if (
+        type === 'location' &&
+        (units === 'pcrs' || units === 'gcrs')
+      ) {
+        switch (axis) {
+          case 'longitude':
+          case 'easting':
+            if (position) {
+              if (position.match(/.*?-left/i)) {
+                extentVarNames.extent.left = name;
+              } else if (position.match(/.*?-right/i)) {
+                extentVarNames.extent.right = name;
+              }
+            }
+            break;
+          case 'latitude':
+          case 'northing':
+            if (position) {
+              if (position.match(/top-.*?/i)) {
+                extentVarNames.extent.top = name;
+              } else if (position.match(/bottom-.*?/i)) {
+                extentVarNames.extent.bottom = name;
+              }
+            }
+            break;
+        }
+      } else if (select) {
+        const parsedselect = inputs[i];
+        extentVarNames.extent[name] = function () {
+          return parsedselect.htmlselect?.value;
+        };
+      } else {
+        const input = inputs[i];
+        extentVarNames.extent[name] = function () {
+          return input.getAttribute('value');
+        };
+      }
+    }
+    return extentVarNames;
+  }
+
   // Rewrite author tref variables to OL {x}/{y}/{z} using the input metadata.
   _toOLTemplate(tref, inputs) {
     let url = tref;
@@ -131,12 +305,12 @@ export class HTMLLinkElement extends HTMLElement {
   // `<map-link>` spec) rather than an `attribution=` attribute. Multiple
   // license links are joined with `; `.
   _attribution() {
-    const layer = this.closest('map-layer');
+    const layer = Util.getClosest(this, 'map-layer');
     if (!layer) {
       return undefined;
     }
     const parts = [];
-    for (const child of layer.children) {
+    for (const child of (layer.src ? layer.shadowRoot : layer).children) {
       if (child.tagName.toLowerCase() !== 'map-link') {
         continue;
       }
@@ -192,11 +366,123 @@ export class HTMLLinkElement extends HTMLElement {
         linkedZoomInput = zoomInput;
       }
       this._templateVars = {
+        template: template,
         values: inputs,
         zoom: linkedZoomInput,
         projection: this.parentElement.units
       };
     }
+  }
+
+  // Port of MapML.js map-link.js `_setupQueryVars`: from the inputs associated
+  // to this query template, build a `query` object mapping each query ROLE
+  // (width, height, x/y/column/row, mapleft/…, tilei/…, zoom, hidden/select
+  // value functions) to the author's input NAME, so QueryHandler can compute
+  // the substitution values keyed by input name.
+  _setupQueryVars(template) {
+    var queryVarNames = { query: {} },
+      inputs = template.values;
+
+    for (var i = 0; i < template.values.length; i++) {
+      var type = inputs[i].getAttribute('type'),
+        units = inputs[i].getAttribute('units'),
+        axis = inputs[i].getAttribute('axis'),
+        name = inputs[i].getAttribute('name'),
+        position = inputs[i].getAttribute('position'),
+        rel = inputs[i].getAttribute('rel'),
+        select = inputs[i].tagName.toLowerCase() === 'map-select';
+      if (type === 'width') {
+        queryVarNames.query.width = name;
+      } else if (type === 'height') {
+        queryVarNames.query.height = name;
+      } else if (type === 'location') {
+        switch (axis) {
+          case 'x':
+          case 'y':
+          case 'column':
+          case 'row':
+            queryVarNames.query[axis] = name;
+            break;
+          case 'longitude':
+          case 'easting':
+            if (position) {
+              if (position.match(/.*?-left/i)) {
+                if (rel === 'pixel') {
+                  queryVarNames.query.pixelleft = name;
+                } else if (rel === 'tile') {
+                  queryVarNames.query.tileleft = name;
+                } else {
+                  queryVarNames.query.mapleft = name;
+                }
+              } else if (position.match(/.*?-right/i)) {
+                if (rel === 'pixel') {
+                  queryVarNames.query.pixelright = name;
+                } else if (rel === 'tile') {
+                  queryVarNames.query.tileright = name;
+                } else {
+                  queryVarNames.query.mapright = name;
+                }
+              }
+            } else {
+              queryVarNames.query[axis] = name;
+            }
+            break;
+          case 'latitude':
+          case 'northing':
+            if (position) {
+              if (position.match(/top-.*?/i)) {
+                if (rel === 'pixel') {
+                  queryVarNames.query.pixeltop = name;
+                } else if (rel === 'tile') {
+                  queryVarNames.query.tiletop = name;
+                } else {
+                  queryVarNames.query.maptop = name;
+                }
+              } else if (position.match(/bottom-.*?/i)) {
+                if (rel === 'pixel') {
+                  queryVarNames.query.pixelbottom = name;
+                } else if (rel === 'tile') {
+                  queryVarNames.query.tilebottom = name;
+                } else {
+                  queryVarNames.query.mapbottom = name;
+                }
+              }
+            } else {
+              queryVarNames.query[axis] = name;
+            }
+            break;
+          case 'i':
+            if (units === 'tile') {
+              queryVarNames.query.tilei = name;
+            } else {
+              queryVarNames.query.mapi = name;
+            }
+            break;
+          case 'j':
+            if (units === 'tile') {
+              queryVarNames.query.tilej = name;
+            } else {
+              queryVarNames.query.mapj = name;
+            }
+            break;
+          default:
+          // unsupported axis value
+        }
+      } else if (type === 'zoom') {
+        queryVarNames.query.zoom = name;
+      } else if (select) {
+        const parsedselect = inputs[i];
+        queryVarNames.query[name] = function () {
+          return parsedselect.htmlselect?.value;
+        };
+      } else {
+        const input = inputs[i];
+        queryVarNames.query[name] = function () {
+          return input.getAttribute('value');
+        };
+      }
+    }
+    return queryVarNames;
   }
 
   getZoomBounds() {

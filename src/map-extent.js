@@ -65,7 +65,7 @@ export class HTMLExtentElement extends HTMLElement {
   }
 
   async connectedCallback() {
-    this._viewer = this.closest('mapml-viewer');
+    this._viewer = Util.getClosest(this, 'mapml-viewer');
     if (!this._viewer) {
       return;
     }
@@ -99,11 +99,14 @@ export class HTMLExtentElement extends HTMLElement {
   getMeta(metaName) {
     let name = metaName.toLowerCase();
     if (name !== 'extent' && name !== 'zoom' && name !== 'cs') return;
-    let layerEl = this.closest('map-layer');
-    return (
-      this.querySelector(`:scope > map-meta[name=${name}]`) ||
-      layerEl?.querySelector(`:scope > map-meta[name=${name}]`)
-    );
+    const layerEl = Util.getClosest(this, 'map-layer');
+    // Remote (<map-layer src>) meta live in the layer's shadow root; query it
+    // with the `:host >` pseudo. Ported from MapML.js map-extent.js getMeta.
+    return layerEl?.src
+      ? this.querySelector(`:scope > map-meta[name=${name}]`) ||
+          layerEl.shadowRoot.querySelector(`:host > map-meta[name=${name}]`)
+      : this.querySelector(`:scope > map-meta[name=${name}]`) ||
+          layerEl?.querySelector(`:scope > map-meta[name=${name}]`);
   }
 
   // Derive the extent's PCRS bounds + zoomBounds by unioning the child
@@ -211,8 +214,8 @@ export class HTMLExtentElement extends HTMLElement {
     if (this._extentGroup) {
       return this._extentGroup;
     }
-    this._viewer = this._viewer || this.closest('mapml-viewer');
-    const layerEl = this.closest('map-layer');
+    this._viewer = this._viewer || Util.getClosest(this, 'mapml-viewer');
+    const layerEl = Util.getClosest(this, 'map-layer');
     this._parentCollection = layerEl
       ? layerEl.getLayerGroup().getLayers()
       : this._viewer.map.getLayers();
@@ -229,5 +232,36 @@ export class HTMLExtentElement extends HTMLElement {
   // against MapML.js).
   getLayerControlHTML(locale) {
     return createLayerControlForExtent(this, locale);
+  }
+
+  // Resolve once this extent's OL group exists (its bounds/templates are then
+  // computed). Ported from MapML.js map-extent.js whenReady (which polls
+  // `_extentLayer`); the OL analog is `_extentGroup`.
+  whenReady() {
+    return new Promise((resolve, reject) => {
+      let interval, failureTimer;
+      if (this._extentGroup) {
+        resolve();
+      } else {
+        interval = setInterval(testForExtent, 300, this);
+        failureTimer = setTimeout(extentNotDefined, 10000);
+      }
+      function testForExtent(extentElement) {
+        if (extentElement._extentGroup) {
+          clearInterval(interval);
+          clearTimeout(failureTimer);
+          resolve();
+        } else if (!extentElement.isConnected) {
+          clearInterval(interval);
+          clearTimeout(failureTimer);
+          reject('map-extent was disconnected while waiting to be ready');
+        }
+      }
+      function extentNotDefined() {
+        clearInterval(interval);
+        clearTimeout(failureTimer);
+        reject('Timeout reached waiting for extent to be ready');
+      }
+    });
   }
 }

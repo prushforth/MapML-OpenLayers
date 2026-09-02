@@ -2,6 +2,7 @@ import { HTMLMapmlViewerElement } from './mapml-viewer.js';
 import { HTMLLayerElement } from './map-layer.js';
 import { HTMLExtentElement } from './map-extent.js';
 import { HTMLInputElement } from './map-input.js';
+import { HTMLSelectElement } from './map-select.js';
 import { HTMLLinkElement } from './map-link.js';
 import { HTMLMapCaptionElement } from './map-caption.js';
 import { HTMLMapMetaElement } from './map-meta.js';
@@ -18,6 +19,9 @@ if (!customElements.get('map-extent')) {
 }
 if (!customElements.get('map-input')) {
   customElements.define('map-input', HTMLInputElement);
+}
+if (!customElements.get('map-select')) {
+  customElements.define('map-select', HTMLSelectElement);
 }
 if (!customElements.get('map-link')) {
   customElements.define('map-link', HTMLLinkElement);
@@ -46,6 +50,7 @@ export {
   HTMLLayerElement,
   HTMLExtentElement,
   HTMLInputElement,
+  HTMLSelectElement,
   HTMLLinkElement,
   HTMLMapCaptionElement,
   HTMLMapMetaElement,

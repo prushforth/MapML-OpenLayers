@@ -25,10 +25,42 @@ export class HTMLLayerElement extends HTMLElement {
     this._settingsExpanded = false;
     // Dedup key for the "no projection assigned" warning (see getProjection).
     this.loggedMessages = new Set();
+    this._createReadyPromise();
+  }
+
+  // Deferred resolved once the layer (and, for a remote `src`, its grafted
+  // shadow content) is ready; rejected on fetch/parse error. Mirrors MapML.js
+  // layer.js whenReady()/`_fetchError`.
+  _createReadyPromise() {
+    this._readyPromise = new Promise((resolve, reject) => {
+      this._readyResolve = resolve;
+      this._readyReject = reject;
+    });
+    // Swallow unhandled-rejection noise; callers that care attach handlers.
+    this._readyPromise.catch(() => {});
+  }
+
+  whenReady() {
+    return this._readyPromise;
   }
 
   get label() {
     return this.getAttribute('label') || '';
+  }
+
+  // A remote MapML document to graft into this layer's shadow root. When set,
+  // the layer's content (map-meta/map-extent/map-feature/map-link/map-style)
+  // is fetched and mirrored under `this.shadowRoot`. Ported from MapML.js
+  // layer.js.
+  get src() {
+    return this.getAttribute('src');
+  }
+  set src(value) {
+    if (value) {
+      this.setAttribute('src', value);
+    } else {
+      this.removeAttribute('src');
+    }
   }
 
   // The layer's extent envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom),
@@ -85,7 +117,86 @@ export class HTMLLayerElement extends HTMLElement {
       return;
     }
     this.getLayerGroup();
-    this._notifyLayersChanged();
+    try {
+      if (this.src) {
+        // Remote layer: fetch the MapML document and graft its head/body
+        // children into this element's shadow root, then let those grafted
+        // custom elements self-register. Ported from MapML.js layer.js _onAdd.
+        await this._loadRemoteContent();
+      }
+      this._notifyLayersChanged();
+      this._readyResolve();
+    } catch (error) {
+      this._notifyLayersChanged();
+      this._readyReject(error);
+    }
+  }
+
+  // Fetch the remote MapML document referenced by `src`, verify it, graft its
+  // <map-head>/<map-body> children into the shadow root, and wait for those
+  // grafted extents/features to register. Ported from MapML.js layer.js
+  // (_onAdd remote branch + copyRemoteContentToShadowRoot).
+  async _loadRemoteContent() {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' });
+    }
+    const base = this.baseURI || document.baseURI;
+    const url = new URL(this.src, base).href;
+    const headers = new Headers();
+    headers.append('Accept', 'text/mapml');
+    let response;
+    try {
+      response = await fetch(url, { headers });
+    } catch (error) {
+      this._fetchError = true;
+      throw error;
+    }
+    if (!response.ok) {
+      this._fetchError = true;
+      throw new Error(`HTTP error! Status: ${response.status}`);
+    }
+    const mapmlText = await response.text();
+    const content = new DOMParser().parseFromString(mapmlText, 'text/xml');
+    if (
+      content.querySelector('parsererror') ||
+      !content.querySelector('mapml-')
+    ) {
+      this._fetchError = true;
+      console.log('Error fetching layer content:\n\n' + mapmlText + '\n');
+      throw new Error('Parser error');
+    }
+    this._copyRemoteContentToShadowRoot(content.querySelector('mapml-'));
+    await this._whenElemsReady();
+  }
+
+  // Move the remote document's <map-head>/<map-body> children into the shadow
+  // root (the MapML document uses the XHTML namespace, so its custom elements
+  // upgrade on insertion). Ported from MapML.js layer.js
+  // copyRemoteContentToShadowRoot.
+  _copyRemoteContentToShadowRoot(mapml) {
+    const frag = document.createDocumentFragment();
+    const elements = mapml.querySelectorAll('map-head > *, map-body > *');
+    for (let i = 0; i < elements.length; i++) {
+      frag.appendChild(elements[i]);
+    }
+    this.shadowRoot.appendChild(frag);
+  }
+
+  // Resolve once every grafted <map-extent>/<map-feature> has registered its
+  // OL layer (bounds/query templates/rendering ready). Ported from MapML.js
+  // layer.js whenElemsReady.
+  _whenElemsReady() {
+    const target = this.src ? this.shadowRoot : this;
+    const elemsReady = [];
+    for (const elem of [
+      ...target.querySelectorAll('map-extent'),
+      ...target.querySelectorAll('map-feature')
+    ]) {
+      if (elem.whenReady) {
+        elemsReady.push(elem.whenReady());
+      }
+    }
+    return Promise.allSettled(elemsReady);
   }
 
   disconnectedCallback() {
@@ -128,6 +239,43 @@ export class HTMLLayerElement extends HTMLElement {
     return this._mapmlvectors;
   }
 
+  // Whether this layer currently participates in map queries. Ported from
+  // MapML.js layer.js `queryable()`: a checked, visible (non-hidden) layer with
+  // at least one enabled `<map-link rel=query>` in a checked extent. For a
+  // remote `src` layer the extents live in the shadow root.
+  queryable() {
+    const content = this.src ? this.shadowRoot : this;
+    return Boolean(
+      content?.querySelector(
+        'map-extent[checked] > map-link[rel=query]:not([disabled])'
+      ) &&
+        this.checked &&
+        this._layerGroup &&
+        !this.hidden
+    );
+  }
+
+  // The query templates whose bounds contain `location` (a PCRS Point) at the
+  // given zoom. Ported from MapML.js MapLayer.js `getQueryTemplates`.
+  getQueryTemplates(location, zoom) {
+    const content = this.src ? this.shadowRoot : this;
+    const queryLinks = content.querySelectorAll(
+      'map-extent[checked] map-link[rel=query]'
+    );
+    const templates = [];
+    for (const link of queryLinks) {
+      if (!link._templateVars) continue;
+      const zoomBounds = link.getZoomBounds();
+      const bounds = link.getBounds();
+      const withinZoomBounds =
+        zoomBounds.minZoom <= zoom && zoom <= zoomBounds.maxZoom;
+      if (bounds.contains(location) && withinZoomBounds) {
+        templates.push(link._templateVars);
+      }
+    }
+    return templates;
+  }
+
   // Build the per-layer fieldset for the layer control. Delegates to the
   // ported createLayerControlForLayer.js builder (kept standalone to diff 1:1
   // against MapML.js).
@@ -145,13 +293,19 @@ export class HTMLLayerElement extends HTMLElement {
     delete this.bounds;
     delete this.zoomBounds;
     const projection = this.getProjection();
-    let bnds = this.querySelector(':scope > map-meta[name=extent][content]')
-      ? Util.getBoundsFromMeta(this)
+    // Remote (<map-layer src>) content lives in the shadow root; query it with
+    // the `:host >` pseudo. Ported from MapML.js MapLayer.js `_calculateBounds`.
+    const content = this.src ? this.shadowRoot : this;
+    const pseudo = this.src ? ':host' : ':scope';
+    let bnds = content.querySelector(`${pseudo} > map-meta[name=extent][content]`)
+      ? Util.getBoundsFromMeta(content)
       : undefined;
-    let zoomBounds = this.querySelector(':scope > map-meta[name=zoom][content]')
-      ? Util.getZoomBoundsFromMeta(this)
+    let zoomBounds = content.querySelector(
+      `${pseudo} > map-meta[name=zoom][content]`
+    )
+      ? Util.getZoomBoundsFromMeta(content)
       : undefined;
-    const mapExtents = this.querySelectorAll(':scope > map-extent');
+    const mapExtents = content.querySelectorAll(`${pseudo} > map-extent`);
     let zoomMax, zoomMin, minNativeZoom, maxNativeZoom;
     if (zoomBounds) {
       zoomMax = zoomBounds.maxZoom;
@@ -254,19 +408,19 @@ export class HTMLLayerElement extends HTMLElement {
 
   // Resolve the layer's projection: its own <map-meta name="projection">, else a
   // unanimous <map-extent units>, else the parent viewer's projection (warning
-  // once when nothing declares one). Ported from MapML.js layer.js; the src /
-  // shadowRoot (remote-layer) branch lands with <map-layer src>.
+  // once when nothing declares one). Ported from MapML.js layer.js; remote
+  // (<map-layer src>) content is read from the shadow root.
   getProjection() {
-    let mapml = this;
+    let mapml = this.src ? this.shadowRoot : this;
     let projection = this.parentElement.projection;
-    if (mapml.querySelector('map-meta[name=projection][content]')) {
+    if (mapml?.querySelector('map-meta[name=projection][content]')) {
       projection =
         Util._metaContentToObject(
           mapml
             .querySelector('map-meta[name=projection]')
             .getAttribute('content')
         ).content || projection;
-    } else if (mapml.querySelector('map-extent[units]')) {
+    } else if (mapml?.querySelector('map-extent[units]')) {
       const getProjectionFrom = (extents) => {
         let extentProj = extents[0].attributes.units.value;
         let isMatch = true;
@@ -281,8 +435,8 @@ export class HTMLLayerElement extends HTMLElement {
         getProjectionFrom(
           Array.from(mapml.querySelectorAll('map-extent[units]'))
         ) || projection;
-    } else {
-      const message = `A projection was not assigned to the '${mapml.label}' Layer. \nPlease specify a projection for that layer using a map-meta element. \nSee more here - https://maps4html.org/web-map-doc/docs/elements/meta/`;
+    } else if (mapml) {
+      const message = `A projection was not assigned to the '${this.label}' Layer. \nPlease specify a projection for that layer using a map-meta element. \nSee more here - https://maps4html.org/web-map-doc/docs/elements/meta/`;
       if (!this.loggedMessages.has(message)) {
         console.log(message);
         this.loggedMessages.add(message);
