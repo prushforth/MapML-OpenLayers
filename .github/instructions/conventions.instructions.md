@@ -265,13 +265,61 @@ still live in per-machine repo memory; this section is the committed state.
   once `<map-tile>` renders (Phase 11). Single MapFeatureLayer is correct for a
   features-ONLY response but can't interleave tile/feature runs. TODOs left in
   `TemplatedFeaturesOrTilesLayer.js` and `map-feature.js` MAP-LINK branch.
-- NEXT: `map-style`/`rel=stylesheet` (feature styling); backfill Phase 7
-  `queryFeatureCSFallback`/`queryableMapExtent`; `rel=features` step +
-  disabled/media + subtree MutationObserver still deferred.
+- NEXT: backfill Phase 7 `queryFeatureCSFallback`/`queryableMapExtent`;
+  `rel=features` step + disabled/media + subtree MutationObserver still deferred.
+  (`map-style`/`rel=stylesheet`/`rel=style` DONE — see Phase 9 below.)
 - FLAKE NOTE: full single-worker suite intermittently fails 3 timing-sensitive
   moveend specs (context-menu "Back is enabled after a move", history "reload()
   collapses", feature-a11y "ArrowDown distance order"); all pass in isolation /
   with parallel workers. Pre-existing.
+
+### Phase 9 — styles (DONE): map-style, rel=stylesheet, rel=style/self style
+- CANVAS GAP: MapML.js styles SVG `<path>` DOM via injected CSS; OL renders
+  features to a canvas (no per-feature DOM to select). MapLibre never ported
+  this (no reference). Solution keeps the authoring model via a getComputedStyle
+  PROBE: `MapFeatureLayer._container` is a hidden `<div>` in the viewer shadow
+  root holding the injected author CSS plus one hidden `<svg>` probe element per
+  feature (carrying the feature's class/id). `resolveStyle.js`
+  `resolveFeatureStyle(probe, kind)` reads `getComputedStyle(probe)` -> ol/style
+  (stroke/fill/width/opacity/dasharray/linecap-join, point r). Probe defaults =
+  presentation attrs matching DEFAULT_STYLE; author CSS wins (CSS beats
+  presentation attrs). `_hasAuthorStyles` gate keeps the layer DEFAULT_STYLE
+  until the first `renderStyles()`, so unstyled layers are byte-for-byte
+  unchanged (zero regression). Point stroke lives on the CircleStyle IMAGE, not
+  top-level (test helpers must check `style.getImage().getStroke()`).
+- `renderStyles.js` ported 1:1 (insert `<style>`/`<link>` into `_container` in
+  light-DOM order among rendered styles; probe `<svg class=mapml-style-probe>`
+  plays the "content" role styles insert before).
+- `map-style.js` (HTMLStyleElement): generated `<style>` mirrors textContent,
+  MutationObserver keeps it live + re-restyles. `map-link.js` `rel=stylesheet`:
+  `_createStylesheetLink` builds a `<link>`, renders it, and re-restyles on the
+  link's async `load` event (getComputedStyle only sees rules post-load).
+  `_renderStylesTarget(host)` maps a styling host to its layer (MAP-LAYER ->
+  `_getFeatureLayer()`, MAP-LINK -> `_getTemplatedFeatureLayer()`; MAP-EXTENT
+  deferred).
+- rel=style/self style switching: `map-link._createSelfOrStyleLink` builds a
+  radio option (`_styleOption`; group name shared PER LAYER via
+  `layerEl._styleGroupName` — MapML.js stamps per-div which doesn't group; we
+  group per layer = MapLibre's corrected intent) + `getLayerControlOption`.
+  Clicking dispatches `changestyle` on the `<map-layer>`, whose listener rewrites
+  `src`. `createLayerControlForLayer` emits `details.mapml-layer-item-style`
+  (summary `locale.lmStyle`) only when a layer advertises >=2 style links
+  (`src?shadowRoot:layer` query).
+- RUNTIME src-reload (new machinery): `map-layer` observes `src`; the load body
+  is factored into `_onAdd()` (shared by connectedCallback + reload), with
+  `_onRemove()` (remove group, null `_layerGroup`/`_mapmlvectors`, clear
+  shadowRoot, reset title) and `_reload()` (onRemove + fresh readyPromise +
+  onAdd). attributeChangedCallback `src` -> `_reload`.
+- CRITICAL: `_hasConnected` means "element connected" (gate for runtime attr
+  changes), NOT "finished loading". Set it at the START of connectedCallback
+  (matching MapML.js layer.js `#hasConnected`), NOT after `await
+  _loadRemoteContent()` — else a runtime `src` change during the slow remote
+  load (alternate-style click) is dropped and no reload happens.
+- DEFERRED: `media` attribute on `<map-style>`/`<map-link>` (needs
+  `map.matchMedia`, Phase 10/12); `<map-extent>`-child stylesheet styling.
+- Tests: map-style.test.js, map-link-stylesheet.test.js, map-link-style.test.js
+  (+ fixtures, `feature-style.css`, style-light/dark `.mapml`). Full suite 134
+  passing, lint clean.
 
 ### Reference discipline
 - MapML-MapLibre is REFERENCE-ONLY: mine its commit history for slice ORDER and
