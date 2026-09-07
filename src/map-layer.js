@@ -17,7 +17,7 @@ import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLLayerElement extends HTMLElement {
   static get observedAttributes() {
-    return ['label', 'checked', 'hidden', 'opacity'];
+    return ['label', 'checked', 'hidden', 'opacity', 'src'];
   }
 
   constructor() {
@@ -136,6 +136,12 @@ export class HTMLLayerElement extends HTMLElement {
       this._layerGroup?.setVisible(this.checked);
     } else if (name === 'opacity' && newValue !== null) {
       this._layerGroup?.setOpacity(Number(newValue));
+    } else if (name === 'src') {
+      // Runtime `src` change (e.g. the layer-control alternate-style radio
+      // rewrites it): tear down and reload. Ported from MapML.js layer.js.
+      if (this._hasConnected) {
+        void this._reload();
+      }
     }
   }
 
@@ -154,6 +160,32 @@ export class HTMLLayerElement extends HTMLElement {
     if (!this.isConnected) {
       return;
     }
+    // Mark connected up front (matches MapML.js layer.js `#hasConnected`) so
+    // runtime attribute changes (notably `src` from an alternate-style pick)
+    // act even while the initial remote content is still loading.
+    this._hasConnected = true;
+    // When the user picks an alternate style in the layer control, swap `src`
+    // to the chosen document (its attributeChangedCallback reloads). Ported
+    // from MapML.js layer.js `_onAdd`.
+    this._setUpChangeStyleListener();
+    await this._onAdd();
+  }
+
+  _setUpChangeStyleListener() {
+    if (this._changeStyleListening) return;
+    this._changeStyleListening = true;
+    this.addEventListener('changestyle', (e) => {
+      e.stopPropagation();
+      if (e.detail) {
+        this.src = e.detail.src;
+      }
+    });
+  }
+
+  // Load (or re-load) the layer's content into a fresh layer group. Shared by
+  // connectedCallback and the runtime `src` reload. Ported from MapML.js
+  // layer.js `_onAdd`.
+  async _onAdd() {
     this.getLayerGroup();
     try {
       if (this.src) {
@@ -165,7 +197,6 @@ export class HTMLLayerElement extends HTMLElement {
         // Inline layer: read the accessible name from a child `<map-title>`.
         this._setLayerTitle(this);
       }
-      this._hasConnected = true;
       this._notifyLayersChanged();
       this._readyResolve();
       // Signal end of layer initialisation (extent/projection metadata ready),
@@ -177,6 +208,33 @@ export class HTMLLayerElement extends HTMLElement {
     } catch (error) {
       this._notifyLayersChanged();
       this._readyReject(error);
+    }
+  }
+
+  // Tear down the layer's rendered content (group, feature vector, grafted
+  // shadow content) so it can be reloaded. Ported from MapML.js layer.js
+  // `_onRemove`.
+  _onRemove() {
+    if (this._layerGroup && this._viewer?.map) {
+      this._viewer.map.removeLayer(this._layerGroup);
+    }
+    this._layerGroup = null;
+    this._mapmlvectors = null;
+    if (this.shadowRoot) {
+      this.shadowRoot.innerHTML = '';
+    }
+    this._title = undefined;
+    this._titleIsReadOnly = false;
+    delete this._fetchError;
+  }
+
+  // Reload after a runtime `src` change: remove the current content, arm a
+  // fresh whenReady, and re-run the add path.
+  async _reload() {
+    this._onRemove();
+    this._createReadyPromise();
+    if (this.isConnected) {
+      await this._onAdd();
     }
   }
 

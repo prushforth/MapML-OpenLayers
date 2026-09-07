@@ -20,6 +20,7 @@ import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
 import { _renderStylesTarget } from './map-style.js';
+import { nextControlId } from './mapml/elementSupport/layers/layerControlUtils.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 
@@ -117,6 +118,61 @@ export class HTMLLinkElement extends HTMLElement {
     if (this.rel === 'stylesheet') {
       return this._applyStylesheet();
     }
+    if (
+      this.rel === 'style' ||
+      this.rel === 'self' ||
+      this.rel === 'self style' ||
+      this.rel === 'style self'
+    ) {
+      return this._createSelfOrStyleLink();
+    }
+  }
+
+  // `rel="style" | "self style" | "style self"` — a named alternate style of
+  // the owning layer, surfaced as a radio option in the layer control. Clicking
+  // it dispatches `changestyle` on the <map-layer>, which swaps its `src` to the
+  // alternate document. Ported from MapML.js map-link.js `_createSelfOrStyleLink`.
+  _createSelfOrStyleLink() {
+    const layerEl = this.getLayerEl();
+    if (!layerEl) return;
+    const changeStyle = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      layerEl.dispatchEvent(
+        new CustomEvent('changestyle', {
+          detail: { src: e.target.getAttribute('data-href') }
+        })
+      );
+    };
+
+    const styleOption = document.createElement('div');
+    const styleOptionInput = styleOption.appendChild(
+      document.createElement('input')
+    );
+    styleOptionInput.setAttribute('type', 'radio');
+    styleOptionInput.setAttribute('id', 'rad-' + nextControlId());
+    // All style radios of one layer share a name so they form a single group.
+    // (MapML.js stamps each option div separately, which does not group them;
+    // grouping per layer matches the intended single-selection behaviour.)
+    layerEl._styleGroupName =
+      layerEl._styleGroupName || 'styles-' + nextControlId();
+    styleOptionInput.setAttribute('name', layerEl._styleGroupName);
+    styleOptionInput.setAttribute('value', this.getAttribute('title'));
+    styleOptionInput.setAttribute('data-href', this.href);
+    const styleOptionLabel = styleOption.appendChild(
+      document.createElement('label')
+    );
+    styleOptionLabel.setAttribute('for', styleOptionInput.getAttribute('id'));
+    styleOptionLabel.innerText = this.title;
+    if (this.rel === 'style self' || this.rel === 'self style') {
+      styleOptionInput.checked = true;
+    }
+    this._styleOption = styleOption;
+    styleOptionInput.addEventListener('click', changeStyle);
+  }
+
+  getLayerControlOption() {
+    return this._styleOption;
   }
 
   // `rel="stylesheet"` — import an author CSS stylesheet that styles the owning

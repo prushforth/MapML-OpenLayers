@@ -109,6 +109,28 @@ export function createLayerControlForLayer(layerEl, locale) {
   });
   opacityDetails.appendChild(opacitySlider);
 
+  // Alternate-style radio group (rel=style / self style). Ported from MapML.js
+  // layer.js `getAlternateStyles`: only emitted when a layer advertises two or
+  // more style links. For a remote layer they live in the shadow root.
+  const styleRoot = layerEl.src ? layerEl.shadowRoot : layerEl;
+  const styleLinks = styleRoot
+    ? styleRoot.querySelectorAll(
+        'map-link[rel=style],map-link[rel="self style"],map-link[rel="style self"]'
+      )
+    : [];
+  if (styleLinks.length > 1) {
+    const stylesControl = document.createElement('details');
+    stylesControl.className = 'mapml-layer-item-style mapml-control-layers';
+    const stylesSummary = document.createElement('summary');
+    stylesSummary.textContent = locale.lmStyle;
+    stylesControl.appendChild(stylesSummary);
+    for (const link of styleLinks) {
+      const option = link.getLayerControlOption();
+      if (option) stylesControl.appendChild(option);
+    }
+    settings.appendChild(stylesControl);
+  }
+
   // Grouped extents (sublayers) fieldset
   const extentsFieldset = document.createElement('fieldset');
   extentsFieldset.className = 'mapml-layer-grouped-extents';
