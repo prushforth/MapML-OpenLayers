@@ -13,6 +13,11 @@
  *
  * First slice: static features only, a single default style. Per-feature
  * styling (class -> style), interactivity, popups and a11y focus land later.
+ *
+ * Feature styling: OpenLayers renders features to a canvas (no per-feature DOM
+ * for CSS to select), so author `<map-style>`/`<map-link rel=stylesheet>` CSS is
+ * applied via hidden per-feature "probe" elements (see resolveStyle.js). Until
+ * an author style is rendered, features keep the layer DEFAULT_STYLE.
  */
 import VectorLayer from 'ol/layer/Vector.js';
 import VectorSource from 'ol/source/Vector.js';
@@ -22,7 +27,14 @@ import Stroke from 'ol/style/Stroke.js';
 import Fill from 'ol/style/Fill.js';
 import CircleStyle from 'ol/style/Circle.js';
 import { parseGeometry } from '../features/parseGeometry.js';
+import {
+  resolveFeatureStyle,
+  geomKindFor
+} from '../features/resolveStyle.js';
+import { renderStyles } from '../elementSupport/layers/renderStyles.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // MapML.js default feature style (src/mapml/features/path.js defaults):
 // #3388ff stroke, translucent fill, radius-6 point markers.
@@ -43,6 +55,90 @@ export class MapFeatureLayer extends VectorLayer {
     this._mapEl = options.mapEl;
     // ol/Feature instances added via addLayer, for bounds recomputation.
     this._features = [];
+    // Set true once an author `<map-style>`/`rel=stylesheet` is rendered; until
+    // then features keep the layer's DEFAULT_STYLE (no per-feature resolution).
+    this._hasAuthorStyles = false;
+  }
+
+  // Lazily build the hidden shadow-DOM container that holds the injected author
+  // CSS and the per-feature style probes. getComputedStyle over the probes
+  // resolves each feature's style through the real cascade (see resolveStyle.js).
+  _ensureContainer() {
+    if (this._container) return;
+    const host = this._mapEl?._container;
+    if (!host) return;
+    const div = document.createElement('div');
+    div.className = 'mapml-style-container';
+    div.setAttribute('aria-hidden', 'true');
+    div.style.cssText =
+      'position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;';
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'mapml-style-probe');
+    div.appendChild(svg);
+    host.appendChild(div);
+    this._container = div;
+    this._probeSvg = svg;
+  }
+
+  // Insert a <map-style>/<map-link rel=stylesheet>-generated <style>/<link>
+  // into the container, then re-resolve every feature's style. Called by
+  // map-style._connect / map-link._createStylesheetLink (== MapML.js
+  // layer.renderStyles).
+  renderStyles(styleOrLink) {
+    this._ensureContainer();
+    if (!this._container) return;
+    this._hasAuthorStyles = true;
+    renderStyles.call(this, styleOrLink);
+    this._restyleFeatures();
+  }
+
+  // Ensure a hidden probe element (carrying the feature's class/id) exists for
+  // a feature, so its computed style can be read.
+  _ensureProbe(olFeature) {
+    this._ensureContainer();
+    if (!this._probeSvg) return;
+    const featureEl = olFeature._featureEl;
+    const kind = geomKindFor(olFeature.getGeometry());
+    if (!olFeature._probe) {
+      const el = document.createElementNS(
+        SVG_NS,
+        kind === 'point' ? 'circle' : 'path'
+      );
+      el.setAttribute('stroke', '#3388ff');
+      el.setAttribute('stroke-opacity', '1');
+      el.setAttribute('stroke-width', '3');
+      el.setAttribute('stroke-linecap', 'round');
+      el.setAttribute('stroke-linejoin', 'round');
+      if (kind === 'point') {
+        el.setAttribute('r', '6');
+        el.setAttribute('fill', '#3388ff');
+        el.setAttribute('fill-opacity', '0.2');
+      } else if (kind === 'polygon') {
+        el.setAttribute('fill', '#3388ff');
+        el.setAttribute('fill-opacity', '0.2');
+      } else {
+        el.setAttribute('fill', 'none');
+      }
+      olFeature._probe = el;
+      this._probeSvg.appendChild(el);
+    }
+    const cls = featureEl?.getAttribute('class');
+    if (cls) olFeature._probe.setAttribute('class', cls);
+    else olFeature._probe.removeAttribute('class');
+    const id = featureEl?.getAttribute('id');
+    if (id) olFeature._probe.setAttribute('id', id);
+    else olFeature._probe.removeAttribute('id');
+  }
+
+  // Re-resolve every feature's ol/style from its probe's computed style.
+  _restyleFeatures() {
+    if (!this._hasAuthorStyles) return;
+    for (const f of this._features) {
+      this._ensureProbe(f);
+      if (!f._probe) continue;
+      f.setStyle(resolveFeatureStyle(f._probe, geomKindFor(f.getGeometry())));
+    }
+    this.changed();
   }
 
   // Parse a <map-feature> into an ol/Feature (PCRS coords). Mirrors the
@@ -66,6 +162,14 @@ export class MapFeatureLayer extends VectorLayer {
   addLayer(olFeature) {
     this.getSource().addFeature(olFeature);
     this._features.push(olFeature);
+    if (this._hasAuthorStyles) {
+      this._ensureProbe(olFeature);
+      if (olFeature._probe) {
+        olFeature.setStyle(
+          resolveFeatureStyle(olFeature._probe, geomKindFor(olFeature.getGeometry()))
+        );
+      }
+    }
     this._calculateLayerBounds();
     this._mapEl?._featureIndex?.scheduleRefresh();
   }
@@ -73,6 +177,10 @@ export class MapFeatureLayer extends VectorLayer {
   removeLayer(olFeature) {
     this.getSource().removeFeature(olFeature);
     this._features = this._features.filter((f) => f !== olFeature);
+    if (olFeature._probe) {
+      olFeature._probe.remove();
+      delete olFeature._probe;
+    }
     this._calculateLayerBounds();
     this._mapEl?._featureIndex?.scheduleRefresh();
   }

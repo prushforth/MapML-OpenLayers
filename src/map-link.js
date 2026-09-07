@@ -19,6 +19,7 @@ import { getHeight, getWidth } from 'ol/extent.js';
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
+import { _renderStylesTarget } from './map-style.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 
@@ -37,6 +38,33 @@ export class HTMLLinkElement extends HTMLElement {
   }
   get type() {
     return this.getAttribute('type') || 'image/*';
+  }
+  get href() {
+    if (this.hasAttribute('href')) {
+      return new URL(this.getAttribute('href'), this.getBase()).href;
+    }
+    return undefined;
+  }
+  get disabled() {
+    return this.hasAttribute('disabled');
+  }
+
+  getMapEl() {
+    return Util.getClosest(this, 'mapml-viewer,map[is=web-map]');
+  }
+  getLayerEl() {
+    return Util.getClosest(this, 'map-layer,layer-');
+  }
+  // Resolve the base URL for the link's href/tref. For grafted (remote) links
+  // the base is the owning <map-layer src>; otherwise the document baseURI.
+  // Ported (simplified) from MapML.js map-link.js `getBase`.
+  getBase() {
+    const root = this.getRootNode();
+    if (root instanceof ShadowRoot) {
+      const layer = root.host;
+      return new URL(layer.src, layer.baseURI).href;
+    }
+    return this.baseURI;
   }
 
   connectedCallback() {
@@ -64,6 +92,11 @@ export class HTMLLinkElement extends HTMLElement {
       this._featuresLayer.destroy();
       this._featuresLayer = null;
     }
+    if (this.link) {
+      this.link.remove();
+      delete this.link;
+      _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+    }
     if (this._layer && this._targetCollection) {
       this._targetCollection.remove(this._layer);
     }
@@ -80,6 +113,50 @@ export class HTMLLinkElement extends HTMLElement {
     }
     if (this.rel === 'features') {
       return this._applyFeatures();
+    }
+    if (this.rel === 'stylesheet') {
+      return this._applyStylesheet();
+    }
+  }
+
+  // `rel="stylesheet"` — import an author CSS stylesheet that styles the owning
+  // layer's features. Ported from MapML.js map-link.js `_createStylesheetLink`
+  // (non-pmtiles branch). The generated <link> is rendered into the owning
+  // layer's shadow-DOM style container; feature styles resolve through it.
+  async _applyStylesheet() {
+    if (this.disabled || !this.hasAttribute('href')) return;
+    const viewer = this.getMapEl();
+    if (viewer) await viewer.whenReady();
+    if (!this.isConnected) return;
+    this._createStylesheetLink();
+  }
+
+  _createStylesheetLink() {
+    this._stylesheetHost =
+      this.getRootNode() instanceof ShadowRoot
+        ? this.getRootNode().host
+        : this.parentElement;
+    if (!this._stylesheetHost) return;
+
+    this.link = document.createElement('link');
+    this.link.mapLink = this;
+    this.link.setAttribute('rel', 'stylesheet');
+    this.link.setAttribute('href', this.href);
+    copyAttributes(this, this.link);
+
+    const layer = _renderStylesTarget(this._stylesheetHost);
+    if (layer) layer.renderStyles(this);
+    // The <link> CSS loads asynchronously; re-resolve feature styles once it
+    // has (getComputedStyle only reflects the rules after load).
+    this.link.addEventListener('load', () => {
+      _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+    });
+
+    function copyAttributes(source, target) {
+      return Array.from(source.attributes).forEach((attribute) => {
+        if (attribute.nodeName !== 'href' && attribute.nodeName !== 'media')
+          target.setAttribute(attribute.nodeName, attribute.nodeValue);
+      });
     }
   }
 

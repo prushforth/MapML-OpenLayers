@@ -44,12 +44,40 @@ export class HTMLLayerElement extends HTMLElement {
     return this._readyPromise;
   }
 
-  // For a remote (`src`) layer the accessible name is the fetched
-  // `<map-title>`; otherwise the `label` attribute. Ported from MapML.js
-  // layer.js `label`/MapLayer.js `setLayerTitle`.
+  // The layer's accessible name. Once the layer has initialised, this is the
+  // name resolved by `_setLayerTitle` (an inline/remote `<map-title>`, else the
+  // `label` attribute); before that it falls back to the raw attribute. The
+  // setter reflects to the `label` attribute, which `attributeChangedCallback`
+  // routes through `setName` (a no-op when a `<map-title>` owns the name).
+  // Ported from MapML.js layer.js `label`/MapLayer.js `getName`/`setName`.
   get label() {
-    if (this._title) return this._title;
+    if (this._hasConnected) return this.getName() || '';
     return this.getAttribute('label') || '';
+  }
+  set label(val) {
+    if (val) {
+      this.setAttribute('label', val);
+    }
+  }
+
+  // Whether the accessible name is fixed by a `<map-title>` and therefore
+  // cannot be overridden via the `label` attribute/setter. Ported from
+  // MapML.js MapLayer.js titleIsReadOnly.
+  titleIsReadOnly() {
+    return !!this._titleIsReadOnly;
+  }
+
+  getName() {
+    return this._title;
+  }
+
+  // Update the accessible name unless a `<map-title>` owns it, then refresh the
+  // layer control. Ported from MapML.js MapLayer.js setName.
+  setName(newName) {
+    if (!this.titleIsReadOnly()) {
+      this._title = newName;
+      this._notifyLayersChanged();
+    }
   }
 
   // A remote MapML document to graft into this layer's shadow root. When set,
@@ -98,7 +126,13 @@ export class HTMLLayerElement extends HTMLElement {
     if (oldValue === newValue) {
       return;
     }
-    if (name === 'checked') {
+    if (name === 'label') {
+      // Ignore the initial attribute upgrade; `_setLayerTitle` resolves the
+      // name once, then runtime writes flow through `setName`.
+      if (this._hasConnected) {
+        this.setName(newValue);
+      }
+    } else if (name === 'checked') {
       this._layerGroup?.setVisible(this.checked);
     } else if (name === 'opacity' && newValue !== null) {
       this._layerGroup?.setOpacity(Number(newValue));
@@ -127,12 +161,36 @@ export class HTMLLayerElement extends HTMLElement {
         // children into this element's shadow root, then let those grafted
         // custom elements self-register. Ported from MapML.js layer.js _onAdd.
         await this._loadRemoteContent();
+      } else {
+        // Inline layer: read the accessible name from a child `<map-title>`.
+        this._setLayerTitle(this);
       }
+      this._hasConnected = true;
       this._notifyLayersChanged();
       this._readyResolve();
+      // Signal end of layer initialisation (extent/projection metadata ready),
+      // re-using the HTMLMediaElement `loadedmetadata` event name. Ported from
+      // MapML.js layer.js; authors listen for it before mutating the layer.
+      this.dispatchEvent(
+        new CustomEvent('loadedmetadata', { detail: { target: this } })
+      );
     } catch (error) {
       this._notifyLayersChanged();
       this._readyReject(error);
+    }
+  }
+
+  // Set the layer's accessible name from a `<map-title>` (inline child or
+  // remote document), marking it read-only so the `label` attribute can't
+  // override it; otherwise fall back to the `label` attribute. Ported from
+  // MapML.js MapLayer.js setLayerTitle.
+  _setLayerTitle(content) {
+    const title = content.querySelector('map-title');
+    if (title) {
+      this._title = title.textContent.trim();
+      this._titleIsReadOnly = true;
+    } else if (this.hasAttribute('label')) {
+      this._title = this.getAttribute('label').trim();
     }
   }
 
@@ -170,10 +228,7 @@ export class HTMLLayerElement extends HTMLElement {
       throw new Error('Parser error');
     }
     const mapml = content.querySelector('mapml-');
-    const title = mapml.querySelector('map-title');
-    if (title) {
-      this._title = title.textContent.trim();
-    }
+    this._setLayerTitle(mapml);
     this._copyRemoteContentToShadowRoot(mapml);
     await this._whenElemsReady();
   }

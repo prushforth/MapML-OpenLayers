@@ -41,11 +41,39 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   elements are otherwise visible before upgrade). HTML is excluded from Prettier.
 - Source must stay ESLint-clean without blanket disables. Prefer smaller files.
 
+## Viewer host sizing (default object size)
+- Ported from MapML.js mapml-viewer.js host CSS: the viewer shadow root has a
+  DEDICATED `<style>` (`this._sizeStyle`) with ONE rule
+  `:host{display:inline-block; contain:layout size; width:300px; height:150px}`.
+  It's separate from the big joined shadow `<style>` so `_changeWidth`/
+  `_changeHeight` can mutate `this._sizeStyle.sheet.cssRules[0].style` (the OL
+  analog of MapML.js poking `styleSheets[0].cssRules[0]`; MapML.js's
+  `invalidateSize` → OL `map.updateSize()`).
+- `contain: layout size` (NOT `contain: content`) is REQUIRED: size containment
+  decouples host size from contents so a percentage/`min-height` child
+  (`.mapml-container{height:100%}`) resolves and the map is never a 0-height
+  box. WHY the bug: with `contain:content` + no default height, an author
+  `min-height:Nvh` (no definite `height`) can't resolve `.mapml-container`'s
+  `height:100%` → 0 → OL logs "No map visible because the map container's width
+  or height are 0." Size containment ALSO zeroes any UNSPECIFIED dimension, so
+  the width:300px/height:150px defaults are mandatory (a bare `<mapml-viewer>`
+  with inline-block shrink-to-fit would collapse to 0 wide otherwise).
+- `width`/`height` ARE observed attributes (img-like presentation attrs, ported
+  1:1): `get width/height` return `parseInt(getComputedStyle)`, setters reflect
+  to the attribute; `connectedCallback` applies them AFTER `_createMap`;
+  `attributeChangedCallback` routes to `_changeWidth`/`_changeHeight`. Author
+  page CSS (outer tree) and the attributes override the `:host` default.
+- FIXTURE GOTCHA: the width:300px default means a fixture that wants a
+  full-window map via `mapml-viewer{display:block; height:100vh}` now renders
+  300px WIDE (the `:host` rule specifies width, so block auto-width doesn't
+  apply). Add an explicit `width:100%` (or a width attr) when a test hovers/
+  clicks by pixel (e.g. feature.html for feature-interaction.test.js). Most
+  centre-of-map tests are robust at 300px so they didn't need it.
+
 ## Shadow-root styles (`*.css.js`)
 - Control CSS lives in `*.css.js` template-literal modules injected into the
   viewer shadow root. NEVER put backticks in CSS comments there — they terminate
-  the JS template literal and the viewer silently fails to upgrade (no shadowRoot).
-- `.ol-control`-tagged custom controls inherit ol.css (`padding:2px`, translucent
+  the JS template literal and the viewer silently fails to upgrade (no shadowRoot).- `.ol-control`-tagged custom controls inherit ol.css (`padding:2px`, translucent
   bg, `button{margin:1px}`, gray hover/focus outline). To match the non-.ol-control
   layer control: `padding:0; background:#fff; border:1px solid #e3e3e3;
   border-radius:4px; box-shadow:rgb(0 0 0/30%) 0 1px 4px -1px; font-size:12px;`
@@ -177,6 +205,22 @@ still live in per-machine repo memory; this section is the committed state.
   close popup + refocus. Popup skip-buttons in `_buildSkipButtons` (focus-map |
   prev | "n/total" | next | focus-controls). Inline popup counter HARD-CODED
   "1/1" (`_totalFeatureCount` only set for paginated query popups, Phase 7).
+- `map-feature.focus(options)`/`blur()` (HTMLFeatureElement API) are the OL
+  analog of MapML.js focusing/blurring the SVG `<g>`: they delegate to
+  `FeatureIndex.focusFeature(featureEl, options)`/`blurFeature(featureEl)`, which
+  focus/blur that feature's proxy. focus() is a no-op if the feature isn't
+  currently indexed (out of view / zoom range — the proxy only exists for
+  in-view features). blur() only acts while the proxy holds
+  `viewer.shadowRoot.activeElement`, then returns focus via `viewer.focus()`.
+  Tests in feature-a11y.test.js.
+- `FeatureIndex._refresh` computes in-view membership + centre distance in MAP
+  (PCRS/view) COORDINATES, mirroring MapML.js FeatureIndex (`_mapPCRSBounds` +
+  centre distance): `view.calculateExtent(size)` + `ol/extent.containsCoordinate`
+  for membership, squared coord-space distance for the sort. Do NOT use
+  `getPixelFromCoordinate` here — it returns null before the first rendered frame
+  (e.g. adding a feature to a fresh layer) and destructuring null throws "object
+  null is not iterable". Pixels are only for `_reposition`/`_reflowFocusRing`,
+  which run per rendered frame and already guard null.
 
 ### Phase 6 — FeatureIndexOverlay (DONE)
 - MapML.js's "crosshair/reticle" + "feature-index a11y overlay" are ONE feature
@@ -191,6 +235,15 @@ still live in per-machine repo memory; this section is the committed state.
   pixel↔coord calls that can run pre-render (`_calculateReticleBounds` returns
   null when size/coords unavailable).
 - Remaining Phase 6: scroll guards (wheel-zoom) — smaller follow-up.
+
+### `<map-layer>` `loadedmetadata` event
+- MapML.js layer.js fires `new CustomEvent('loadedmetadata',{detail:{target}})`
+  at the END of layer init (re-uses the HTMLMediaElement event name; metadata =
+  extent/projection ready). Authors listen for it before mutating a freshly
+  appended layer (e.g. the map-feature API experiment appends a feature and sets
+  label/checked in the handler). The OL port dispatches it in map-layer.js
+  `connectedCallback` right after `_readyResolve()` (both inline and remote
+  branches). Regression: `test/layer-loadedmetadata.test.js`.
 
 ### Phase 8 — remote/templated content (slices 1, 2, 2b DONE)
 - Slice 1 (remote `<map-layer src>`): connectedCallback does `getLayerGroup()`

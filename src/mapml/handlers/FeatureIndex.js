@@ -18,7 +18,7 @@
  * The proxies re-sort on `moveend`/layer changes and re-position each frame so
  * they track the feature during pans and zooms.
  */
-import { getCenter } from 'ol/extent.js';
+import { containsCoordinate, getCenter } from 'ol/extent.js';
 
 export class FeatureIndex {
   constructor(viewer) {
@@ -132,29 +132,29 @@ export class FeatureIndex {
 
   // Recompute in-view membership, sort by distance to the map centre, and
   // sync the proxy DOM. Nearest feature becomes the single tab stop.
+  //
+  // Membership and distance are computed in map (PCRS) coordinates, mirroring
+  // MapML.js FeatureIndex (`_mapPCRSBounds`/centre distance). Working in
+  // coordinate space (not pixels) means this never calls
+  // getPixelFromCoordinate, which returns null before the first rendered frame
+  // (e.g. when a feature is added to a fresh layer) and would throw.
   _refresh() {
     const view = this._map.getView();
     const size = this._map.getSize();
     const centerCoord = view.getCenter();
     if (!size || !centerCoord) return;
-    const [w, h] = size;
+    const extent = view.calculateExtent(size);
     const zoom = Math.round(view.getZoom());
+    const [cx, cy] = centerCoord;
 
     const candidates = [];
     for (const { olFeature, featureEl } of this._collectFeatures()) {
       if (zoom < featureEl.min || zoom > featureEl.max) continue;
       const center = getCenter(olFeature.getGeometry().getExtent());
-      const pixel = this._map.getPixelFromCoordinate(center);
-      if (!pixel) continue;
-      const [px, py] = pixel;
-      if (px < 0 || px > w || py < 0 || py > h) continue;
-      candidates.push({ featureEl, olFeature, center });
-    }
-
-    const [cx, cy] = this._map.getPixelFromCoordinate(centerCoord);
-    for (const c of candidates) {
-      const [px, py] = this._map.getPixelFromCoordinate(c.center);
-      c._dist = (px - cx) ** 2 + (py - cy) ** 2;
+      if (!containsCoordinate(extent, center)) continue;
+      const dx = center[0] - cx;
+      const dy = center[1] - cy;
+      candidates.push({ featureEl, olFeature, center, _dist: dx * dx + dy * dy });
     }
     candidates.sort((a, b) => a._dist - b._dist);
 
@@ -278,20 +278,32 @@ export class FeatureIndex {
     return this._sorted.findIndex((e) => e.proxy === proxy);
   }
 
-  _focusEntry(i) {
+  _focusEntry(i, options) {
     const entry = this._sorted[i];
     if (!entry) return;
     this._currentIndex = i;
-    entry.proxy.focus();
+    entry.proxy.focus(options);
   }
 
   // Focus a specific feature's proxy (used to return focus from a closing
-  // popup). Returns false when the feature is no longer indexed/in view.
-  focusFeature(featureEl) {
+  // popup, and by map-feature.focus()). Returns false when the feature is no
+  // longer indexed/in view.
+  focusFeature(featureEl, options) {
     const i = this._sorted.findIndex((e) => e.featureEl === featureEl);
     if (i < 0) return false;
-    this._focusEntry(i);
+    this._focusEntry(i, options);
     return true;
+  }
+
+  // Blur a feature's proxy and return focus to the map, but only while that
+  // proxy actually holds focus. Ported from MapML.js map-feature.js blur.
+  blurFeature(featureEl) {
+    const entry = this._sorted.find((e) => e.featureEl === featureEl);
+    if (!entry) return;
+    if (this._viewer.shadowRoot.activeElement === entry.proxy) {
+      entry.proxy.blur();
+      this._viewer.focus();
+    }
   }
 
   _onFocusIn(e) {

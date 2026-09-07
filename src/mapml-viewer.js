@@ -71,6 +71,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       'lon',
       'zoom',
       'projection',
+      'width',
+      'height',
       'controls',
       'controlslist',
       'featureindex'
@@ -130,6 +132,22 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     return +(this.getAttribute('zoom') || 0);
   }
 
+  // Width/height mirror the `<img>`-style presentation attributes (ported from
+  // MapML.js mapml-viewer.js): the getter reads the computed pixel size, the
+  // setter reflects to the attribute (which resizes via attributeChangedCallback).
+  get width() {
+    return parseInt(window.getComputedStyle(this).width, 10);
+  }
+  set width(val) {
+    this.setAttribute('width', val);
+  }
+  get height() {
+    return parseInt(window.getComputedStyle(this).height, 10);
+  }
+  set height(val) {
+    this.setAttribute('height', val);
+  }
+
   connectedCallback() {
     if (this._map) {
       return;
@@ -144,6 +162,14 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._setLocale();
     this._initShadowRoot();
     this._createMap();
+    // Apply the `<img>`-style width/height attributes over the default object
+    // size (ported from MapML.js mapml-viewer.js connectedCallback).
+    if (this.hasAttribute('width')) {
+      this._changeWidth(this.getAttribute('width'));
+    }
+    if (this.hasAttribute('height')) {
+      this._changeHeight(this.getAttribute('height'));
+    }
     this._resolveReady(this._map);
   }
 
@@ -190,7 +216,6 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       // author `display` rules like `.mapml-layer-item-settings > *`, which
       // otherwise reveal an empty [hidden] sublayers fieldset.
       '[hidden] { display: none !important; }',
-      ':host { display: inline-block; contain: content; }',
       // Single source of truth for the focus-ring colour, inherited by every
       // control and the feature ring in this shadow root. Owned (not the UA's
       // -webkit-focus-ring-color) so it's consistent cross-platform and needs no
@@ -202,15 +227,28 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       // :focus-within fires when focus lands on an inner element (the normal case
       // once features or controls exist), so the map's focus is actually visible.
       // The ring is a ::after overlay on OpenLayers' top-most map child so it
-      // paints above the tile canvas: an inset outline on .mapml-container hides
-      // beneath the canvas, and an outset one is clipped by :host{contain:content}.
+      // paints above the tile canvas (an inset outline on .mapml-container hides
+      // beneath the canvas), inset via outline-offset so no size containment is
+      // needed to clip it.
       ':host(:focus) { outline: none; }',
       ':host(:focus-within) .ol-viewport::after { content: ""; position: absolute; inset: 0; pointer-events: none; outline: 2px solid var(--mapml-focus-ring-color); outline-offset: -3px; }',
       '.mapml-container { position: relative; width: 100%; height: 100%; }'
     ].join('\n');
+    // Default object size + size containment (ported from MapML.js
+    // mapml-viewer.js host CSS), kept as its own stylesheet whose single rule is
+    // mutated by _changeWidth/_changeHeight (the analog of MapML.js poking
+    // styleSheets[0].cssRules[0]). `contain: layout size` decouples the host's
+    // size from its contents and the 300x150 default gives it a definite box, so
+    // the map is never a 0-height container and author `min-height`/percentage
+    // children (.mapml-container) resolve. Author page CSS and the width/height
+    // attributes override this default.
+    const sizeStyle = document.createElement('style');
+    sizeStyle.textContent =
+      ':host { display: inline-block; contain: layout size; width: 300px; height: 150px; }';
+    this._sizeStyle = sizeStyle;
     const container = document.createElement('div');
     container.className = 'mapml-container';
-    shadow.append(style, container);
+    shadow.append(sizeStyle, style, container);
     this._container = container;
   }
 
@@ -318,6 +356,30 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this._history?.reload();
   }
 
+  // Resize the host (and OL viewport) to an author-supplied pixel width/height,
+  // overriding the default object size. Ported from MapML.js mapml-viewer.js
+  // _changeWidth/_changeHeight (which poke the :host rule + container, then
+  // invalidateSize); OL's equivalent of Leaflet invalidateSize is updateSize.
+  _changeWidth(width) {
+    if (this._sizeStyle?.sheet) {
+      this._sizeStyle.sheet.cssRules[0].style.width = width + 'px';
+    }
+    if (this._container) {
+      this._container.style.width = width + 'px';
+    }
+    this._map?.updateSize();
+  }
+
+  _changeHeight(height) {
+    if (this._sizeStyle?.sheet) {
+      this._sizeStyle.sheet.cssRules[0].style.height = height + 'px';
+    }
+    if (this._container) {
+      this._container.style.height = height + 'px';
+    }
+    this._map?.updateSize();
+  }
+
   // Whether the optional controls (currently the layer control) are shown.
   // Presence of the `controls` attribute gates them, mirroring MapML.js.
   get controls() {
@@ -403,6 +465,16 @@ export class HTMLMapmlViewerElement extends HTMLElement {
           this._installControls();
         } else if (oldValue !== null && newValue === null) {
           this._uninstallControls();
+        }
+        break;
+      case 'width':
+        if (oldValue !== newValue) {
+          this._changeWidth(newValue);
+        }
+        break;
+      case 'height':
+        if (oldValue !== newValue) {
+          this._changeHeight(newValue);
         }
         break;
       case 'controlslist':

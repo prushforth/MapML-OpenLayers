@@ -194,6 +194,20 @@ export class HTMLFeatureElement extends HTMLElement {
     }
   }
 
+  // Move keyboard focus to this feature (the OL analog of MapML.js focusing the
+  // SVG <g>): focus this feature's FeatureIndex proxy, which reveals the focus
+  // ring. Ported from MapML.js map-feature.js `focus`. No-op if the feature is
+  // not currently indexed (out of view / zoom range).
+  focus(options) {
+    this._viewer?._featureIndex?.focusFeature(this, options);
+  }
+
+  // Blur this feature and return focus to the map, but only while the feature
+  // holds focus. Ported from MapML.js map-feature.js `blur`.
+  blur() {
+    this._viewer?._featureIndex?.blurFeature(this);
+  }
+
   // Centre the viewport on this feature's extent. Ported from MapML.js
   // `map-feature.zoomTo`; OL's `view.fit` supplies the "show the whole feature"
   // behaviour of MapML.js's `getZoomToZoom`/`Util.getMaxZoom`.

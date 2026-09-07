@@ -115,6 +115,43 @@ test('at the first feature, ArrowUp/ArrowLeft wraps to the last', async ({
   expect(await activeFeatureId(page)).toBe('west');
 });
 
+test('the map-feature focus() method focuses the feature proxy', async ({
+  page
+}) => {
+  await page.evaluate(() =>
+    document.querySelector('map-feature#center').focus()
+  );
+  expect(await activeFeatureId(page)).toBe('center');
+  const ringShown = await page.evaluate(
+    () =>
+      document
+        .querySelector('mapml-viewer')
+        .shadowRoot.querySelector('.mapml-feature-focus-ring').style.display ===
+      'block'
+  );
+  expect(ringShown).toBe(true);
+});
+
+test('the map-feature blur() method returns focus to the map', async ({
+  page
+}) => {
+  await page.evaluate(() =>
+    document.querySelector('map-feature#center').focus()
+  );
+  expect(await activeFeatureId(page)).toBe('center');
+  await page.evaluate(() => document.querySelector('map-feature#center').blur());
+  // Focus left the proxy; the feature ring is hidden and no proxy is active.
+  expect(await activeFeatureId(page)).toBe(null);
+  const ringHidden = await page.evaluate(
+    () =>
+      document
+        .querySelector('mapml-viewer')
+        .shadowRoot.querySelector('.mapml-feature-focus-ring').style.display ===
+      'none'
+  );
+  expect(ringHidden).toBe(true);
+});
+
 test('Enter on a focused feature opens its properties popup', async ({
   page
 }) => {
