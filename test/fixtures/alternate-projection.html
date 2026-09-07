@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>map-link rel=alternate projection Test</title>
+    <style>
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <!-- Map is OSMTILE; the layer's src document is CBMTILE and advertises a
+         rel=alternate OSMTILE document. The layer should swap its src to the
+         alternate so its content matches the map projection. -->
+    <mapml-viewer
+      style="width: 500px; height: 500px"
+      projection="OSMTILE"
+      zoom="0"
+      lat="0"
+      lon="0"
+      controls
+    >
+      <map-layer
+        data-testid="alt-layer"
+        src="/test/fixtures/alternate-source.mapml"
+        checked
+      ></map-layer>
+    </mapml-viewer>
+  </body>
+</html>

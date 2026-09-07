@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <!-- Document locale = en. Each viewer's `lang` drives :lang() resolution:
+       #english → en bundle, #french → fr bundle, #ukrainian uses
+       lang="browser-language" (matches neither :lang(en) nor :lang(fr)) so it
+       falls back to M.options.locale — the bundle a user's browser/extension
+       configured. The <map-options> injected below simulates the mapml browser
+       extension supplying that configured (Ukrainian) locale. -->
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers localization fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+      }
+      mapml-viewer {
+        display: inline-block;
+        width: 400px;
+        height: 300px;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <!-- The mapml browser extension injects <map-options> into <head> at
+         runtime; GlobalM.js reads it at module load to override M.options. The
+         Ukrainian locale is supplied by localization.test.js via
+         page.addInitScript (window.__browserLocale), sourced live from
+         mapml-extension's uk/messages.json so it can never drift. This classic
+         head script runs before the deferred module (and GlobalM.js) evaluate.
+         Opened standalone (no test) it falls back to an empty locale. -->
+    <script>
+      const options = document.createElement('map-options');
+      options.textContent = JSON.stringify({
+        locale: window.__browserLocale || {}
+      });
+      document.head.appendChild(options);
+    </script>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <mapml-viewer
+      data-testid="english"
+      lang="en"
+      projection="OSMTILE"
+      lat="0"
+      lon="0"
+      zoom="1"
+      controls
+    >
+      <map-layer data-testid="layer" label="Base" checked>
+        <map-link rel="license" title="© placeholder"></map-link>
+        <map-extent units="OSMTILE" label="Tiles" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+        <map-feature data-testid="map-feature">
+          <map-featurecaption>A place</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>0 0</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table><tr><th>name</th><td>place</td></tr></table>
+          </map-properties>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+    <mapml-viewer
+      data-testid="french"
+      lang="fr"
+      projection="OSMTILE"
+      lat="0"
+      lon="0"
+      zoom="1"
+      controls
+    >
+      <map-layer data-testid="layer" label="Base" checked>
+        <map-link rel="license" title="© placeholder"></map-link>
+        <map-extent units="OSMTILE" label="Tiles" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+        <map-feature data-testid="map-feature">
+          <map-featurecaption>Un lieu</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>0 0</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table><tr><th>name</th><td>lieu</td></tr></table>
+          </map-properties>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+    <mapml-viewer
+      data-testid="ukrainian"
+      lang="browser-language"
+      projection="OSMTILE"
+      lat="0"
+      lon="0"
+      zoom="1"
+      controls
+    >
+      <map-layer data-testid="layer" label="Base" checked>
+        <map-link rel="license" title="© placeholder"></map-link>
+        <map-extent units="OSMTILE" label="Tiles" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+        <map-feature data-testid="map-feature">
+          <map-featurecaption>A place</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>0 0</map-coordinates></map-point>
+          </map-geometry>
+          <map-properties>
+            <table><tr><th>name</th><td>place</td></tr></table>
+          </map-properties>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>

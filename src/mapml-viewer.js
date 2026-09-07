@@ -12,6 +12,7 @@
  */
 import Map from 'ol/Map.js';
 import View from 'ol/View.js';
+import Zoom from 'ol/control/Zoom.js';
 import { defaults as defaultInteractions } from 'ol/interaction/defaults.js';
 import { transform } from 'ol/proj.js';
 import olCss from 'ol/ol.css?inline';
@@ -22,6 +23,11 @@ import { LayerControl } from './mapml/control/LayerControl.js';
 import { layerControlCss } from './mapml/control/layerControl.css.js';
 import { AttributionControl } from './mapml/control/AttributionControl.js';
 import { attributionControlCss } from './mapml/control/attributionControl.css.js';
+import { ReloadButton } from './mapml/control/ReloadButton.js';
+import { reloadButtonCss } from './mapml/control/reloadButton.css.js';
+import { FullscreenButton } from './mapml/control/FullscreenButton.js';
+import { fullscreenButtonCss } from './mapml/control/fullscreenButton.css.js';
+import { zoomControlCss } from './mapml/control/zoomControl.css.js';
 import { MapHistory } from './mapml/handlers/MapHistory.js';
 import { MapKeyboard } from './mapml/handlers/MapKeyboard.js';
 import { ContextMenu } from './mapml/handlers/ContextMenu.js';
@@ -53,7 +59,7 @@ const DEFAULT_PROJECTION = 'OSMTILE';
 // the corner; lower is earlier). Each corner has a fixed ANCHOR control
 // (mapmlOrder 0) that must always lead it, so screen-reader users hear a stable
 // first control per corner regardless of install order:
-//   top-left    : Fullscreen (under evaluation) else Zoom
+//   top-left    : Zoom (then Reload, Fullscreen)
 //   top-right   : Layer control
 //   bottom-left : Scale bar
 //   bottom-right: Attribution
@@ -208,6 +214,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       olCss,
       layerControlCss,
       attributionControlCss,
+      zoomControlCss,
+      reloadButtonCss,
+      fullscreenButtonCss,
       contextMenuCss,
       featureInteractionCss,
       featureIndexOverlayCss,
@@ -429,7 +438,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
   }
 
   // Install/uninstall optional controls named by the controlslist tokens.
-  // Currently only the `featureindex` token maps to a control.
+  // The `featureindex` token opts a control IN; the `no*` tokens opt the
+  // standard controls (zoom/reload/fullscreen/layer) OUT — reconciled here.
   _applyControlsList() {
     if (!this._controlsList || !this._map) return;
     const wantIndex = this._controlsList.contains('featureindex');
@@ -444,6 +454,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._featureIndexControl.destroy();
       this._featureIndexControl = null;
     }
+    this._reconcileStandardControls();
   }
 
   // Apply the initial feature-index overlay state: a user/UA preference forces
@@ -503,14 +514,82 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   // Install/uninstall the optional controls. Attribution is untouched.
   _installControls() {
-    if (this._layerControl) {
-      return;
+    this._reconcileStandardControls();
+  }
+
+  // The standard controls gated on the `controls` attribute and pruned by the
+  // controlslist `no*` tokens. Ported from MapML.js's _createControls order
+  // (zoom → reload → fullscreen top-left; layer control top-right).
+  _standardControlsSpec() {
+    return [
+      {
+        key: '_zoomControl',
+        token: 'nozoom',
+        corner: 'top-left',
+        order: '0',
+        make: () =>
+          new Zoom({
+            zoomInTipLabel: this.locale.btnZoomIn,
+            zoomOutTipLabel: this.locale.btnZoomOut,
+            zoomInLabel: '+',
+            zoomOutLabel: '\u2212'
+          })
+      },
+      {
+        key: '_reloadButton',
+        token: 'noreload',
+        corner: 'top-left',
+        order: '1',
+        make: () => new ReloadButton(this)
+      },
+      {
+        key: '_fullscreenButton',
+        token: 'nofullscreen',
+        corner: 'top-left',
+        order: '2',
+        make: () => new FullscreenButton(this)
+      },
+      {
+        key: '_layerControl',
+        token: 'nolayer',
+        corner: 'top-right',
+        order: '0',
+        make: () => new LayerControl(this)
+      }
+    ];
+  }
+
+  // Reconcile the standard controls against the `controls` attribute and the
+  // controlslist tokens: create the ones that should be shown, remove the ones
+  // that shouldn't. Called on install, on `controls` toggle and on a
+  // controlslist change. Mirrors MapML.js's _showControls/_hideControls, which
+  // toggle the same set based on the attribute and `no*` tokens.
+  _reconcileStandardControls() {
+    if (!this._map) return;
+    const enabled = this.controls;
+    for (const spec of this._standardControlsSpec()) {
+      const suppressed = this._controlsList?.contains(spec.token) ?? false;
+      const want = enabled && !suppressed;
+      const have = Boolean(this[spec.key]);
+      if (want && !have) {
+        const ctrl = spec.make();
+        this._map.addControl(ctrl);
+        ctrl.element.dataset.mapmlCorner = spec.corner;
+        ctrl.element.dataset.mapmlOrder = spec.order;
+        this[spec.key] = ctrl;
+      } else if (!want && have) {
+        this._removeStandardControl(spec.key);
+      }
     }
-    this._layerControl = new LayerControl(this);
-    this._map.addControl(this._layerControl);
-    this._layerControl.element.dataset.mapmlCorner = 'top-right';
-    this._layerControl.element.dataset.mapmlOrder = '0';
     this._orderControls();
+  }
+
+  _removeStandardControl(key) {
+    const ctrl = this[key];
+    if (!ctrl) return;
+    this._map.removeControl(ctrl);
+    ctrl.destroy?.();
+    this[key] = null;
   }
 
   // Reorder the control elements in OpenLayers' single control container to the
@@ -532,17 +611,15 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       .forEach((el) => stopEvent.appendChild(el));
   }
   _uninstallControls() {
-    if (this._layerControl) {
-      this._map.removeControl(this._layerControl);
-      this._layerControl = null;
+    for (const spec of this._standardControlsSpec()) {
+      this._removeStandardControl(spec.key);
     }
   }
 
   // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
   // fullscreen plugin (`map.toggleFullscreen()`); OpenLayers ships no such
-  // helper, so drive the standard Fullscreen API on the host element. Like
-  // MapML.js there is no corner button — fullscreen is reached from the
-  // context menu / keyboard only.
+  // helper, so drive the standard Fullscreen API on the host element. The
+  // top-left FullscreenButton and the context menu / keyboard all route here.
   toggleFullScreen() {
     if (document.fullscreenElement === this) {
       document.exitFullscreen?.();

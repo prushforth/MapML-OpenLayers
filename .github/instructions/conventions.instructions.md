@@ -321,6 +321,70 @@ still live in per-machine repo memory; this section is the committed state.
   (+ fixtures, `feature-style.css`, style-light/dark `.mapml`). Full suite 134
   passing, lint clean.
 
+### Phase 9 — projection negotiation `<map-link rel=alternate projection>` (Path A DONE)
+- `map-layer.selectAlternateOrChangeProjection()` (ported from MapML.js layer.js)
+  runs at the END of `_onAdd` (after content load, before `_readyResolve`). If the
+  layer's `getProjection()` != the viewer's, it either (Path A) finds
+  `map-link[rel=alternate][projection={mapProjection}][href]` and throws
+  `Error('changeprojection',{cause:{href}})`, or (Path B) — single-layer case —
+  throws `{cause:{mapprojection}}`. `_handleChangeProjection` catches it.
+- Path A (IMPLEMENTED): swaps `src` to the alternate doc so the layer's content
+  matches the map projection. CRITICAL: it does NOT go through the normal
+  attributeChangedCallback `src` -> `_reload` (which replaces the readyPromise);
+  instead it sets `_suppressSrcReload=true`, `setAttribute('src', href)`,
+  `_onRemove()` + `await _onAdd()` on the SAME pending readyPromise — so an
+  initial `whenReady()` captured before the swap still resolves once the
+  alternate loads (the style-swap path, which reloads AFTER ready resolved, keeps
+  using `_reload`). Alternate link base resolves via `map-link.getBase()` (grafted
+  link -> owning `<map-layer src>`), computed BEFORE the src swap.
+- Path B (DEFERRED to Phase 12 live projection switching): reflects
+  `viewer.setAttribute('projection', ...)` (viewer has a `projection` GETTER only,
+  no setter — assigning the property would throw; setAttribute is forward-compatible
+  once Phase 12 adds the `projection` case to the viewer attributeChangedCallback).
+- Tests: alternate-projection.test.js (+ fixtures alternate-projection.html,
+  alternate-source.mapml [CBMTILE], alternate-osmtile.mapml [OSMTILE]). Modelled on
+  MapML.js us_pop_density.mapml <-> vector-tile-test.mapml alternate pair.
+
+### Phase 10 — top-left controls: Zoom, Reload, Fullscreen (DONE)
+- Ported MapML.js's `_createControls` top-left trio to OL. Order (spatial +
+  tab) top-left: Zoom (anchor, mapmlOrder 0) → Reload (1) → Fullscreen (2);
+  matches MapML.js/MapML-MapLibre. Layer control stays top-right anchor.
+- Zoom = NATIVE `ol/control/Zoom` (MapML.js uses native Leaflet `control.zoom`),
+  built in `_makeZoom()` with `zoomInTipLabel`/`zoomOutTipLabel` from
+  `this.locale.btnZoomIn`/`btnZoomOut` and labels `+`/`\u2212`. Restyled by
+  `zoomControl.css.js` to two abutting 40×40 buttons (matches layer-control pill).
+- Reload = `control/ReloadButton.js` (port of MapML.js ReloadButton.js): `↺`
+  glyph, title `cmReload`, disabled unless `viewer._history.getState().canReload`
+  (== MapML.js `_history.length>1`, disabled together with Back). Updates on the
+  map `moveend` event (same trigger MapML.js uses). `destroy()` detaches.
+- Fullscreen = `control/FullscreenButton.js` (port of MapML.js FullscreenButton.js):
+  MapML.js fullscreen SPRITE (34×68 scaled, `3px 3px` enter / `3px -31px` exit via
+  `.is-fullscreen`), title flips `btnFullScreen`↔`btnExitFullScreen` on
+  `fullscreenchange`. Drives the viewer's existing `toggleFullScreen()` (Fullscreen
+  API on the HOST so shadow controls come along) — single source of truth, no OL
+  `ol/control/FullScreen`.
+- Custom controls use `.ol-control` (for `position:absolute`) + `.mapml-button`,
+  then override ol.css button sizing/margin/hover-outline exactly like
+  featureIndexControl.css.js; drop ol.css's gray hover/focus outline and draw the
+  shared `--mapml-focus-ring-color` on `:focus-visible`.
+- Stacking is manual pixel math (OL positions each control independently, no
+  auto-stack): zoom bar 80px from `.5em`; reload `top:calc(.5em+88px)`; fullscreen
+  `top:calc(.5em+136px)` (40px control + 8px gap, same additive scheme as
+  featureIndexControl's `calc(.5em+48px)`).
+- controlslist wiring: `_reconcileStandardControls()` is the single reconciler
+  for zoom/reload/fullscreen/layer — creates the ones that should show, removes
+  the rest, based on the `controls` attribute AND the `no*` tokens (`nozoom`,
+  `noreload`, `nofullscreen`, `nolayer`). Config-driven via
+  `_standardControlsSpec()` (key/token/corner/order/make). `_installControls`/
+  `_uninstallControls`/`_applyControlsList` all delegate to it; `_applyControlsList`
+  still owns the opt-IN `featureindex` control. Mirrors MapML.js
+  `_showControls`/`_hideControls`.
+- Tab-order test: feature-index.test.js "the tab order is host -> one feature ->
+  controls in corner order" now expects 6 control elements
+  (top-left×3, top-right×2, bottom-right) and walks the real Tab sequence asserting
+  each stop's corner is non-decreasing in CONTROL_CORNER_ORDER (robust to
+  localized labels / native-zoom's 2 buttons).
+
 ### Reference discipline
 - MapML-MapLibre is REFERENCE-ONLY: mine its commit history for slice ORDER and
   test-triage (`tests-migration.md`, `TODO.md`), NOT its clean-room architecture.

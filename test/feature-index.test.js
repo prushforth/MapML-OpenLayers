@@ -94,8 +94,9 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
   page
 }) => {
   // Controls sit in a single OpenLayers container; assert they are ordered by
-  // logical corner (top-right Layers + Feature index, then bottom-right
-  // Attribution) so the tab order is spatial, not add-order.
+  // logical corner (top-left Zoom/Reload/Fullscreen, then top-right Layers +
+  // Feature index, then bottom-right Attribution) so the tab order is spatial,
+  // not add-order.
   const corners = await page.evaluate(() =>
     Array.from(
       document
@@ -104,32 +105,55 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
         .querySelectorAll(':scope > [data-mapml-corner]')
     ).map((c) => c.dataset.mapmlCorner)
   );
-  expect(corners).toEqual(['top-right', 'top-right', 'bottom-right']);
+  expect(corners).toEqual([
+    'top-left',
+    'top-left',
+    'top-left',
+    'top-right',
+    'top-right',
+    'bottom-right'
+  ]);
 
   // Walk the real tab sequence: viewer host, exactly one feature stop, then the
-  // three controls in that corner order.
+  // controls, whose corners must appear in spatial order (top-left before
+  // top-right before bottom-right). Match each stop to its control's corner
+  // rather than a localized label so the assertion is order-focused.
+  const CORNER_RANK = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
   await page.evaluate(() => document.body.focus());
   const seq = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab');
-    seq.push(
-      await page.evaluate(() => {
-        const v = document.querySelector('mapml-viewer');
-        if (document.activeElement !== v) return document.activeElement?.tagName;
-        const el = v.shadowRoot.activeElement;
-        if (!el) return 'host';
-        if (el.classList.contains('mapml-feature-focus-proxy')) return 'feature';
-        return el.getAttribute('aria-label') || el.closest('.ol-control')?.querySelector('[aria-label]')?.getAttribute('aria-label');
-      })
-    );
+    const stop = await page.evaluate(() => {
+      const v = document.querySelector('mapml-viewer');
+      if (document.activeElement !== v) return { kind: 'outside' };
+      const el = v.shadowRoot.activeElement;
+      if (!el) return { kind: 'host' };
+      if (el.classList.contains('mapml-feature-focus-proxy'))
+        return { kind: 'feature' };
+      return {
+        kind: 'control',
+        corner: el.closest('[data-mapml-corner]')?.dataset.mapmlCorner
+      };
+    });
+    if (stop.kind === 'outside') break;
+    seq.push(stop);
   }
-  expect(seq).toEqual([
-    'host',
-    'feature',
-    'Layers',
-    'Feature index',
-    'Map data attribution'
-  ]);
+
+  expect(seq[0]).toEqual({ kind: 'host' });
+  // Exactly one feature tab stop (arrow keys move between features).
+  expect(seq.filter((s) => s.kind === 'feature')).toHaveLength(1);
+  expect(seq[1]).toEqual({ kind: 'feature' });
+
+  // Every remaining stop is a control; their corners are non-decreasing in
+  // spatial rank and cover all three occupied corners.
+  const controlCorners = seq
+    .filter((s) => s.kind === 'control')
+    .map((s) => s.corner);
+  const ranks = controlCorners.map((c) => CORNER_RANK.indexOf(c));
+  expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+  expect(new Set(controlCorners)).toEqual(
+    new Set(['top-left', 'top-right', 'bottom-right'])
+  );
 });
 
 test('the overlay lists the features overlapping the reticle', async ({

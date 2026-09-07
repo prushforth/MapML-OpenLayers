@@ -144,7 +144,9 @@ export class HTMLLayerElement extends HTMLElement {
     } else if (name === 'src') {
       // Runtime `src` change (e.g. the layer-control alternate-style radio
       // rewrites it): tear down and reload. Ported from MapML.js layer.js.
-      if (this._hasConnected) {
+      // The projection-negotiation swap (see _handleChangeProjection) sets this
+      // flag so it can reload on the SAME pending readyPromise instead.
+      if (this._hasConnected && !this._suppressSrcReload) {
         void this._reload();
       }
     }
@@ -202,6 +204,11 @@ export class HTMLLayerElement extends HTMLElement {
         // Inline layer: read the accessible name from a child `<map-title>`.
         this._setLayerTitle(this);
       }
+      // Projection negotiation: if the layer's content is in a projection other
+      // than the map's, either swap to a `rel=alternate` document in the map's
+      // projection or (single-layer case) ask the map to change projection.
+      // May throw `changeprojection`. Ported from MapML.js layer.js.
+      await this.selectAlternateOrChangeProjection();
       this._notifyLayersChanged();
       this._readyResolve();
       // Signal end of layer initialisation (extent/projection metadata ready),
@@ -211,8 +218,70 @@ export class HTMLLayerElement extends HTMLElement {
         new CustomEvent('loadedmetadata', { detail: { target: this } })
       );
     } catch (error) {
+      if (error.message === 'changeprojection') {
+        await this._handleChangeProjection(error);
+        return;
+      }
       this._notifyLayersChanged();
       this._readyReject(error);
+    }
+  }
+
+  // Resolve a projection mismatch between the layer's content and the map.
+  // Path A (implemented): swap to a `rel=alternate` document in the map's
+  // projection. Path B (deferred to Phase 12 live projection switching):
+  // adopt the layer's projection for the whole map. Ported from MapML.js
+  // layer.js selectAlternateOrChangeProjection.
+  selectAlternateOrChangeProjection() {
+    const mapml = this.src ? this.shadowRoot : this;
+    const mapProjection = this.parentElement.projection;
+    const selectedAlternate =
+      this.getProjection() !== mapProjection &&
+      mapml?.querySelector(
+        `map-link[rel=alternate][projection=${mapProjection}][href]`
+      );
+    if (selectedAlternate) {
+      const url = new URL(
+        selectedAlternate.getAttribute('href'),
+        selectedAlternate.getBase()
+      ).href;
+      throw new Error('changeprojection', { cause: { href: url } });
+    }
+    const contentProjection = this.getProjection();
+    if (
+      contentProjection !== mapProjection &&
+      this.parentElement.layers.length === 1
+    ) {
+      throw new Error('changeprojection', {
+        cause: { mapprojection: contentProjection }
+      });
+    }
+  }
+
+  // Act on a `changeprojection` throw from selectAlternateOrChangeProjection.
+  async _handleChangeProjection(error) {
+    const cause = error.cause || {};
+    if (cause.href) {
+      // Path A: reload from the alternate document (in the map's projection).
+      // Swap `src` WITHOUT the attributeChangedCallback reload so the current
+      // pending readyPromise resolves once the alternate finishes loading.
+      console.log('Changing layer src to: ' + cause.href);
+      this._onRemove();
+      this._suppressSrcReload = true;
+      this.setAttribute('src', cause.href);
+      this._suppressSrcReload = false;
+      await this._onAdd();
+    } else if (cause.mapprojection) {
+      // Path B (deferred to Phase 12 live projection switching): reflect the
+      // layer's projection onto the viewer. The viewer does not yet re-render
+      // on runtime `projection` changes, so this is currently a no-op switch;
+      // Phase 12's projection attributeChangedCallback will complete it.
+      console.log(
+        'Changing map projection to match layer: ' + cause.mapprojection
+      );
+      this.parentElement.setAttribute('projection', cause.mapprojection);
+      this._notifyLayersChanged();
+      this._readyResolve();
     }
   }
 

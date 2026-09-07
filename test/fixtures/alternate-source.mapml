@@ -1,0 +1,15 @@
+<mapml- xmlns="http://www.w3.org/1999/xhtml">
+  <map-head>
+    <map-title>Source document (CBMTILE)</map-title>
+    <map-meta name="projection" content="CBMTILE"></map-meta>
+    <map-link href="alternate-osmtile.mapml" rel="alternate" projection="OSMTILE"></map-link>
+  </map-head>
+  <map-body>
+    <map-extent units="CBMTILE" checked="checked">
+      <map-input name="z" type="zoom" value="0" min="0" max="17"></map-input>
+      <map-input name="y" type="location" units="tilematrix" axis="row" min="0" max="5"></map-input>
+      <map-input name="x" type="location" units="tilematrix" axis="column" min="0" max="5"></map-input>
+      <map-link rel="tile" tref="/test/fixtures/tiles/cbmt/{z}/c{x}_r{y}.png"></map-link>
+    </map-extent>
+  </map-body>
+</mapml->
