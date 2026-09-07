@@ -134,6 +134,11 @@ export class HTMLLayerElement extends HTMLElement {
       }
     } else if (name === 'checked') {
       this._layerGroup?.setVisible(this.checked);
+    } else if (name === 'hidden') {
+      // `hidden` toggles the layer's presence in the layer control (rendering
+      // follows `checked`, not `hidden`); rebuild it. Ported from MapML.js
+      // layer.js (addOrUpdateOverlay / removeLayer).
+      this._notifyLayersChanged();
     } else if (name === 'opacity' && newValue !== null) {
       this._layerGroup?.setOpacity(Number(newValue));
     } else if (name === 'src') {

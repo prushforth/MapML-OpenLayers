@@ -51,6 +51,10 @@ export class HTMLExtentElement extends HTMLElement {
     }
     if (name === 'checked') {
       this._extentGroup?.setVisible(this.checked);
+    } else if (name === 'hidden') {
+      // `hidden` toggles this extent's presence as a sublayer in the layer
+      // control; rebuild it. Ported from MapML.js map-extent.js.
+      this._viewer?.dispatchEvent(new CustomEvent('mapml:layerschanged'));
     }
   }
 
