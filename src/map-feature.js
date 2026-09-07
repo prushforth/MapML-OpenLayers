@@ -3,13 +3,14 @@
  * `src/map-feature.js` (the custom-element surface: `zoom`/`min`/`max`/`extent`
  * getters, lifecycle, native-zoom bounds). Rendering is re-architected: instead
  * of a Leaflet SVG `Geometry`, a `<map-feature>` contributes one `ol/Feature`
- * to its `<map-layer>`'s `MapFeatureLayer` (an `ol/layer/Vector`).
+ * to a `MapFeatureLayer` (an `ol/layer/Vector`).
  *
- * First slice: static inline features whose parent is a `<map-layer>`.
- * Templated/queried/remote features (`_parentEl` a `<map-link>` or shadow root)
- * and the MutationObserver re-render are deferred to later Phase 5/6 slices.
- * Hover tooltip + click popup interactivity is handled at the map level by
- * `FeatureInteraction`; keyboard/focus a11y proxies are still deferred.
+ * A feature renders into its `<map-layer>`'s feature layer when authored inline,
+ * or into a `<map-link rel=features>`'s templated feature layer when grafted
+ * into that link's shadow root (the MAP-LINK branch of `connectedCallback`).
+ * Attribute changes (`zoom`/`min`/`max`) re-render via `attributeChangedCallback`;
+ * the full subtree MutationObserver re-render is still deferred. Hover tooltip +
+ * click popup interactivity is handled at the map level by `FeatureInteraction`.
  */
 import { Util } from './mapml/utils/Util.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
@@ -99,22 +100,44 @@ export class HTMLFeatureElement extends HTMLElement {
 
   async connectedCallback() {
     this._hasConnected = true;
-    this._parentEl = this.parentNode;
-    // First slice: only static features directly under a <map-layer>.
-    if (this._parentEl?.nodeName !== 'MAP-LAYER') {
+    // Resolve the owning element: a light-DOM <map-layer>, or — when this
+    // feature was grafted into a <map-link rel=features> shadow root — the
+    // shadow host (the <map-link>). Ported from MapML.js map-feature.js.
+    this._parentEl =
+      this.parentNode.nodeName === 'MAP-LAYER' ||
+      this.parentNode.nodeName === 'MAP-LINK'
+        ? this.parentNode
+        : this.parentNode.host;
+    if (
+      this._parentEl?.nodeName !== 'MAP-LAYER' &&
+      this._parentEl?.nodeName !== 'MAP-LINK'
+    ) {
       return;
     }
     this._viewer = this.getMapEl();
-    // initial zoom is the fallback native zoom for static features
+    // initial zoom is the fallback native zoom for features without a zoom attr
     this._initialZoom = this._viewer?.zoom ?? 0;
     await this._viewer.whenReady();
     if (!this.isConnected) {
       return;
     }
-    // ensure the layer's ol/Group exists, then attach to its feature layer
-    this._parentEl.getLayerGroup();
-    const featureLayer = this._parentEl._getFeatureLayer();
-    this.addFeature(featureLayer);
+    if (this._parentEl.nodeName === 'MAP-LINK') {
+      // Templated feature: render into the link's templated feature layer
+      // (owned by its TemplatedFeaturesOrTilesLayer controller). Ported from
+      // MapML.js map-feature.js `_createOrGetFeatureLayer` MAP-LINK branch.
+      // TODO (Phase 11, <map-tile>): MapML.js selects the layer from a
+      // per-position `_layerRegistry` so interleaved tile/feature runs keep
+      // DOM z-order; here it's a single features layer (see the controller doc).
+      const featureLayer = this._parentEl._getTemplatedFeatureLayer();
+      if (featureLayer) {
+        this.addFeature(featureLayer);
+      }
+    } else {
+      // ensure the layer's ol/Group exists, then attach to its feature layer
+      this._parentEl.getLayerGroup();
+      const featureLayer = this._parentEl._getFeatureLayer();
+      this.addFeature(featureLayer);
+    }
   }
 
   disconnectedCallback() {
@@ -191,10 +214,22 @@ export class HTMLFeatureElement extends HTMLElement {
   }
 
   // native cs: the fallback cs for <map-geometry> when its cs attribute is
-  // absent. Static path: the layer's map-meta[name=cs], else 'gcrs'.
+  // absent. Static path: the layer's map-meta[name=cs]; templated path: the
+  // response cs meta in the link's shadow root, else the extent's. Else 'gcrs'.
+  // Ported from MapML.js map-feature.js `_getFallbackCS`.
   _getFallbackCS() {
-    const layerEl = this.getLayerEl();
-    const csMeta = layerEl?.querySelector('map-meta[name=cs][content]');
+    let csMeta;
+    if (this._parentEl?.nodeName === 'MAP-LINK') {
+      csMeta =
+        this._parentEl.shadowRoot?.querySelector(
+          'map-meta[name=cs][content]'
+        ) || this._parentEl._extent?.getMeta('cs');
+    } else {
+      const layerEl = this.getLayerEl();
+      csMeta = layerEl?.src
+        ? layerEl.shadowRoot?.querySelector('map-meta[name=cs][content]')
+        : layerEl?.querySelector('map-meta[name=cs][content]');
+    }
     return csMeta
       ? Util._metaContentToObject(csMeta.getAttribute('content')).content
       : 'gcrs';
@@ -213,8 +248,19 @@ export class HTMLFeatureElement extends HTMLElement {
   getMeta(metaName) {
     let name = metaName.toLowerCase();
     if (name !== 'cs' && name !== 'zoom' && name !== 'projection') return;
+    if (this._parentEl?.nodeName === 'MAP-LINK') {
+      // Templated feature: link shadow-root meta, else the extent's. Ported
+      // from MapML.js map-feature.js getMeta MAP-LINK branch.
+      return (
+        this._parentEl.shadowRoot?.querySelector(
+          `map-meta[name=${name}][content]`
+        ) || this._parentEl._extent?.getMeta(name)
+      );
+    }
     const layerEl = this.getLayerEl();
-    return layerEl?.querySelector(`:scope > map-meta[name=${name}][content]`);
+    return layerEl?.src
+      ? layerEl.shadowRoot?.querySelector(`map-meta[name=${name}][content]`)
+      : layerEl?.querySelector(`:scope > map-meta[name=${name}][content]`);
   }
 
   // Compute + memoize the feature's extent (PCRS bounds -> {gcrs,pcrs,tcrs,

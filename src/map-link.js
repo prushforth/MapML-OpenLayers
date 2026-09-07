@@ -18,6 +18,7 @@ import { getHeight, getWidth } from 'ol/extent.js';
 
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
+import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 
@@ -59,6 +60,10 @@ export class HTMLLinkElement extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._featuresLayer) {
+      this._featuresLayer.destroy();
+      this._featuresLayer = null;
+    }
     if (this._layer && this._targetCollection) {
       this._targetCollection.remove(this._layer);
     }
@@ -72,6 +77,9 @@ export class HTMLLinkElement extends HTMLElement {
     }
     if (this.rel === 'image') {
       return this._applyImage();
+    }
+    if (this.rel === 'features') {
+      return this._applyFeatures();
     }
   }
 
@@ -197,6 +205,59 @@ export class HTMLLinkElement extends HTMLElement {
     this._layer.setZIndex(this.zIndex);
     this._targetCollection = this._extent.getLayerGroup().getLayers();
     this._targetCollection.push(this._layer);
+  }
+
+  // `rel="features"` — a templated vector-feature layer. Ported from MapML.js
+  // TemplatedFeaturesOrTilesLayer: on the initial add and every view change a
+  // fresh MapML document covering the current view is fetched, its
+  // `<map-feature>`s (and, once ported, `<map-tile>`s) grafted into this link's
+  // shadow root and rendered. The fetch/graft cycle lives in the
+  // `TemplatedFeaturesOrTilesLayer` controller; the vector layer it owns is
+  // nested in the extent's group like tile/image.
+  async _applyFeatures() {
+    if (!this.tref || !this._extent || !this._viewer || !this._templateVars) {
+      return;
+    }
+
+    const viewer = this._viewer;
+    await viewer.whenReady();
+    if (!this.isConnected) {
+      return;
+    }
+
+    // map-feature retrieved by this link is stored in a shadow root it owns.
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' });
+    }
+    // DOM-order z-index among the renderable links in this extent, matching
+    // MapML.js: Array.from(parentExtent.querySelectorAll(...)).indexOf(this).
+    this.zIndex = Array.from(
+      this._extent.querySelectorAll(
+        'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
+      )
+    ).indexOf(this);
+    this._featuresLayer = new TemplatedFeaturesOrTilesLayer(
+      this,
+      this._templateVars,
+      {
+        viewer,
+        projection: viewer.projection,
+        zoomBounds: this.getZoomBounds(),
+        extentBounds: this.getBounds(),
+        zIndex: this.zIndex
+      }
+    );
+    this._layer = this._featuresLayer.getLayer();
+    this._targetCollection = this._extent.getLayerGroup().getLayers();
+    this._targetCollection.push(this._layer);
+  }
+
+  // The templated feature layer (a MapFeatureLayer) into which grafted
+  // <map-feature>s render themselves. Owned by this link's
+  // TemplatedFeaturesOrTilesLayer controller (rel=features); read by
+  // map-feature.js connectedCallback's MAP-LINK branch.
+  _getTemplatedFeatureLayer() {
+    return this._featuresLayer?.getLayer() ?? null;
   }
 
   // Substitute the extent template variables for the given view `extent` (PCRS

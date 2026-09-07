@@ -1,0 +1,118 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * Phase 8 remote-content slice 2. Adapted from MapML.js
+ * `test/e2e/layers/templatedFeatures.test.js` (templated `<map-link
+ * rel="features">`), asserting native OpenLayers + DOM state: on add the link
+ * fetches its `text/mapml` response, grafts the returned `<map-feature>`s into
+ * its OWN shadow root, and renders them into a `MapFeatureLayer` nested in the
+ * extent's group.
+ */
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/test/fixtures/templated-features.html', {
+    waitUntil: 'load'
+  });
+  // Ready once the features link has grafted its response into its shadow root.
+  await page.waitForFunction(() => {
+    const link = document.querySelector('map-link[rel=features]');
+    return Boolean(
+      link?.shadowRoot &&
+        link.shadowRoot.querySelectorAll('map-feature').length > 0
+    );
+  });
+});
+
+test('the response features are grafted into the link shadow root', async ({
+  page
+}) => {
+  const state = await page.evaluate(() => {
+    const link = document.querySelector('map-link[rel=features]');
+    return {
+      hasShadow: link.shadowRoot !== null,
+      featureCount: link.shadowRoot.querySelectorAll('map-feature').length,
+      // the map-feature elements live in the LINK shadow root, not light DOM
+      lightDOMFeatures: link.querySelectorAll('map-feature').length
+    };
+  });
+  expect(state.hasShadow).toBe(true);
+  expect(state.featureCount).toBe(3);
+  expect(state.lightDOMFeatures).toBe(0);
+});
+
+test('the grafted features render into the extent feature layer', async ({
+  page
+}) => {
+  const rendered = await page.evaluate(() => {
+    const link = document.querySelector('map-link[rel=features]');
+    const layer = link._featuresLayer?.getLayer();
+    return {
+      hasLayer: Boolean(layer),
+      olFeatures: layer?.getSource().getFeatures().length ?? 0
+    };
+  });
+  expect(rendered.hasLayer).toBe(true);
+  expect(rendered.olFeatures).toBe(3);
+});
+
+test('the rendered features are hit-testable with a feature element link', async ({
+  page
+}) => {
+  const linked = await page.evaluate(() => {
+    const link = document.querySelector('map-link[rel=features]');
+    const layer = link._featuresLayer.getLayer();
+    return layer
+      .getSource()
+      .getFeatures()
+      .every((f) => f._featureEl?.nodeName === 'MAP-FEATURE');
+  });
+  expect(linked).toBe(true);
+});
+
+test('panning outside the extent clears the features; returning re-fetches them', async ({
+  page
+}) => {
+  // Pan far away (into the Pacific) — the template extent no longer overlaps
+  // the view, so the layer clears itself.
+  await page.evaluate(() => {
+    const viewer = document.querySelector('mapml-viewer');
+    const crs = window.M[viewer.projection];
+    const p = crs.project({ lng: -140, lat: 45 });
+    viewer.map.getView().setCenter([p.x, p.y]);
+  });
+  await page.waitForFunction(() => {
+    const link = document.querySelector('map-link[rel=features]');
+    return link._featuresLayer.getLayer().getSource().getFeatures().length === 0;
+  });
+  const cleared = await page.evaluate(
+    () =>
+      document
+        .querySelector('map-link[rel=features]')
+        ._featuresLayer.getLayer()
+        .getSource()
+        .getFeatures().length
+  );
+  expect(cleared).toBe(0);
+
+  // Pan back over the extent — features are re-fetched and re-rendered.
+  await page.evaluate(() => {
+    const viewer = document.querySelector('mapml-viewer');
+    const view = viewer.map.getView();
+    const crs = window.M[viewer.projection];
+    const p = crs.project({ lng: -75.2202344, lat: 45.505204 });
+    view.setCenter([p.x, p.y]);
+  });
+  await page.waitForFunction(() => {
+    const link = document.querySelector('map-link[rel=features]');
+    return link._featuresLayer.getLayer().getSource().getFeatures().length === 3;
+  });
+  const restored = await page.evaluate(
+    () =>
+      document
+        .querySelector('map-link[rel=features]')
+        ._featuresLayer.getLayer()
+        .getSource()
+        .getFeatures().length
+  );
+  expect(restored).toBe(3);
+});

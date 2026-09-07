@@ -44,7 +44,11 @@ export class HTMLLayerElement extends HTMLElement {
     return this._readyPromise;
   }
 
+  // For a remote (`src`) layer the accessible name is the fetched
+  // `<map-title>`; otherwise the `label` attribute. Ported from MapML.js
+  // layer.js `label`/MapLayer.js `setLayerTitle`.
   get label() {
+    if (this._title) return this._title;
     return this.getAttribute('label') || '';
   }
 
@@ -165,7 +169,12 @@ export class HTMLLayerElement extends HTMLElement {
       console.log('Error fetching layer content:\n\n' + mapmlText + '\n');
       throw new Error('Parser error');
     }
-    this._copyRemoteContentToShadowRoot(content.querySelector('mapml-'));
+    const mapml = content.querySelector('mapml-');
+    const title = mapml.querySelector('map-title');
+    if (title) {
+      this._title = title.textContent.trim();
+    }
+    this._copyRemoteContentToShadowRoot(mapml);
     await this._whenElemsReady();
   }
 
