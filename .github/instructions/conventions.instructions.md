@@ -144,3 +144,83 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
 - `npm run experiments` = `vite build && node scripts/copy-to-experiments.js`
   (copies `dist/` to `~/experiments/dist/MapML-OpenLayers/dist`). Experiments are
   served separately (e.g. live-server on :5501); hard-refresh to bypass its cache.
+
+## Porting progress log (durable summary of completed slices)
+
+Condensed from scratch repo memory so it travels. Fine-grained WIP notes may
+still live in per-machine repo memory; this section is the committed state.
+
+### Group-var / `_extentLayer` analog
+- MapML.js `_extentLayer` = a LayerGroup instance; the OL analog is the element's
+  `ol/layer/Group`, so bounds/zoomBounds live ON THE GROUP, not the element.
+  Naming: `<map-layer>` → `_layerGroup`, `<map-extent>` → `_extentGroup`
+  (== MapML.js `_extentLayer`), `<map-link>` → `_layer`. `<map-extent>`
+  `_calculateBounds` stores on `this._extentGroup` (call `getLayerGroup()` first);
+  `<map-layer>` union reads `mapExtents[i]._extentGroup.bounds`.
+
+### Phase 5 — inline `<map-feature>` (DONE)
+- Slice 1 (render): `map-feature.js` (HTMLFeatureElement), `map-geometry.js`,
+  `map-properties.js`, `map-span.js`. `MapFeatureLayer.js` extends ol/Vector +
+  ol/source/Vector; `createGeometry(featureEl, fallbackCS)` → ol/Feature.
+  `parseGeometry.js` turns `<map-geometry>` into ol/geom in PCRS (== view proj,
+  drops straight onto the source). `map-layer._getFeatureLayer()` lazily makes ONE
+  `_mapmlvectors` MapFeatureLayer in `_layerGroup`. Inline `<map-tile>` deferred.
+- Slice 2 (interactivity): `FeatureInteraction.js` = OL analog of MapML.js SVG-DOM
+  interactivity. OL renders to canvas (no per-feature DOM), so it's map-level:
+  `forEachFeatureAtPixel` on pointermove → hover tooltip; singleclick →
+  re-dispatch cancelable `click` on the `<map-feature>`, then toggle a properties
+  popup if `<map-properties>` present and not preventDefault'd.
+  `ol/Feature._featureEl` links canvas feature → element.
+- Slice 3 (a11y): `FeatureIndex.js` builds a DOM overlay of 1×1 focusable
+  `<button.mapml-feature-focus-proxy>` per in-view feature (nearest-to-centre gets
+  tabindex 0). Arrows nav with wrap; Enter/Space → `featureEl.click()`; Escape →
+  close popup + refocus. Popup skip-buttons in `_buildSkipButtons` (focus-map |
+  prev | "n/total" | next | focus-controls). Inline popup counter HARD-CODED
+  "1/1" (`_totalFeatureCount` only set for paginated query popups, Phase 7).
+
+### Phase 6 — FeatureIndexOverlay (DONE)
+- MapML.js's "crosshair/reticle" + "feature-index a11y overlay" are ONE feature
+  (`FeatureIndexOverlay.js` draws reticle box AND aria-live announcer), gated on
+  `M.options.featureIndexOverlayOption` (default false, no button). The megaphone
+  toggle BUTTON is a MapLibre invention, ported gated on `controlslist="featureindex"`.
+- New: `utils/DOMTokenList.js` (port), `layers/FeatureIndexOverlay.js` (reticle +
+  `output.mapml-feature-index` role=status aria-live=polite; `_checkOverlap` via
+  ol/extent.intersects in view coords; paged 7/page, keys 1-7 activate, 8=prev
+  9=more; `featureIndexPreference()` tri-state), `control/FeatureIndexControl.js`.
+- PITFALL: `getCoordinateFromPixel` returns null BEFORE first render — guard OL
+  pixel↔coord calls that can run pre-render (`_calculateReticleBounds` returns
+  null when size/coords unavailable).
+- Remaining Phase 6: scroll guards (wheel-zoom) — smaller follow-up.
+
+### Phase 8 — remote/templated content (slices 1, 2, 2b DONE)
+- Slice 1 (remote `<map-layer src>`): connectedCallback does `getLayerGroup()`
+  FIRST, then fetch text/mapml → DOMParser → verify `mapml-` → move
+  `map-head>*`/`map-body>*` into shadowRoot → await upgrades. Grafted extents'
+  `getClosest` crosses the shadow boundary (node.host). `get label()` returns
+  remote `<map-title>` (stored `_title` in `_loadRemoteContent`).
+- Slice 2 (`rel="features"` templated): `TemplatedFeaturesOrTilesLayer.js` (keep
+  the name — a templated response may MIX `<map-tile>` and `<map-feature>`).
+  Controller (not an ol layer) owns ONE MapFeatureLayer in the extent group; on
+  moveend `_load` → clear → isVisible gate → `_buildUrl` → fetch → graft into the
+  LINK shadowRoot. `_buildUrl`: OL view extent IS PCRS, so left/right/top/bottom =
+  view.calculateExtent min/max directly.
+- Slice 2b (parity): grafted `<map-feature>` self-render via their OWN
+  connectedCallback (MAP-LINK branch: `_parentEl` resolves to the map-link;
+  `_getTemplatedFeatureLayer()`). Controller reverted to fetch+graft only.
+  Full subtree MutationObserver still NOT ported (absent for static features too).
+- `_layerRegistry` (position-keyed sub-layers): VERIFIED still needed, but only
+  once `<map-tile>` renders (Phase 11). Single MapFeatureLayer is correct for a
+  features-ONLY response but can't interleave tile/feature runs. TODOs left in
+  `TemplatedFeaturesOrTilesLayer.js` and `map-feature.js` MAP-LINK branch.
+- NEXT: `map-style`/`rel=stylesheet` (feature styling); backfill Phase 7
+  `queryFeatureCSFallback`/`queryableMapExtent`; `rel=features` step +
+  disabled/media + subtree MutationObserver still deferred.
+- FLAKE NOTE: full single-worker suite intermittently fails 3 timing-sensitive
+  moveend specs (context-menu "Back is enabled after a move", history "reload()
+  collapses", feature-a11y "ArrowDown distance order"); all pass in isolation /
+  with parallel workers. Pre-existing.
+
+### Reference discipline
+- MapML-MapLibre is REFERENCE-ONLY: mine its commit history for slice ORDER and
+  test-triage (`tests-migration.md`, `TODO.md`), NOT its clean-room architecture.
+  Plan of record: `.github/prompts/plan-portMapMlJsToOpenLayers.prompt.md`.
