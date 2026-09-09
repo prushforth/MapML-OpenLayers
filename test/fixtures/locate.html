@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers locate / geolocation fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <mapml-viewer
+      projection="OSMTILE"
+      lat="45"
+      lon="-90"
+      zoom="2"
+      controls
+      controlslist="geolocation"
+    >
+      <map-layer label="Points" checked>
+        <map-feature id="f0" zoom="2">
+          <map-featurecaption>A point</map-featurecaption>
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>-90 45</map-coordinates></map-point>
+          </map-geometry>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>

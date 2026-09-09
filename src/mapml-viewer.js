@@ -45,6 +45,8 @@ import { FeatureIndexControl } from './mapml/control/FeatureIndexControl.js';
 import { featureIndexControlCss } from './mapml/control/featureIndexControl.css.js';
 import { SearchButton } from './mapml/control/SearchButton.js';
 import { searchControlCss } from './mapml/control/searchControl.css.js';
+import { GeolocationButton } from './mapml/control/GeolocationButton.js';
+import { geolocationButtonCss } from './mapml/control/geolocationButton.css.js';
 import { DOMTokenList } from './mapml/utils/DOMTokenList.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
@@ -133,11 +135,28 @@ export class HTMLMapmlViewerElement extends HTMLElement {
   get lat() {
     return +(this.getAttribute('lat') || 0);
   }
+  // Ported from MapML.js: 0 is falsy on purpose (don't reflect a bare 0).
+  set lat(val) {
+    if (val) {
+      this.setAttribute('lat', val);
+    }
+  }
   get lon() {
     return +(this.getAttribute('lon') || 0);
   }
+  set lon(val) {
+    if (val) {
+      this.setAttribute('lon', val);
+    }
+  }
   get zoom() {
     return +(this.getAttribute('zoom') || 0);
+  }
+  set zoom(val) {
+    const parsedVal = parseInt(val, 10);
+    if (!isNaN(parsedVal) && parsedVal >= 0 && parsedVal <= 25) {
+      this.setAttribute('zoom', parsedVal);
+    }
   }
 
   // Width/height mirror the `<img>`-style presentation attributes (ported from
@@ -199,6 +218,11 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         this._searchButton.destroy();
         this._searchButton = null;
       }
+      if (this._geolocationButton) {
+        this._map.removeControl(this._geolocationButton);
+        this._geolocationButton.destroy();
+        this._geolocationButton = null;
+      }
       this._featureIndexOverlay?.destroy();
       this._featureIndexOverlay = null;
       this._featureIndex?.destroy();
@@ -229,6 +253,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       featureIndexOverlayCss,
       featureIndexControlCss,
       searchControlCss,
+      geolocationButtonCss,
       // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
       // author `display` rules like `.mapml-layer-item-settings > *`, which
       // otherwise reveal an empty [hidden] sublayers fieldset.
@@ -324,6 +349,10 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     if (this.controls) {
       this._installControls();
     }
+    // Reflect the map centre/zoom back onto the lat/lon/zoom attributes on every
+    // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
+    // public lat/lon/zoom getters and the locate() API report the live view.
+    this._map.on('moveend', () => this._updateMapCenter());
     this._history = new MapHistory(this._map);
     this._history.enable();
     this._contextMenu = new ContextMenu(this);
@@ -476,6 +505,20 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._map.removeControl(this._searchButton);
       this._searchButton.destroy();
       this._searchButton = null;
+    }
+    // `geolocation` opts in a bottom-right locate button that tracks the user's
+    // position (ported from MapML.js's leaflet.locatecontrol-based control).
+    const wantGeolocation = this._controlsList.contains('geolocation');
+    if (wantGeolocation && !this._geolocationButton) {
+      this._geolocationButton = new GeolocationButton(this);
+      this._map.addControl(this._geolocationButton);
+      this._geolocationButton.element.dataset.mapmlCorner = 'bottom-right';
+      this._geolocationButton.element.dataset.mapmlOrder = '1';
+      this._orderControls();
+    } else if (!wantGeolocation && this._geolocationButton) {
+      this._map.removeControl(this._geolocationButton);
+      this._geolocationButton.destroy();
+      this._geolocationButton = null;
     }
     this._reconcileStandardControls();
   }
@@ -667,6 +710,92 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     for (const spec of this._standardControlsSpec()) {
       this._removeStandardControl(spec.key);
     }
+  }
+
+  // Reflect the map centre/zoom onto the lat/lon/zoom attributes (ported from
+  // MapML.js mapml-viewer.js `_updateMapCenter`).
+  _updateMapCenter() {
+    if (!this._view) return;
+    const center = this._view.getCenter();
+    if (!center) return;
+    const [lon, lat] = transform(
+      center,
+      this._view.getProjection(),
+      'EPSG:4326'
+    );
+    this.lat = lat;
+    this.lon = lon;
+    this.zoom = this._view.getZoom();
+  }
+
+  // Dispatch the `maplocationfound` event (ported from MapML.js's re-dispatch of
+  // Leaflet's `locationfound`). `coords` is a GeolocationCoordinates-like object.
+  _fireLocationFound(coords) {
+    this.dispatchEvent(
+      new CustomEvent('maplocationfound', {
+        detail: {
+          latlng: { lat: coords.latitude, lng: coords.longitude },
+          accuracy: coords.accuracy
+        }
+      })
+    );
+  }
+
+  // Dispatch the `locationerror` event (ported from MapML.js's re-dispatch of
+  // Leaflet's `locationerror`).
+  _fireLocationError(message) {
+    this.dispatchEvent(
+      new CustomEvent('locationerror', { detail: { error: message } })
+    );
+  }
+
+  // Public locate API (ported from MapML.js mapml-viewer.js `locate`). Leaflet's
+  // `map.locate` has no OpenLayers equivalent, so drive the browser Geolocation
+  // API directly: a one-shot fix that (optionally) recentres the view and always
+  // dispatches `maplocationfound` / `locationerror` on the viewer.
+  locate(options) {
+    // Stop the tracking button first, so its continuous watch doesn't fight the
+    // one-shot fix (matches MapML.js).
+    if (this._geolocationButton) {
+      this._geolocationButton.stop();
+    }
+    const opts = { setView: true, maxZoom: 16 };
+    if (options) {
+      Object.assign(opts, options);
+      // Leaflet-compatible alias used by some authors.
+      if (opts.zoomTo !== undefined) {
+        opts.setView = opts.zoomTo;
+        delete opts.zoomTo;
+      }
+    }
+    if (!navigator.geolocation) {
+      this._fireLocationError('Geolocation is not supported.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        if (opts.setView && this._view) {
+          const center = transform(
+            [longitude, latitude],
+            'EPSG:4326',
+            this._view.getProjection()
+          );
+          this._view.setCenter(center);
+          if (opts.maxZoom !== undefined) {
+            this._view.setZoom(opts.maxZoom);
+          }
+          this._updateMapCenter();
+        }
+        this._fireLocationFound({ latitude, longitude, accuracy });
+      },
+      (error) => this._fireLocationError(error.message),
+      {
+        enableHighAccuracy: !!opts.enableHighAccuracy,
+        maximumAge: opts.maximumAge ?? 0,
+        timeout: opts.timeout ?? Infinity
+      }
+    );
   }
 
   // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
