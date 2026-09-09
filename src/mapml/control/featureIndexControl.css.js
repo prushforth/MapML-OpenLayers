@@ -12,9 +12,8 @@ const CAMPAIGN_SVG_URL =
 
 export const featureIndexControlCss = /* css */ `
 .mapml-feature-index-button {
-  /* Stacked below the top-right layer control (0.5em + its 40px pill + gap) so
-     the two don't overlap and intercept each other's pointer events. */
-  top: calc(.5em + 48px);
+  /* The viewer's column layout owns the vertical offset (stacked below the
+     other top-right controls); this file only styles the box. */
   right: .5em;
   /* Match the layer control's box model exactly. As an .ol-control this element
      otherwise inherits ol.css's 2px padding + translucent background and loses

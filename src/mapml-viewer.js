@@ -49,6 +49,8 @@ import { SearchButton } from './mapml/control/SearchButton.js';
 import { searchControlCss } from './mapml/control/searchControl.css.js';
 import { GeolocationButton } from './mapml/control/GeolocationButton.js';
 import { geolocationButtonCss } from './mapml/control/geolocationButton.css.js';
+import { StaticButton } from './mapml/control/StaticButton.js';
+import { staticControlCss } from './mapml/control/staticControl.css.js';
 import { DOMTokenList } from './mapml/utils/DOMTokenList.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
@@ -87,7 +89,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       'height',
       'controls',
       'controlslist',
-      'featureindex'
+      'featureindex',
+      'static'
     ];
   }
 
@@ -199,6 +202,10 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     if (this.hasAttribute('height')) {
       this._changeHeight(this.getAttribute('height'));
     }
+    // Honour the initial `static` attribute now that the map + controls exist
+    // (ported from MapML.js mapml-viewer.js connectedCallback's trailing
+    // _toggleStatic()).
+    this._toggleStatic();
     this._resolveReady(this._map);
   }
 
@@ -224,6 +231,11 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         this._map.removeControl(this._geolocationButton);
         this._geolocationButton.destroy();
         this._geolocationButton = null;
+      }
+      if (this._staticButton) {
+        this._map.removeControl(this._staticButton);
+        this._staticButton.destroy();
+        this._staticButton = null;
       }
       this._featureIndexOverlay?.destroy();
       this._featureIndexOverlay = null;
@@ -259,6 +271,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       featureIndexControlCss,
       searchControlCss,
       geolocationButtonCss,
+      staticControlCss,
       // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
       // author `display` rules like `.mapml-layer-item-settings > *`, which
       // otherwise reveal an empty [hidden] sublayers fieldset.
@@ -461,6 +474,49 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this.controls = !this.controls;
   }
 
+  // Boolean reflection of the `static` attribute. When present, map interaction
+  // is frozen (see _toggleStatic). Ported from MapML.js mapml-viewer.js.
+  get static() {
+    return this.hasAttribute('static');
+  }
+  set static(value) {
+    if (value) {
+      this.setAttribute('static', '');
+    } else {
+      this.removeAttribute('static');
+    }
+  }
+
+  // Freeze/thaw map interaction to match the `static` attribute. Ported from
+  // MapML.js mapml-viewer.js _toggleStatic, which disables the Leaflet drag/
+  // zoom/keyboard handlers and the zoom control. The OL analog deactivates
+  // every map interaction (DragPan, MouseWheelZoom, DoubleClickZoom, PinchZoom,
+  // DragZoom, the rotate handlers and our MapKeyboard) and disables the zoom
+  // control's buttons.
+  _toggleStatic() {
+    if (!this._map) return;
+    const active = !this.hasAttribute('static');
+    this._map.getInteractions().forEach((interaction) => {
+      interaction.setActive(active);
+    });
+    this._syncZoomControlStatic();
+  }
+
+  // Reflect the `static` state onto the (optional) zoom control's buttons. OL's
+  // ol/control/Zoom has no disable() (unlike Leaflet's zoom control), so we
+  // toggle the `disabled` property on its two buttons. Called from
+  // _toggleStatic and after (re)creating the zoom control, since it may be
+  // installed while the map is already static.
+  _syncZoomControlStatic() {
+    if (!this._zoomControl) return;
+    const isStatic = this.hasAttribute('static');
+    this._zoomControl.element
+      .querySelectorAll('button')
+      .forEach((button) => {
+        button.disabled = isStatic;
+      });
+  }
+
   // The controlslist DOMTokenList (mirrors MapML.js's `controlsList` property).
   get controlsList() {
     return this._controlsList;
@@ -500,7 +556,11 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._featureIndexControl = new FeatureIndexControl(this);
       this._map.addControl(this._featureIndexControl);
       this._featureIndexControl.element.dataset.mapmlCorner = 'top-right';
-      this._featureIndexControl.element.dataset.mapmlOrder = '10';
+      // Order matches MapML-MapLibre's top-right stack (layer control 0,
+      // compass 10, view 20, static 30, feature-index 40) so the same tab/
+      // stacking order holds across ports for cross-port tests.
+      this._featureIndexControl.element.dataset.mapmlOrder = '40';
+      this._featureIndexControl.element.dataset.mapmlStackHeight = '40';
       this._orderControls();
     } else if (!wantIndex && this._featureIndexControl) {
       this._map.removeControl(this._featureIndexControl);
@@ -535,6 +595,22 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._map.removeControl(this._geolocationButton);
       this._geolocationButton.destroy();
       this._geolocationButton = null;
+    }
+    // `static` opts in a top-right lock button that toggles the `static`
+    // attribute (freezing/thawing map interaction).
+    const wantStatic = this._controlsList.contains('static');
+    if (wantStatic && !this._staticButton) {
+      this._staticButton = new StaticButton(this);
+      this._map.addControl(this._staticButton);
+      this._staticButton.element.dataset.mapmlCorner = 'top-right';
+      // Sits above the feature-index button, matching MapML-MapLibre's order.
+      this._staticButton.element.dataset.mapmlOrder = '30';
+      this._staticButton.element.dataset.mapmlStackHeight = '40';
+      this._orderControls();
+    } else if (!wantStatic && this._staticButton) {
+      this._map.removeControl(this._staticButton);
+      this._staticButton.destroy();
+      this._staticButton = null;
     }
     this._reconcileStandardControls();
   }
@@ -575,6 +651,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
           this._controlsList.value = newValue;
         }
         this._applyControlsList();
+        break;
+      case 'static':
+        this._toggleStatic();
         break;
       case 'featureindex': {
         // Author toggled the boolean attribute; a forced preference wins.
@@ -639,6 +718,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         token: 'nolayer',
         corner: 'top-right',
         order: '0',
+        stackHeight: 40,
         make: () => new LayerControl(this)
       }
     ];
@@ -670,6 +750,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       }
     }
     this._orderControls();
+    // The zoom control may have just been (re)created while the map is static;
+    // reflect the frozen state onto its buttons.
+    this._syncZoomControlStatic();
   }
 
   _removeStandardControl(key) {
@@ -697,20 +780,25 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     [...stopEvent.querySelectorAll(':scope > [data-mapml-corner]')]
       .sort((a, b) => corner(a) - corner(b) || order(a) - order(b))
       .forEach((el) => stopEvent.appendChild(el));
-    this._layoutTopLeftColumn(stopEvent);
+    this._layoutColumn(stopEvent, 'top-left');
+    this._layoutColumn(stopEvent, 'top-right');
   }
 
-  // Stack the top-left controls (zoom/search/reload/fullscreen, in mapmlOrder)
-  // as a single column by assigning each an accumulated `top`. Unlike fixed CSS
-  // offsets, this collapses the gap left by any excluded control (nozoom /
-  // noreload / nofullscreen) so the remaining controls — and the opt-in search
-  // button between zoom and reload — keep their relative places. Heights are the
-  // controls' nominal stack heights (zoom bar 80px, single buttons 40px) with an
-  // 8px gap between them.
-  _layoutTopLeftColumn(stopEvent) {
+  // Stack the controls in a corner (top-left zoom/search/reload/fullscreen, or
+  // top-right layer control/static/feature-index, in mapmlOrder) as a single
+  // column by assigning each an accumulated `top`. Unlike fixed CSS offsets,
+  // this collapses the gap left by any excluded/absent control so the remaining
+  // controls keep their relative places and never overlap. Heights are the
+  // controls' nominal stack heights (zoom bar 80px, single buttons 40px) with
+  // an 8px gap between them.
+  _layoutColumn(stopEvent, corner) {
     const gap = 8;
     let offset = 0;
-    [...stopEvent.querySelectorAll(':scope > [data-mapml-corner="top-left"]')]
+    [
+      ...stopEvent.querySelectorAll(
+        `:scope > [data-mapml-corner="${corner}"]`
+      )
+    ]
       .sort(
         (a, b) =>
           (Number(a.dataset.mapmlOrder) || 0) -
@@ -718,7 +806,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       )
       .forEach((el) => {
         el.style.top = `calc(.5em + ${offset}px)`;
-        const height = Number(el.dataset.mapmlStackHeight) || el.offsetHeight || 40;
+        const height =
+          Number(el.dataset.mapmlStackHeight) || el.offsetHeight || 40;
         offset += height + gap;
       });
   }
