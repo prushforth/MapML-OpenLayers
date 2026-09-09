@@ -7,7 +7,6 @@
  */
 export const zoomControlCss = /* css */ `
 .ol-zoom {
-  top: .5em;
   left: .5em;
   padding: 0;
   background: transparent;

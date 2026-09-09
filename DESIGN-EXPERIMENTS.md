@@ -99,3 +99,43 @@ order + discoverability of "make the map bigger," especially on small maps.
 - MapML.js references: `mapml.js/src/mapml/control/FullscreenButton.js`
   (`position: 'topleft'`), and the other `*Button.js` `position` fields.
 
+---
+
+## DE-3 — Responsive search-panel close affordance on narrow maps
+
+**Status:** implemented (deliberate deviation from MapML.js 1:1).
+**Area:** search control (`controlslist="search"`).
+
+### The problem (upstream behaviour)
+MapML.js's search panel is a fixed 250px-wide slide-in whose close button hangs
+24px off the panel's right edge (`.mapml-search-close { right: -24px }` in
+`mapml.js/src/mapml.css`; the same in MapML-MapLibre's `searchControl.css.ts`).
+When the **map** is narrower than 250px + 24px — e.g. a phone-sized map that
+isn't the full width of the screen — that close ledge is clipped off the right
+edge of the map. Because it's the only in-panel dismiss affordance for a pointer
+user, the panel becomes a trap that can only be escaped by reloading the page.
+A viewport media query wouldn't catch this: the map, not the screen, is narrow.
+
+### What we ship (the fix)
+`src/mapml/control/searchControl.css.js` sizes the panel
+`width: min(250px, calc(100% - 26px))`. The `100%` resolves against the map
+container (`.mapml-container`), so the panel reacts to the *map's* width (the
+same basis as the existing `mapmlviewer` CSS container query), reserving 26px
+for the 24px ledge (+2px margin). On maps ≥ 276px wide this is byte-for-byte the
+upstream 250px layout; narrower maps shrink the panel just enough to keep the
+close button on-screen and clickable. Keyboard users already had `Escape`.
+
+Regression test: `test/search.test.js` opens the panel on a 240px-wide map and
+asserts the close button's right edge stays within the map bounds and that
+clicking it dismisses the panel.
+
+### Variants that were considered
+1. **Cap the panel width** (shipped): simplest, no JS, continuous across the
+   whole width range, preserves the upstream look on roomy maps.
+2. **Container query that moves the close button *inside* the panel** below a
+   width threshold: keeps the panel full-width but adds a breakpoint and a
+   second close layout to maintain.
+3. **A second (always-inside) close control**: extra affordance, more DOM.
+
+Option 1 was chosen for minimality and because it degrades gracefully.
+

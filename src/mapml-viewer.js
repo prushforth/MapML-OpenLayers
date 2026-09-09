@@ -43,6 +43,8 @@ import {
 import { featureIndexOverlayCss } from './mapml/layers/featureIndexOverlay.css.js';
 import { FeatureIndexControl } from './mapml/control/FeatureIndexControl.js';
 import { featureIndexControlCss } from './mapml/control/featureIndexControl.css.js';
+import { SearchButton } from './mapml/control/SearchButton.js';
+import { searchControlCss } from './mapml/control/searchControl.css.js';
 import { DOMTokenList } from './mapml/utils/DOMTokenList.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
@@ -192,6 +194,11 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         this._featureIndexControl.destroy();
         this._featureIndexControl = null;
       }
+      if (this._searchButton) {
+        this._map.removeControl(this._searchButton);
+        this._searchButton.destroy();
+        this._searchButton = null;
+      }
       this._featureIndexOverlay?.destroy();
       this._featureIndexOverlay = null;
       this._featureIndex?.destroy();
@@ -221,6 +228,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       featureInteractionCss,
       featureIndexOverlayCss,
       featureIndexControlCss,
+      searchControlCss,
       // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
       // author `display` rules like `.mapml-layer-item-settings > *`, which
       // otherwise reveal an empty [hidden] sublayers fieldset.
@@ -454,6 +462,21 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._featureIndexControl.destroy();
       this._featureIndexControl = null;
     }
+    // `search` opts in a top-left magnifier; the control self-manages its
+    // enabled state from checked layers advertising map-link[rel=search].
+    const wantSearch = this._controlsList.contains('search');
+    if (wantSearch && !this._searchButton) {
+      this._searchButton = new SearchButton(this);
+      this._map.addControl(this._searchButton);
+      this._searchButton.element.dataset.mapmlCorner = 'top-left';
+      this._searchButton.element.dataset.mapmlOrder = '1';
+      this._searchButton.element.dataset.mapmlStackHeight = '40';
+      this._orderControls();
+    } else if (!wantSearch && this._searchButton) {
+      this._map.removeControl(this._searchButton);
+      this._searchButton.destroy();
+      this._searchButton = null;
+    }
     this._reconcileStandardControls();
   }
 
@@ -527,6 +550,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         token: 'nozoom',
         corner: 'top-left',
         order: '0',
+        stackHeight: 80,
         make: () =>
           new Zoom({
             zoomInTipLabel: this.locale.btnZoomIn,
@@ -539,14 +563,16 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         key: '_reloadButton',
         token: 'noreload',
         corner: 'top-left',
-        order: '1',
+        order: '2',
+        stackHeight: 40,
         make: () => new ReloadButton(this)
       },
       {
         key: '_fullscreenButton',
         token: 'nofullscreen',
         corner: 'top-left',
-        order: '2',
+        order: '3',
+        stackHeight: 40,
         make: () => new FullscreenButton(this)
       },
       {
@@ -576,6 +602,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         this._map.addControl(ctrl);
         ctrl.element.dataset.mapmlCorner = spec.corner;
         ctrl.element.dataset.mapmlOrder = spec.order;
+        if (spec.stackHeight) {
+          ctrl.element.dataset.mapmlStackHeight = String(spec.stackHeight);
+        }
         this[spec.key] = ctrl;
       } else if (!want && have) {
         this._removeStandardControl(spec.key);
@@ -609,6 +638,30 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     [...stopEvent.querySelectorAll(':scope > [data-mapml-corner]')]
       .sort((a, b) => corner(a) - corner(b) || order(a) - order(b))
       .forEach((el) => stopEvent.appendChild(el));
+    this._layoutTopLeftColumn(stopEvent);
+  }
+
+  // Stack the top-left controls (zoom/search/reload/fullscreen, in mapmlOrder)
+  // as a single column by assigning each an accumulated `top`. Unlike fixed CSS
+  // offsets, this collapses the gap left by any excluded control (nozoom /
+  // noreload / nofullscreen) so the remaining controls — and the opt-in search
+  // button between zoom and reload — keep their relative places. Heights are the
+  // controls' nominal stack heights (zoom bar 80px, single buttons 40px) with an
+  // 8px gap between them.
+  _layoutTopLeftColumn(stopEvent) {
+    const gap = 8;
+    let offset = 0;
+    [...stopEvent.querySelectorAll(':scope > [data-mapml-corner="top-left"]')]
+      .sort(
+        (a, b) =>
+          (Number(a.dataset.mapmlOrder) || 0) -
+          (Number(b.dataset.mapmlOrder) || 0)
+      )
+      .forEach((el) => {
+        el.style.top = `calc(.5em + ${offset}px)`;
+        const height = Number(el.dataset.mapmlStackHeight) || el.offsetHeight || 40;
+        offset += height + gap;
+      });
   }
   _uninstallControls() {
     for (const spec of this._standardControlsSpec()) {

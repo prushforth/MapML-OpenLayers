@@ -6,7 +6,6 @@
  */
 export const reloadButtonCss = /* css */ `
 .mapml-reload-button {
-  top: calc(.5em + 88px);
   left: .5em;
   padding: 0;
   background-color: #fff;

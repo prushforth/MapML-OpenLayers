@@ -14,7 +14,6 @@ const FULLSCREEN_SPRITE_URL =
 
 export const fullscreenButtonCss = /* css */ `
 .mapml-fullscreen-button {
-  top: calc(.5em + 136px);
   left: .5em;
   padding: 0;
   background-color: #fff;
