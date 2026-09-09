@@ -7,7 +7,9 @@
  * Ported from MapML.js `src/map-select.js`: on connect it transcribes its
  * `<map-option>` children into a real (detached) `<select>` exposed as
  * `htmlselect`, which `map-link` reads to substitute the current value. The
- * interactive layer-control rendering + redraw-on-change is Phase 11 scope.
+ * `<details><summary><select></details>` (`selectdetails`) is appended to the
+ * extent's layer-control settings panel by `createLayerControlForExtent.js`;
+ * changing the value redraws the enclosing `<map-extent>`'s templated links.
  */
 export class HTMLSelectElement extends HTMLElement {
   static get observedAttributes() {
@@ -32,10 +34,37 @@ export class HTMLSelectElement extends HTMLElement {
   }
 
   connectedCallback() {
-    this.htmlselect = this.transcribe();
+    this._createLayerControlForSelect();
   }
 
   disconnectedCallback() {}
+
+  // Build the persistent `<details><summary><label></label></summary><select>`
+  // layer-control block (`selectdetails`) and its `htmlselect`, wiring a change
+  // to redraw the enclosing extent's links. Ported 1:1 from MapML.js
+  // map-select.js `_createLayerControlForSelect` (whose change handler calls
+  // `_extentLayer.redraw()`; the OL analog re-applies the extent's links). The
+  // summary <label> is made click-through (`pointer-events:none`) by
+  // layerControl.css.js so clicking the name toggles the <details>, matching
+  // MapML.js's mapml.css.
+  _createLayerControlForSelect() {
+    this.htmlselect = this.transcribe();
+
+    const selectdetails = document.createElement('details');
+    selectdetails.className = 'mapml-layer-item-details mapml-control-layers';
+    const selectsummary = document.createElement('summary');
+    const selectSummaryLabel = document.createElement('label');
+    selectSummaryLabel.innerText = this.getAttribute('name');
+    selectSummaryLabel.setAttribute('for', this.getAttribute('id'));
+    selectsummary.appendChild(selectSummaryLabel);
+    selectdetails.appendChild(selectsummary);
+    selectdetails.appendChild(this.htmlselect);
+    this.selectdetails = selectdetails;
+
+    this.htmlselect.addEventListener('change', () => {
+      this.parentElement?.refresh?.();
+    });
+  }
 
   // Build a real <select> mirroring this element's attributes + <map-option>
   // children (textContent, not innerHTML, so an option body cannot inject

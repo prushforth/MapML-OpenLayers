@@ -235,6 +235,19 @@ button.mapml-button:disabled,
   user-select: none;
 }
 
+/* A <details> toggles when its <summary> is clicked, but the <map-select>
+   summary wraps its name in a <label> (for/aria association with the <select>).
+   <label> is "interactive content" in the HTML spec: clicking it runs the
+   label's own behavior (activate/focus its control) and never reaches the
+   summary's toggle, so clicking the name would look inert — only the padding /
+   disclosure triangle beside it would open the panel. pointer-events:none takes
+   the label out of hit-testing so clicks fall through to the summary and toggle
+   the panel, while the label stays for accessibility. Ported from MapML.js
+   mapml.css. */
+.mapml-layer-item-settings .mapml-control-layers summary label {
+  pointer-events: none;
+}
+
 /* Extents inside settings */
 
 .mapml-layer-item-settings .mapml-layer-extent {

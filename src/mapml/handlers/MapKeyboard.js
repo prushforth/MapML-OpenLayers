@@ -15,8 +15,27 @@
  */
 import Interaction, { pan } from 'ol/interaction/Interaction.js';
 import EventType from 'ol/events/EventType.js';
-import { targetNotEditable } from 'ol/events/condition.js';
 import { rotate as rotateCoordinate } from 'ol/coordinate.js';
+
+// True if the key event originated in an editable control (INPUT/SELECT/
+// TEXTAREA/contenteditable). OL's `targetNotEditable` reads `event.target`,
+// but our map lives in the viewer's shadow root, so OL attaches its keyboard
+// listener to the host — a keydown from a shadow-hosted <select> (e.g. the
+// layer control's <map-select>) is retargeted to the host and would look
+// non-editable. Read the real innermost target from `composedPath()` instead
+// so native arrow-key selection in those controls is never intercepted.
+function eventFromEditable(keyEvent) {
+  const path =
+    typeof keyEvent.composedPath === 'function' ? keyEvent.composedPath() : null;
+  const target = path && path.length ? path[0] : keyEvent.target;
+  const tagName = target && target.tagName;
+  return (
+    tagName === 'INPUT' ||
+    tagName === 'SELECT' ||
+    tagName === 'TEXTAREA' ||
+    (target && target.isContentEditable === true)
+  );
+}
 
 // [dx, dy] unit vectors in view space (y up).
 const ARROW_VECTORS = {
@@ -48,10 +67,10 @@ export class MapKeyboard extends Interaction {
     if (mapBrowserEvent.type !== EventType.KEYDOWN) {
       return true;
     }
-    if (!targetNotEditable(mapBrowserEvent)) {
+    const keyEvent = mapBrowserEvent.originalEvent;
+    if (eventFromEditable(keyEvent)) {
       return true;
     }
-    const keyEvent = mapBrowserEvent.originalEvent;
     const key = keyEvent.key;
 
     // Pan. Meta/Alt combinations are left alone (browser / history shortcuts).

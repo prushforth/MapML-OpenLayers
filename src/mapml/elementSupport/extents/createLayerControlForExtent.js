@@ -106,5 +106,19 @@ export function createLayerControlForExtent(extentEl, locale) {
   });
   opacityDetails.appendChild(opacitySlider);
 
+  // Append each <map-select>'s persistent settings block (transcribed
+  // <details><summary><select></details>), mirroring MapML.js's
+  // createLayerControlForExtent.js `frag.appendChild(mapSelects[i].selectdetails)`.
+  const mapSelects = extentEl.querySelectorAll(':scope > map-select');
+  if (mapSelects.length) {
+    const frag = document.createDocumentFragment();
+    for (const mapSelect of mapSelects) {
+      if (mapSelect.selectdetails) {
+        frag.appendChild(mapSelect.selectdetails);
+      }
+    }
+    settings.appendChild(frag);
+  }
+
   return fieldset;
 }

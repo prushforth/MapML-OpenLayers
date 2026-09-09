@@ -238,6 +238,15 @@ export class HTMLExtentElement extends HTMLElement {
     return createLayerControlForExtent(this, locale);
   }
 
+  // Re-apply this extent's templated links (tile/image/features) so a changed
+  // template variable takes effect. Ported from MapML.js map-select.js, where
+  // changing a `<map-select>` calls `this.parentElement._extentLayer.redraw()`.
+  refresh() {
+    this.querySelectorAll(
+      ':scope > map-link[rel=tile],:scope > map-link[rel=image],:scope > map-link[rel=features]'
+    ).forEach((link) => link.refresh?.());
+  }
+
   // Resolve once this extent's OL group exists (its bounds/templates are then
   // computed). Ported from MapML.js map-extent.js whenReady (which polls
   // `_extentLayer`); the OL analog is `_extentGroup`.

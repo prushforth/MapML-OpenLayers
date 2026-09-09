@@ -105,6 +105,22 @@ export class HTMLLinkElement extends HTMLElement {
     this._targetCollection = null;
   }
 
+  // Tear down this link's renderer artefact and re-apply it, so a changed
+  // template variable (e.g. a sibling <map-select> value) takes effect. OL
+  // analog of MapML.js map-select redrawing the extent's `_extentLayer`.
+  refresh() {
+    if (this._featuresLayer) {
+      this._featuresLayer.destroy();
+      this._featuresLayer = null;
+    }
+    if (this._layer && this._targetCollection) {
+      this._targetCollection.remove(this._layer);
+    }
+    this._layer = null;
+    this._targetCollection = null;
+    return this._apply();
+  }
+
   _apply() {
     if (this.rel === 'tile') {
       return this._applyTile();
