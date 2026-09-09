@@ -18,6 +18,15 @@
  * feature index) belongs with the deferred a11y focus-proxy overlay slice.
  */
 import Overlay from 'ol/Overlay.js';
+import Style from 'ol/style/Style.js';
+import Stroke from 'ol/style/Stroke.js';
+import CircleStyle from 'ol/style/Circle.js';
+import { Util } from '../utils/Util.js';
+
+// Visited-link recolour (MapML.js path.js sets stroke #6c00a2 + class
+// map-a-visited on the SVG path; OL has no per-feature DOM so we restyle the
+// ol/Feature instead).
+const VISITED_COLOR = '#6c00a2';
 
 export class FeatureInteraction {
   constructor(viewer) {
@@ -35,6 +44,16 @@ export class FeatureInteraction {
       positioning: 'center-left',
       stopEvent: false
     });
+
+    // Hover preview of a linked feature's resolved href, mounted in the map
+    // viewport bottom-left (ported from MapML.js Path.attachLinkHandler's
+    // `.mapml-link-preview` toast).
+    this._linkPreviewEl = document.createElement('div');
+    this._linkPreviewEl.className = 'mapml-link-preview';
+    this._linkPreviewEl.hidden = true;
+    this._linkPreviewP = document.createElement('p');
+    this._linkPreviewEl.appendChild(this._linkPreviewP);
+    this._map.getViewport().appendChild(this._linkPreviewEl);
 
     this._popupEl = document.createElement('div');
     this._popupEl.className = 'mapml-popup';
@@ -63,6 +82,7 @@ export class FeatureInteraction {
     this._map.un('singleclick', this._onSingleClick);
     this._map.removeOverlay(this._tooltip);
     this._map.removeOverlay(this._popup);
+    this._linkPreviewEl.remove();
     this._openFeatureEl = null;
   }
 
@@ -88,14 +108,37 @@ export class FeatureInteraction {
     const target = this._map.getTargetElement();
     if (feature) {
       if (target) target.style.cursor = 'pointer';
-      this._tooltipEl.textContent = this._featureCaption(feature._featureEl);
-      this._tooltipEl.hidden = false;
-      this._tooltip.setPosition(e.coordinate);
+      if (feature._featureLink) {
+        // A linked feature shows the resolved href toast instead of a caption
+        // tooltip (matches MapML.js, which binds no tooltip on link features).
+        this._tooltipEl.hidden = true;
+        this._tooltip.setPosition(undefined);
+        this._showLinkPreview(feature._featureLink);
+      } else {
+        this._hideLinkPreview();
+        this._tooltipEl.textContent = this._featureCaption(feature._featureEl);
+        this._tooltipEl.hidden = false;
+        this._tooltip.setPosition(e.coordinate);
+      }
     } else {
       if (target) target.style.cursor = '';
       this._tooltipEl.hidden = true;
       this._tooltip.setPosition(undefined);
+      this._hideLinkPreview();
     }
+  }
+
+  // Resolve a link href against the document base and show it in the preview
+  // toast (a plain <a>.href resolves relative/#hash URLs like MapML.js).
+  _showLinkPreview(link) {
+    const resolver = document.createElement('a');
+    resolver.href = link.url;
+    this._linkPreviewP.textContent = resolver.href;
+    this._linkPreviewEl.hidden = false;
+  }
+
+  _hideLinkPreview() {
+    this._linkPreviewEl.hidden = true;
   }
 
   _onSingleClick(e) {
@@ -113,12 +156,35 @@ export class FeatureInteraction {
     clickEv.originalEvent = e.originalEvent;
     featureEl.dispatchEvent(clickEv);
     if (clickEv.defaultPrevented) return;
+    // A linked feature traverses instead of opening a popup (MapML.js gives
+    // link features role=link + attachLinkHandler, not the popup path).
+    if (feature._featureLink) {
+      this._activateLink(feature);
+      return;
+    }
     if (!featureEl.querySelector('map-properties')) return;
     if (this._openFeatureEl === featureEl) {
       this.closePopup();
     } else {
       this.openPopup(featureEl, e.coordinate);
     }
+  }
+
+  // Mark the link visited (recolour the feature) and dispatch the traversal.
+  _activateLink(feature) {
+    const link = feature._featureLink;
+    const featureEl = feature._featureEl;
+    link.visited = true;
+    feature.setStyle(
+      new Style({
+        stroke: new Stroke({ color: VISITED_COLOR, width: 3 }),
+        image: new CircleStyle({
+          radius: 6,
+          stroke: new Stroke({ color: VISITED_COLOR, width: 3 })
+        })
+      })
+    );
+    Util._handleLink(link, this._viewer, featureEl.getLayerEl());
   }
 
   isPopupOpenFor(featureEl) {

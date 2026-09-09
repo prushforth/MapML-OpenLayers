@@ -179,13 +179,16 @@ export class HTMLFeatureElement extends HTMLElement {
   click() {
     const clickEv = new PointerEvent('click', { cancelable: true });
     this.dispatchEvent(clickEv);
+    if (clickEv.defaultPrevented || !this.isConnected) return;
+    // A <map-a>-wrapped feature is a hyperlink: traverse instead of popping up.
+    const link = this._olFeature?._featureLink;
+    if (link) {
+      link.visited = true;
+      Util._handleLink(link, this._viewer, this.getLayerEl());
+      return;
+    }
     const featureInteraction = this._viewer?._featureInteraction;
-    if (
-      !this.querySelector('map-properties') ||
-      !this.isConnected ||
-      clickEv.defaultPrevented ||
-      !featureInteraction
-    ) {
+    if (!this.querySelector('map-properties') || !featureInteraction) {
       return;
     }
     if (featureInteraction.isPopupOpenFor(this)) {

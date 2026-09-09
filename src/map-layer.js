@@ -158,6 +158,18 @@ export class HTMLLayerElement extends HTMLElement {
     this._layerGroup?.setOpacity(Number(value));
   }
 
+  // Fit the view to this layer's extent. Ported from MapML.js layer.js
+  // `zoomTo`; used by feature link traversal (Util._handleLink) after a new
+  // <map-layer src> is appended.
+  zoomTo() {
+    this._calculateBounds();
+    const map = this._viewer?.map;
+    if (!this.bounds || !map) return;
+    const { min, max } = this.bounds;
+    map.getView().fit([min.x, min.y, max.x, max.y], { size: map.getSize() });
+    this._viewer._updateMapCenter();
+  }
+
   async connectedCallback() {
     this._viewer = this.closest('mapml-viewer');
     if (!this._viewer) {

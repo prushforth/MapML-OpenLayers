@@ -22,6 +22,38 @@ import { Util } from '../utils/Util.js';
 import { toPoint as point } from '../geometry/Point.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 
+// Extract a link descriptor from a `<map-a href>` wrapper (== MapML.js
+// path.js `_convertWrappers` link branch): { url, target?, type?, inPlace? }.
+function extractLink(aEl) {
+  const url = aEl.getAttribute('href');
+  if (!url) return null;
+  const link = { url };
+  if (aEl.hasAttribute('target')) link.target = aEl.getAttribute('target');
+  if (aEl.hasAttribute('type')) link.type = aEl.getAttribute('type');
+  if (aEl.hasAttribute('inplace')) link.inPlace = true;
+  return link;
+}
+
+// Resolve the element that directly contains the geometry shape(s): either the
+// `<map-geometry>` itself or a `<map-a>`/`<map-span>` wrapper nested under it
+// (MapML.js finds shapes by descendant query and walks up via
+// `_getGeometryParents`; here we descend through the wrappers instead). The
+// first `<map-a href>` encountered supplies the feature's link.
+function resolveGeometryRoot(geomEl) {
+  let root = geomEl;
+  let link = null;
+  let node = geomEl.firstElementChild;
+  while (node && (node.nodeName === 'MAP-A' || node.nodeName === 'MAP-SPAN')) {
+    if (!link && node.nodeName === 'MAP-A') {
+      link = extractLink(node);
+    }
+    root = node;
+    node = node.firstElementChild;
+  }
+  return { root, link };
+}
+
+
 // A single <map-coordinates> element's text -> array of PCRS [x, y] pairs.
 // Nested <map-span>/<map-a> markup is stripped (textContent + tag strip), as in
 // MapML.js path.js `_coordinateToArrays` (`noSpan`/`pairs` regexes).
@@ -101,8 +133,11 @@ const SHAPE_SELECTOR =
 /**
  * @param {HTMLElement} geomEl - a `<map-geometry>` element
  * @param {Object} opts - { projection: String, zoom: Number, fallbackCS: String }
- * @returns {{ geometry: import('ol/geom/Geometry.js').default|null, bounds: Object }}
- *   `geometry` is in PCRS/view-projection coordinates; `bounds` is a PCRS Bounds.
+ * @returns {{ geometry: import('ol/geom/Geometry.js').default|null, bounds: Object,
+ *   link: Object|null }}
+ *   `geometry` is in PCRS/view-projection coordinates; `bounds` is a PCRS
+ *   Bounds; `link` is a `<map-a>` link descriptor when the geometry is wrapped
+ *   in one, else null.
  */
 export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   const cs = geomEl.getAttribute('cs') || fallbackCS;
@@ -110,7 +145,11 @@ export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   const allPoints = [];
   let geometry = null;
 
-  const collection = geomEl.querySelector(':scope > map-geometrycollection');
+  // A <map-a>/<map-span> may wrap the geometry; resolve the real container and
+  // capture any hyperlink before selecting shapes relative to it.
+  const { root, link } = resolveGeometryRoot(geomEl);
+
+  const collection = root.querySelector(':scope > map-geometrycollection');
   if (collection) {
     const geoms = [];
     for (const shapeEl of collection.children) {
@@ -119,7 +158,7 @@ export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
     }
     geometry = geoms.length ? new GeometryCollection(geoms) : null;
   } else {
-    const shapeEl = geomEl.querySelector(SHAPE_SELECTOR);
+    const shapeEl = root.querySelector(SHAPE_SELECTOR);
     geometry = shapeEl ? shapeToGeom(shapeEl, ctx, allPoints) : null;
   }
 
@@ -127,5 +166,5 @@ export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   for (const pt of allPoints) {
     bnds = bnds ? bnds.extend(pt) : bounds(pt, pt);
   }
-  return { geometry, bounds: bnds };
+  return { geometry, bounds: bnds, link };
 }

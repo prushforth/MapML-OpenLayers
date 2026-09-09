@@ -817,6 +817,18 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     }
   }
 
+  // Recentre + zoom the map on a lon/lat (EPSG:4326) location. Ported from
+  // MapML.js mapml-viewer.js `zoomTo`; used by feature link traversal
+  // (Util._handleLink) for hash "pan-to" links.
+  zoomTo(lat, lon, zoom) {
+    if (!this._view) return;
+    zoom = Number.isInteger(+zoom) ? +zoom : this.zoom;
+    const center = transform([+lon, +lat], 'EPSG:4326', this._view.getProjection());
+    this._view.setCenter(center);
+    this._view.setZoom(zoom);
+    this._updateMapCenter();
+  }
+
   // Reflect the map centre/zoom onto the lat/lon/zoom attributes (ported from
   // MapML.js mapml-viewer.js `_updateMapCenter`).
   _updateMapCenter() {

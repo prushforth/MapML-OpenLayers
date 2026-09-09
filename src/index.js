@@ -11,6 +11,7 @@ import { HTMLGeometryElement } from './map-geometry.js';
 import { HTMLPropertiesElement } from './map-properties.js';
 import { HTMLSpanElement } from './map-span.js';
 import { HTMLStyleElement } from './map-style.js';
+import { HTMLAnchorElement } from './map-a.js';
 
 if (!customElements.get('map-layer')) {
   customElements.define('map-layer', HTMLLayerElement);
@@ -48,6 +49,9 @@ if (!customElements.get('map-span')) {
 if (!customElements.get('map-style')) {
   customElements.define('map-style', HTMLStyleElement);
 }
+if (!customElements.get('map-a')) {
+  customElements.define('map-a', HTMLAnchorElement);
+}
 
 export {
   HTMLMapmlViewerElement,
@@ -62,5 +66,6 @@ export {
   HTMLGeometryElement,
   HTMLPropertiesElement,
   HTMLSpanElement,
-  HTMLStyleElement
+  HTMLStyleElement,
+  HTMLAnchorElement
 };

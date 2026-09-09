@@ -164,7 +164,7 @@ export class MapFeatureLayer extends VectorLayer {
   createGeometry(featureEl, fallbackCS) {
     const geomEl = featureEl.querySelector('map-geometry');
     if (!geomEl) return null;
-    const { geometry, bounds: pcrsBounds } = parseGeometry(geomEl, {
+    const { geometry, bounds: pcrsBounds, link } = parseGeometry(geomEl, {
       projection: this._projection,
       zoom: featureEl.zoom,
       fallbackCS
@@ -174,6 +174,9 @@ export class MapFeatureLayer extends VectorLayer {
     olFeature._featureEl = featureEl;
     olFeature._pcrsBounds = pcrsBounds;
     olFeature._zoomBounds = featureEl._getZoomBounds();
+    // A <map-a>-wrapped geometry is a hyperlink: stamp the link so
+    // FeatureInteraction dispatches Util._handleLink on click instead of a popup.
+    if (link) olFeature._featureLink = link;
     return olFeature;
   }
 

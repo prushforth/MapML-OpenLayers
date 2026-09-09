@@ -36,6 +36,122 @@ export const Util = {
     }
     return '';
   },
+  // _handleLink handles map-a links, when clicked on a map-a link. Ported from
+  // MapML.js Util._handleLink; the Leaflet `leafletLayer` argument is replaced
+  // by the OL `viewer` (the <mapml-viewer>/<map is=web-map> element) plus the
+  // source `<map-layer>` element (`layerEl`) whose feature was clicked.
+  _handleLink: function (link, viewer, layerEl) {
+    // A <map-a href> is author-untrusted content (it can arrive via a
+    // pasted/loaded <map-feature>, which is inserted verbatim). Every
+    // branch below eventually navigates with link.url —
+    // window.location.href, window.open, or a <map-layer src> — so a
+    // href like "javascript:alert(1)" would execute on click. Resolve
+    // the href against the document base (relative and #hash links
+    // resolve to http(s) and pass) and reject anything that isn't
+    // http/https before doing any navigation.
+    let resolvedProtocol;
+    try {
+      resolvedProtocol = new URL(link.url, document.baseURI).protocol;
+    } catch (e) {
+      resolvedProtocol = null;
+    }
+    if (resolvedProtocol !== 'http:' && resolvedProtocol !== 'https:') {
+      console.warn(
+        'MapML: ignoring map-a link with unsupported/unsafe URL: ' + link.url
+      );
+      return;
+    }
+    let zoomTo,
+      justPan = false,
+      layer,
+      opacity;
+    if (link.type === 'text/html' && link.target !== '_blank') {
+      // all other target values other than blank behave as _top
+      link.target = '_top';
+    } else if (link.type !== 'text/html' && link.url.includes('#')) {
+      let hash = link.url.split('#'),
+        loc = hash[1].split(',');
+      zoomTo = { z: loc[0] || 0, lng: loc[1] || 0, lat: loc[2] || 0 };
+      justPan = !hash[0]; // if the first half of the array is an empty string then the link is just for panning
+      if (['/', '.', '#'].includes(link.url[0])) link.target = '_self';
+    }
+    if (!justPan) {
+      layer = document.createElement('map-layer');
+      layer.setAttribute('src', link.url);
+      layer.setAttribute('checked', '');
+      switch (link.target) {
+        case '_blank':
+          if (link.type === 'text/html') {
+            window.open(link.url);
+          } else {
+            postTraversalSetup();
+            viewer.appendChild(layer);
+          }
+          break;
+        case '_parent':
+          postTraversalSetup();
+          for (let l of viewer.querySelectorAll('map-layer,layer-'))
+            if (l !== layerEl) viewer.removeChild(l);
+          viewer.appendChild(layer);
+          viewer.removeChild(layerEl);
+          break;
+        case '_top':
+          window.location.href = link.url;
+          break;
+        default:
+          postTraversalSetup();
+          opacity = layerEl.opacity;
+          layerEl.insertAdjacentElement('beforebegin', layer);
+          viewer.removeChild(layerEl);
+      }
+    } else if (zoomTo && !link.inPlace && justPan) {
+      viewer.zoomTo(+zoomTo.lat, +zoomTo.lng, +zoomTo.z);
+      if (opacity) layer.opacity = opacity;
+      viewer.focus();
+    }
+
+    function postTraversalSetup() {
+      // when the projection is changed as part of the link traversal process,
+      // it's necessary to set the map viewer's lat, lon and zoom NOW, so that
+      // the promises that are created when the viewer's projection is changed
+      // can use the viewer's lat, lon and zoom properties that were in effect
+      // before the projection change i.e. in the closure for that code
+      if (!link.inPlace && zoomTo) updateMapZoomTo(zoomTo);
+
+      // Only _parent target can trigger projection change (replaces all layers)
+      // For other targets, just wait for layer.whenReady()
+      const promises = [layer.whenReady()];
+      if (link.target === '_parent') {
+        const projectionChangePromise = new Promise((resolve) => {
+          const timeout = setTimeout(resolve, 5000);
+          viewer.addEventListener(
+            'map-projectionchange',
+            () => {
+              clearTimeout(timeout);
+              resolve();
+            },
+            { once: true }
+          );
+        });
+        promises.push(projectionChangePromise);
+      }
+
+      Promise.all(promises).then(() => {
+        if (!link.inPlace && zoomTo)
+          layer.parentElement.zoomTo(+zoomTo.lat, +zoomTo.lng, +zoomTo.z);
+        else if (!link.inPlace) layer.zoomTo();
+        if (opacity) layer.opacity = opacity;
+        viewer.focus();
+      });
+    }
+
+    function updateMapZoomTo(zoomTo) {
+      // can't use viewer.zoomTo(...) here, it's too slow!
+      viewer.lat = +zoomTo.lat;
+      viewer.lon = +zoomTo.lng;
+      viewer.zoom = +zoomTo.z;
+    }
+  },
   // _convertAndFormatPCRS returns the converted CRS and formatted pcrsBounds in gcrs, pcrs, tcrs, and tilematrix. Used for setting extent for the map and layer (map.extent, layer.extent).
   // _convertAndFormatPCRS: Bounds, _map, projection -> {...}
   _convertAndFormatPCRS: function (pcrsBounds, crs, projection) {

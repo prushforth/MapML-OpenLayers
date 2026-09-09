@@ -444,3 +444,35 @@ still live in per-machine repo memory; this section is the committed state.
   transient direction text deterministically (it's overwritten by the in-bounds
   re-announce after the bounce) instead of racing `waitForFunction`.
 
+### Phase 11 — `<map-a>` feature links (DONE)
+- `src/map-a.js` (HTMLAnchorElement) = thin href/target/type/inplace attr
+  surface, registered in index.js. (MapML.js's map-a.js is a dead, buggy,
+  unregistered stub — `<map-a>` is inert markup there; the OL port fixes the bugs
+  and registers it so `map-feature:has(map-a)` + attr reflection are real.)
+- Links are extracted at PARSE time (OL canvas has no per-feature DOM to attach
+  to, unlike MapML.js Path.attachLinkHandler on SVG). `parseGeometry.js`
+  `resolveGeometryRoot(geomEl)` descends consecutive MAP-A/MAP-SPAN wrappers under
+  `<map-geometry>`, returns the wrapper as `root` (so the shape `:scope >` queries
+  run relative to it) + the first `<map-a href>` as `{url,target?,type?,inPlace?}`.
+  CRITICAL FIX: the old parseGeometry queried `:scope > map-point` off `geomEl`,
+  which MISSED map-a-wrapped shapes (they never rendered). parseGeometry now
+  returns `{geometry,bounds,link}`; MapFeatureLayer.createGeometry stamps
+  `olFeature._featureLink = link`.
+- `Util._handleLink(link, viewer, layerEl)` ported 1:1 (Leaflet leafletLayer arg
+  -> OL viewer [mapEl] + source `<map-layer>`). Security allowlist (http/https
+  only) kept verbatim. New: `viewer.zoomTo(lat,lon,zoom)` (transform 4326->view
+  proj + setCenter/setZoom) and `map-layer.zoomTo()` (view.fit(this.bounds));
+  exposed `M.Util = Util` in GlobalM.js.
+- Click routing (both FeatureInteraction._onSingleClick and map-feature.click()):
+  dispatch cancelable `click`, then if `_featureLink` && !defaultPrevented ->
+  link.visited=true + recolour ol/Feature purple + Util._handleLink, RETURN (no
+  popup). Links and popups are mutually exclusive (MapML.js role=link vs
+  role=button). Hover shows `.mapml-link-preview > p` toast (resolved href)
+  INSTEAD of the caption tooltip for link features; CSS ported 1:1 from mapml.css
+  into featureInteraction.css.js, toast in map.getViewport() toggled via `hidden`.
+- Tests: map-a.test.js (5) + map-a.html fixture (OSMTILE gcrs: link-html
+  [text/html _blank+props], link-pan [#6,-63,46 hash-pan], link-poly, plain).
+  Full suite 188 passing, lint clean.
+- DEFERRED: inline sub-ring `<map-a>` INSIDE `<map-coordinates>`; tabindex on
+  nested-map-a features; `_parent` projection-change traversal (untested here).
+
