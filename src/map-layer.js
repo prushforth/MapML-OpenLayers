@@ -11,6 +11,7 @@
 /* global M */
 import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
+import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import { Util } from './mapml/utils/Util.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
@@ -443,6 +444,15 @@ export class HTMLLayerElement extends HTMLElement {
       projection: this.getProjection(),
       mapEl: this._viewer
     });
+    // z-order the feature layer by its <map-feature>'s document position so it
+    // renders above/below sibling <map-extent> tile layers in DOM order
+    // (mirrors map-extent's `setZIndex(this.position)`). All features share one
+    // layer, so the first feature's position stands in for the run.
+    const content = this.src ? this.shadowRoot : this;
+    const firstFeature = content?.querySelector('map-feature');
+    if (firstFeature) {
+      this._mapmlvectors.setZIndex(calculatePosition(firstFeature));
+    }
     this.getLayerGroup().getLayers().push(this._mapmlvectors);
     return this._mapmlvectors;
   }
