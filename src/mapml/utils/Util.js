@@ -12,6 +12,7 @@
  * ports unchanged.
  */
 
+import proj4 from 'proj4';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 import { toPoint as point } from '../geometry/Point.js';
 import { toLatLng as latLng } from '../geo/LatLng.js';
@@ -956,6 +957,301 @@ export const Util = {
         );
     }
     return layer.querySelector('map-layer');
+  },
+
+  // Takes an array of length n to return an array of arrays with length 2, helper function
+  //    for mapml2geojson
+  // _breakArray: arr(float) -> arr(arr(float, float))
+  _breakArray: function (arr) {
+    let size = 2;
+    let arrayOfArrays = [];
+    // removing anything other than numbers, ., - (used to remove <map-span> tags)
+    arr = arr.filter((x) => !/[^\d.-]/g.test(x)).filter((x) => x);
+    for (let i = 0; i < arr.length; i += size) {
+      arrayOfArrays.push(arr.slice(i, i + size).map(Number));
+    }
+    return arrayOfArrays;
+  },
+
+  // Takes an HTML Table to return geojson properties, helper function
+  //    for mapml2geojson
+  // _table2properties: HTML Table -> geojson
+  _table2properties: function (table) {
+    // removing thead, if it exists
+    let head = table.querySelector('thead');
+    if (head !== null) {
+      table.querySelector('thead').remove();
+    }
+    let json = {};
+    table.querySelectorAll('tr').forEach((tr) => {
+      let tableData = tr.querySelectorAll('th, td');
+      json[tableData[0].innerHTML] = tableData[1].innerHTML;
+    });
+    return json;
+  },
+
+  // Converts a geometry element (el) to geojson, helper function
+  //    for mapml2geojson, NOTE - el can not be a map-geometrycollection
+  // _geometry2geojson: (child of <map-geometry>), Proj4, Proj4, Bool -> geojson
+  _geometry2geojson: function (el, source, dest, transform) {
+    // remove map-a, map-span elements if the geometry is wrapped in them
+    while (
+      el.nodeName.toUpperCase() === 'MAP-SPAN' ||
+      el.nodeName.toUpperCase() === 'MAP-A'
+    ) {
+      el = el.firstElementChild;
+    }
+    let elem = el.nodeName;
+    let j = {};
+    let coord;
+
+    switch (elem.toUpperCase()) {
+      case 'MAP-POINT':
+        j.type = 'Point';
+        if (transform) {
+          let pointConv = proj4.transform(
+            source,
+            dest,
+            el
+              .querySelector('map-coordinates')
+              .innerHTML.split(/[<> ]/g)
+              .map(Number)
+          );
+          j.coordinates = [pointConv.x, pointConv.y];
+        } else {
+          j.coordinates = el
+            .querySelector('map-coordinates')
+            .innerHTML.split(/[<> ]/g)
+            .map(Number);
+        }
+        break;
+      case 'MAP-LINESTRING':
+        j.type = 'LineString';
+        coord = el.querySelector('map-coordinates').innerHTML.split(/[<> ]/g);
+        coord = Util._breakArray(coord);
+        if (transform) {
+          coord = Util._pcrsToGcrs(coord, source, dest);
+        }
+        j.coordinates = coord;
+        break;
+      case 'MAP-POLYGON':
+        {
+          j.type = 'Polygon';
+          j.coordinates = [];
+          let x = 0;
+          el.querySelectorAll('map-coordinates').forEach((coord) => {
+            coord = coord.innerHTML.split(/[<> ]/g);
+            coord = Util._breakArray(coord);
+            if (transform) {
+              coord = Util._pcrsToGcrs(coord, source, dest);
+            }
+            j.coordinates[x] = coord;
+            x++;
+          });
+        }
+        break;
+      case 'MAP-MULTIPOINT':
+        j.type = 'MultiPoint';
+        coord = Util._breakArray(
+          el.querySelector('map-coordinates').innerHTML.split(/[<> ]/g)
+        );
+        if (transform) {
+          coord = Util._pcrsToGcrs(coord, source, dest);
+        }
+        j.coordinates = coord;
+        break;
+      case 'MAP-MULTILINESTRING':
+        {
+          j.type = 'MultiLineString';
+          j.coordinates = [];
+          let i = 0;
+          el.querySelectorAll('map-coordinates').forEach((coord) => {
+            coord = coord.innerHTML.split(/[<> ]/g);
+            coord = Util._breakArray(coord);
+            if (transform) {
+              coord = Util._pcrsToGcrs(coord, source, dest);
+            }
+            j.coordinates[i] = coord;
+            i++;
+          });
+        }
+        break;
+      case 'MAP-MULTIPOLYGON':
+        {
+          j.type = 'MultiPolygon';
+          j.coordinates = [];
+          let p = 0;
+          el.querySelectorAll('map-polygon').forEach((poly) => {
+            let y = 0;
+            j.coordinates.push([]);
+            poly.querySelectorAll('map-coordinates').forEach((coord) => {
+              coord = coord.innerHTML.split(/[<> ]/g);
+              coord = Util._breakArray(coord);
+              if (transform) {
+                coord = Util._pcrsToGcrs(coord, source, dest);
+              }
+              j.coordinates[p].push([]);
+              j.coordinates[p][y] = coord;
+              y++;
+            });
+            p++;
+          });
+        }
+        break;
+    }
+    return j;
+  },
+
+  // _pcrsToGcrs: arrof([x,y]) Proj4, Proj4 -> arrof[x,y]
+  _pcrsToGcrs: function (arr, source, dest) {
+    let newArr = [];
+    for (let i = 0; i < arr.length; i++) {
+      let conv = proj4.transform(source, dest, arr[i]);
+      conv = [conv.x, conv.y];
+      newArr.push(conv);
+    }
+    return newArr;
+  },
+
+  // Takes an <map-layer> element and returns a geojson feature collection object
+  // The options object can contain the following:
+  //      propertyFunction   - function(<map-properties>), A function that maps the features' <map-properties> element to   a GeoJSON "properties" member.
+  //      transform          - Bool, Transform coordinates to gcrs values, defaults to True
+  // mapml2geojson: <map-layer> Object -> GeoJSON
+  mapml2geojson: function (element, options = {}) {
+    let defaults = {
+      propertyFunction: null,
+      transform: true
+    };
+    // assign default values for undefined options
+    options = Object.assign({}, defaults, options);
+
+    let json = {};
+    json.type = 'FeatureCollection';
+    json.title = element.getAttribute('label');
+    json.features = [];
+
+    // Transforming Coordinates to gcrs if transformation = true and coordinate
+    // is not (EPSG:3857 or EPSG:4326). In the OpenLayers port the layer's
+    // projection resolves to a `M[projection]` CRS whose `.code` is the proj4
+    // code (MapML.js reads `element.parentElement._map.options.crs.code`).
+    let source = null;
+    let dest = null;
+    if (options.transform) {
+      const code = window.M[element.getProjection()].code;
+      source = new proj4.Proj(code);
+      dest = new proj4.Proj('EPSG:4326');
+      if (code === 'EPSG:3857' || code === 'EPSG:4326') {
+        options.transform = false;
+      }
+    }
+
+    // Setting all meta settings, if any
+    let metas = element.querySelectorAll('map-meta');
+    metas.forEach((meta) => {
+      let name = meta.getAttribute('name');
+      if (name === 'extent') {
+        let content = meta.getAttribute('content');
+        let arr = content.split(',');
+        let ex = {};
+        for (let i = 0; i < arr.length; i++) {
+          let s = arr[i].split('=');
+          s[0] = s[0].trim(); // removing whitespace
+          s[1] = parseFloat(s[1]);
+          ex[s[0]] = s[1];
+        }
+        json.bbox = [
+          ex['top-left-longitude'],
+          ex['top-left-latitude'],
+          ex['bottom-right-longitude'],
+          ex['bottom-right-latitude']
+        ];
+      }
+    });
+
+    // Iterating over each feature
+    let features = element.querySelectorAll('map-feature');
+    let num = 0;
+
+    // Going over each feature in the layer
+    features.forEach((feature) => {
+      json.features[num] = { type: 'Feature' };
+      json.features[num].geometry = {};
+      json.features[num].properties = {};
+
+      // setting properties when function presented
+      if (!feature.querySelector('map-properties')) {
+        json.features[num].properties = null;
+      } else if (typeof options.propertyFunction === 'function') {
+        let properties = options.propertyFunction(
+          feature.querySelector('map-properties')
+        );
+        json.features[num].properties = properties;
+      } else if (
+        feature.querySelector('map-properties').querySelector('table') !== null
+      ) {
+        // setting properties when table presented
+        let table = feature
+            .querySelector('map-properties')
+            .querySelector('table')
+            .cloneNode(true),
+          properties = Util._table2properties(table);
+        json.features[num].properties = properties;
+      } else {
+        // when no table present, strip any possible html tags to only get text
+        json.features[num].properties = {
+          prop0: feature
+            .querySelector('map-properties')
+            .innerHTML.replace(/(<([^>]+)>)/gi, '')
+        };
+      }
+
+      let geom = feature.querySelector('map-geometry').firstElementChild;
+
+      // remove map-a, map-span elements if the geometry is wrapped in them
+      while (
+        geom.nodeName.toUpperCase() === 'MAP-SPAN' ||
+        geom.nodeName.toUpperCase() === 'MAP-A'
+      ) {
+        geom = geom.firstElementChild;
+      }
+
+      // Adding Geometry
+      if (geom.nodeName.toUpperCase() !== 'MAP-GEOMETRYCOLLECTION') {
+        json.features[num].geometry = Util._geometry2geojson(
+          geom,
+          source,
+          dest,
+          options.transform
+        );
+      } else {
+        json.features[num].geometry.type = 'GeometryCollection';
+        json.features[num].geometry.geometries = [];
+
+        let geoms = geom.children;
+        Array.from(geoms).forEach((g) => {
+          // omit all map-span, map-a that may be present in geometry-collection
+          let n = g.nodeName.toUpperCase();
+          if (n === 'MAP-SPAN' || n === 'MAP-A') {
+            g = g.cloneNode(true);
+            [...g.querySelectorAll('map-a, map-span')].forEach((e) =>
+              e.replaceWith(...e.children)
+            );
+            Array.from(g.children).forEach((i) => {
+              i = Util._geometry2geojson(i, source, dest, options.transform);
+              json.features[num].geometry.geometries.push(i);
+            });
+          } else {
+            g = Util._geometry2geojson(g, source, dest, options.transform);
+            json.features[num].geometry.geometries.push(g);
+          }
+        });
+      }
+      //going to next feature
+      num++;
+    });
+
+    return json;
   },
   getClosest(node, selector) {
     if (!node) {

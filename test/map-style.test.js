@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/test/fixtures/map-style.html', { waitUntil: 'load' });
   await page.waitForFunction(() => {
     const layer = document.querySelector('#styled-layer');
-    return layer?._mapmlvectors?.getSource().getFeatures().length === 2;
+    return layer?._mapmlvectors?.getSource().getFeatures().length === 4;
   });
 });
 
@@ -60,6 +60,21 @@ test('a classed feature picks up the authored CSS colour', async ({ page }) => {
 test('an unclassed feature keeps the default style', async ({ page }) => {
   // No matching selector -> default #3388ff stroke.
   expect(await strokeColor(page, 'plain')).toBe('rgb(51, 136, 255)');
+});
+
+test('a class on the geometry child element styles the feature', async ({
+  page
+}) => {
+  // <map-polygon class="childpoly"> — the anchor geojson2mapml's
+  // geometryFunction targets — must be honoured, not just <map-feature class>.
+  expect(await strokeColor(page, 'childpoly')).toBe('rgb(10, 20, 30)');
+});
+
+test('a <map-multipolygon> hoists its child <map-polygon> class', async ({
+  page
+}) => {
+  // class lives on the child polygons, not the wrapper or <map-feature>.
+  expect(await strokeColor(page, 'mpoly')).toBe('rgb(1, 2, 3)');
 });
 
 test('editing the map-style textContent restyles the feature', async ({

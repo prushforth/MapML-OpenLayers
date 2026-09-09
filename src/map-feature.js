@@ -15,6 +15,7 @@
 import { Util } from './mapml/utils/Util.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
+import proj4 from 'proj4';
 
 export class HTMLFeatureElement extends HTMLElement {
   static get observedAttributes() {
@@ -275,6 +276,77 @@ export class HTMLFeatureElement extends HTMLElement {
     return layerEl?.src
       ? layerEl.shadowRoot?.querySelector(`map-meta[name=${name}][content]`)
       : layerEl?.querySelector(`:scope > map-meta[name=${name}][content]`);
+  }
+
+  // Return a GeoJSON representation of this <map-feature>'s geometry.
+  // Ported from MapML.js map-feature.js mapml2geojson. The `transform` option
+  // (default true) reprojects PCRS coordinates to gcrs (EPSG:4326) via proj4;
+  // for EPSG:3857 / EPSG:4326 layers it is a no-op (coordinates pass through).
+  mapml2geojson(options = {}) {
+    let defaults = {
+      propertyFunction: null,
+      transform: true
+    };
+    // assign default values for undefined options
+    options = Object.assign({}, defaults, options);
+
+    let json = {
+      type: 'Feature',
+      properties: {},
+      geometry: {}
+    };
+    let el = this.querySelector('map-properties');
+    if (!el) {
+      json.properties = null;
+    } else if (typeof options.propertyFunction === 'function') {
+      json.properties = options.propertyFunction(el);
+    } else if (el.querySelector('table')) {
+      // setting properties when table presented
+      let table = el.querySelector('table').cloneNode(true);
+      json.properties = Util._table2properties(table);
+    } else {
+      // when no table present, strip any possible html tags to only get text
+      json.properties = {
+        prop0: el.innerHTML.replace(/(<([^>]+)>)/gi, '').replace(/\s/g, '')
+      };
+    }
+
+    // transform to gcrs if options.transform = true (default)
+    let source = null,
+      dest = null;
+    if (options.transform) {
+      const code = window.M[this.getLayerEl().getProjection()].code;
+      source = new proj4.Proj(code);
+      dest = new proj4.Proj('EPSG:4326');
+      if (code === 'EPSG:3857' || code === 'EPSG:4326') {
+        options.transform = false;
+      }
+    }
+
+    let collection = this.querySelector('map-geometry').querySelector(
+        'map-geometrycollection'
+      ),
+      shapes = this.querySelector('map-geometry').querySelectorAll(
+        'map-point, map-polygon, map-linestring, map-multipoint, map-multipolygon, map-multilinestring'
+      );
+
+    if (collection) {
+      json.geometry.type = 'GeometryCollection';
+      json.geometry.geometries = [];
+      for (let shape of shapes) {
+        json.geometry.geometries.push(
+          Util._geometry2geojson(shape, source, dest, options.transform)
+        );
+      }
+    } else {
+      json.geometry = Util._geometry2geojson(
+        shapes[0],
+        source,
+        dest,
+        options.transform
+      );
+    }
+    return json;
   }
 
   // Compute + memoize the feature's extent (PCRS bounds -> {gcrs,pcrs,tcrs,

@@ -36,6 +36,24 @@ import { toBounds as bounds } from '../geometry/Bounds.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+// Resolve a feature's effective style class. MapML.js renders one SVG path per
+// geometry child, so authors (and geojson2mapml's geometryFunction) put the
+// class on the geometry element (<map-polygon class>, <map-multipolygon>'s
+// child <map-polygon>s), NOT on <map-feature>. Read the geometry shape's class
+// first (unwrapping <map-a>/<map-span>, hoisting a multi-* wrapper's first
+// classed child), then fall back to a class on <map-feature> itself.
+function featureStyleClass(featureEl) {
+  let shape = featureEl?.querySelector('map-geometry')?.firstElementChild;
+  while (shape && (shape.nodeName === 'MAP-A' || shape.nodeName === 'MAP-SPAN')) {
+    shape = shape.firstElementChild;
+  }
+  let cls = shape?.getAttribute('class');
+  if (!cls && shape) {
+    cls = shape.querySelector('[class]')?.getAttribute('class') || null;
+  }
+  return cls || featureEl?.getAttribute('class') || null;
+}
+
 // MapML.js default feature style (src/mapml/features/path.js defaults):
 // #3388ff stroke, translucent fill, radius-6 point markers.
 const DEFAULT_STYLE = new Style({
@@ -122,7 +140,7 @@ export class MapFeatureLayer extends VectorLayer {
       olFeature._probe = el;
       this._probeSvg.appendChild(el);
     }
-    const cls = featureEl?.getAttribute('class');
+    const cls = featureStyleClass(featureEl);
     if (cls) olFeature._probe.setAttribute('class', cls);
     else olFeature._probe.removeAttribute('class');
     const id = featureEl?.getAttribute('id');

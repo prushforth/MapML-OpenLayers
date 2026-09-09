@@ -472,13 +472,18 @@ export class HTMLLayerElement extends HTMLElement {
     return templates;
   }
 
+  // Return a GeoJSON FeatureCollection for this layer's <map-feature>s.
+  // Ported from MapML.js layer.js; delegates to Util.mapml2geojson.
+  mapml2geojson(options = {}) {
+    return Util.mapml2geojson(this, options);
+  }
+
   // Build the per-layer fieldset for the layer control. Delegates to the
   // ported createLayerControlForLayer.js builder (kept standalone to diff 1:1
   // against MapML.js).
   getLayerControlHTML(locale) {
     return createLayerControlForLayer(this, locale);
   }
-
   // Derive this.bounds (PCRS) + this.zoomBounds from the layer's own
   // <map-meta name="extent"|"zoom"> unioned with the bounds/zoom of every child
   // <map-extent> and the layer's static-feature vector layer (_mapmlvectors).

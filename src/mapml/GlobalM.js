@@ -711,8 +711,8 @@ import { Util } from './utils/Util.js';
   });
 
   M.geojson2mapml = Util.geojson2mapml;
+  M.mapml2geojson = Util.mapml2geojson;
   // TODO(later phases): restore once utils/handlers are ported:
-  //   M.mapml2geojson = Util.mapml2geojson;
   //   Map.addInitHook('addHandler', 'query', QueryHandler);
   //   Map.addInitHook('addHandler', 'contextMenu', ContextMenu);
   //   Map.addInitHook('addHandler', 'announceMovement', AnnounceMovement);
