@@ -30,6 +30,8 @@ import { fullscreenButtonCss } from './mapml/control/fullscreenButton.css.js';
 import { zoomControlCss } from './mapml/control/zoomControl.css.js';
 import { MapHistory } from './mapml/handlers/MapHistory.js';
 import { MapKeyboard } from './mapml/handlers/MapKeyboard.js';
+import { AnnounceMovement } from './mapml/handlers/AnnounceMovement.js';
+import { announceMovementCss } from './mapml/handlers/announceMovement.css.js';
 import { ContextMenu } from './mapml/handlers/ContextMenu.js';
 import { contextMenuCss } from './mapml/handlers/contextMenu.css.js';
 import { FeatureInteraction } from './mapml/handlers/FeatureInteraction.js';
@@ -231,6 +233,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._featureInteraction = null;
       this._queryHandler?.destroy();
       this._queryHandler = null;
+      this._announceMovement?.disable();
+      this._announceMovement = null;
       this._history?.disable();
       this._history = null;
       this._map.setTarget(null);
@@ -249,6 +253,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       reloadButtonCss,
       fullscreenButtonCss,
       contextMenuCss,
+      announceMovementCss,
       featureInteractionCss,
       featureIndexOverlayCss,
       featureIndexControlCss,
@@ -359,6 +364,13 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
     // public lat/lon/zoom getters and the locate() API report the live view.
     this._map.on('moveend', () => this._updateMapCenter());
+    // Screen-reader movement announcements, opt-in via M.options.announceMovement
+    // (set through a <map-options> element). Registered after MapHistory so the
+    // history array is already updated when it reads it on moveend.
+    if (window.M.options.announceMovement) {
+      this._announceMovement = new AnnounceMovement(this);
+      this._announceMovement.enable();
+    }
     this._contextMenu = new ContextMenu(this);
     this._featureInteraction = new FeatureInteraction(this);
     this._queryHandler = new QueryHandler(this);

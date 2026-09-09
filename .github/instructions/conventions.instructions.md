@@ -389,3 +389,58 @@ still live in per-machine repo memory; this section is the committed state.
 - MapML-MapLibre is REFERENCE-ONLY: mine its commit history for slice ORDER and
   test-triage (`tests-migration.md`, `TODO.md`), NOT its clean-room architecture.
   Plan of record: `.github/prompts/plan-portMapMlJsToOpenLayers.prompt.md`.
+
+### AnnounceMovement (a11y live-region movement announcements) — DONE
+- Port of MapML.js `handlers/AnnounceMovement.js` (a Leaflet `Handler`) to a
+  plain enable/disable class `src/mapml/handlers/AnnounceMovement.js` (matching
+  the other OL handlers). Opt-in via `M.options.announceMovement` (a
+  `<map-options>` element); gated in `mapml-viewer._createMap` right AFTER
+  `this._history.enable()` so its `moveend` listener fires after MapHistory has
+  recorded the move (the OL analog of MapML.js running `_addToHistory()` before
+  dispatching `map-moveend`). Disabled in `disconnectedCallback`.
+- Live region: a visually-hidden `<output class=mapml-screen-reader-output
+  role=status aria-live=polite aria-atomic=true>` inserted as the shadow root's
+  FIRST child (via `shadow.insertBefore(output, shadow.firstChild)`) so
+  `shadowRoot.querySelector('output')` returns IT, ahead of the feature-index
+  overlay's own `<output>` (which lives in `map.getViewport()`) — matches the
+  upstream test selector. CSS is a new `announceMovement.css.js` (bare
+  `.mapml-screen-reader-output` rule, ported 1:1 from mapml.css) joined into the
+  viewer shadow `<style>`.
+- announceBounds parity: current view PCRS bounds come straight from
+  `view.calculateExtent(map.getSize())` (OL view extent IS PCRS — no
+  `pixelToPCRSBounds`). `totalLayerBounds` computed on demand (like MapLibre)
+  by unioning `layerEl.extent` -> `Util.extentToBounds(extent,'pcrs')` over
+  `viewer.layers`; `Bounds.overlaps` gates visibility. Out-of-bounds path reads
+  `viewer._history._history[_historyIndex]`/`[-1]`, calls `viewer.back()`, then
+  `history._history.pop()` to trim the invalid tail (MapML.js `back()` +
+  `_history.pop()`). The bounce replay's `moveend` re-runs the handler in-bounds
+  (MapHistory's `_traversalCall` guard stops re-recording, NOT re-announcing),
+  so it re-announces the restored zoom — this is why the upstream test sees the
+  transient direction message THEN "zoom level N".
+- N/S FLIP: PCRS y increases northward (Leaflet pixel-bounds y increases
+  southward), so `outOfBoundsPos.center[1] > inBoundsPos.center[1]` => amNorthBound
+  (opposite sign to MapML.js's `.y <`). East/West use center[0] same as MapML.js.
+  `_wasDragged` set on OL `pointerdrag` (analog of Leaflet draggable `dragstart`)
+  drives amDraggedOut.
+- ZOOM ROUNDING (OL-specific): OL's resolution constraint can leave a FRACTIONAL
+  zoom — zooming out clamps to the level that fills the viewport, so a 400px-tall
+  map settles at ~0.857 not 0 and never equals `getMinZoom()`. The keyboard zoom
+  is whole-level (Leaflet-like), so the handler rounds `view.getZoom()` (and the
+  history prevZoom / out-vs-in zoom compare) with `Math.round` for clean
+  "zoom level N" text AND to make the amMinZoom/amMaxZoom `mapZoom===min/maxZoom`
+  gate reachable. FIXTURE COROLLARY: to actually reach integer zoom 0 the
+  announce-movement.html viewer is 256×256 (a 256px OSMTILE tile fills the
+  viewport at z0); a larger map can't zoom out to an integer min.
+- min/max source: `view.getMinZoom()`/`getMaxZoom()` (0 .. resolutions-1) stand
+  in for MapML.js's `_layersMinZoom`/`getMaxZoom()` — the OL viewer doesn't track
+  a per-layer min zoom.
+- focusAnnouncement: MapML.js keys off a `mapfocused` event; the OL viewer rests
+  focus on the HOST on first Tab, so the handler listens for `focus` on the host
+  and temporarily sets `aria-roledescription="region {zoom}"` on `_container`
+  (cleared after 2s), same as MapML.js.
+- Tests: announce-movement.test.js (+ announce-movement.html fixture, OSMTILE UK
+  `<map-meta name=extent>` so one coarse Shift+ArrowLeft leaves west bounds). The
+  west-bound test installs a MutationObserver on the `<output>` to catch the
+  transient direction text deterministically (it's overwritten by the in-bounds
+  re-announce after the bounce) instead of racing `waitForFunction`.
+

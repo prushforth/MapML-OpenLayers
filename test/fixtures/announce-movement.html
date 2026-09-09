@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers announce-movement fixture</title>
+    <!--
+      Opt into M.options.announceMovement before /src/index.js runs. GlobalM
+      reads <map-options> from <head> at module load; the HTML parser relocates
+      stray unknown elements out of <head>, so (matching the MapML.js /
+      MapML-MapLibre fixtures) a classic in-head script creates it
+      programmatically to keep it in the head.
+    -->
+    <script>
+      const opts = document.createElement('map-options');
+      opts.innerHTML = '{"announceMovement":true}';
+      document.head.appendChild(opts);
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        width: 256px;
+        height: 256px;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <!--
+      OSMTILE fixture with a narrow UK-shaped declared extent so a single
+      coarse (Shift) ArrowLeft pans quickly out of west bounds. Starts at
+      zoom 4 so the viewport is smaller than the world; four Minus presses
+      reach the layer's declared min zoom (0).
+    -->
+    <mapml-viewer
+      projection="OSMTILE"
+      lat="54"
+      lon="-2"
+      zoom="4"
+      controls
+    >
+      <map-layer label="UK" checked>
+        <map-meta
+          name="extent"
+          content="top-left-longitude=-11, top-left-latitude=61, bottom-right-longitude=3, bottom-right-latitude=49"
+        ></map-meta>
+        <map-meta name="zoom" content="min=0,max=10"></map-meta>
+        <map-extent units="OSMTILE" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>
