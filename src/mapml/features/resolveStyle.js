@@ -70,9 +70,12 @@ export function resolveFeatureStyle(probeEl, geomKind) {
   const cs = getComputedStyle(probeEl);
   const stroke = makeStroke(cs);
   if (geomKind === 'point') {
-    const radius = parseFloat(cs.getPropertyValue('r')) || 6;
+    // MapML.js renders points as a fixed-size marker (featureRenderer
+    // _pointToMarker) and never consults the CSS `r` property, so honour that
+    // parity: keep a constant radius rather than scaling by author `r` (e.g.
+    // GeoServer emits `r:48`, which would draw an enormous circle).
     return new Style({
-      image: new CircleStyle({ radius, stroke, fill: makeFill(cs) })
+      image: new CircleStyle({ radius: 6, stroke, fill: makeFill(cs) })
     });
   }
   if (geomKind === 'line') {

@@ -13,6 +13,7 @@ import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
 import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
+import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
 import { Util } from './mapml/utils/Util.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
@@ -307,6 +308,7 @@ export class HTMLLayerElement extends HTMLElement {
     }
     this._layerGroup = null;
     this._mapmlvectors = null;
+    this._layerRegistry = null;
     if (this.shadowRoot) {
       this.shadowRoot.innerHTML = '';
     }
@@ -413,6 +415,7 @@ export class HTMLLayerElement extends HTMLElement {
       this._viewer.map.removeLayer(this._layerGroup);
     }
     this._layerGroup = null;
+    this._layerRegistry = null;
     this._notifyLayersChanged();
   }
 
@@ -572,12 +575,15 @@ export class HTMLLayerElement extends HTMLElement {
         }
       }
     }
-    // _mapmlvectors: union the static-feature vector layer's bounds/zoom.
+    // Static sub-layers: union each MapFeatureLayer (_mapmlvectors) and
+    // MapTileLayer (a <map-tile> run) bounds/zoom held in the layer's group.
     const featureLayers = this._layerGroup
       ? this._layerGroup
           .getLayers()
           .getArray()
-          .filter((l) => l instanceof MapFeatureLayer)
+          .filter(
+            (l) => l instanceof MapFeatureLayer || l instanceof MapTileLayer
+          )
       : [];
     for (const layer of featureLayers) {
       if (layer.layerBounds) {

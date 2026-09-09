@@ -15,6 +15,8 @@
 import { Util } from './mapml/utils/Util.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
+import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
+import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import proj4 from 'proj4';
 
 export class HTMLFeatureElement extends HTMLElement {
@@ -74,6 +76,12 @@ export class HTMLFeatureElement extends HTMLElement {
     return this._getFeatureExtent();
   }
 
+  // Sequence position among sibling map-tile/map-feature/map-extent runs; keys
+  // this feature's sub-layer in the link's `_layerRegistry` (MAP-LINK branch).
+  get position() {
+    return calculatePosition(this);
+  }
+
   getMapEl() {
     return Util.getClosest(this, 'mapml-viewer,map[is=web-map]');
   }
@@ -123,13 +131,12 @@ export class HTMLFeatureElement extends HTMLElement {
       return;
     }
     if (this._parentEl.nodeName === 'MAP-LINK') {
-      // Templated feature: render into the link's templated feature layer
-      // (owned by its TemplatedFeaturesOrTilesLayer controller). Ported from
-      // MapML.js map-feature.js `_createOrGetFeatureLayer` MAP-LINK branch.
-      // TODO (Phase 11, <map-tile>): MapML.js selects the layer from a
-      // per-position `_layerRegistry` so interleaved tile/feature runs keep
-      // DOM z-order; here it's a single features layer (see the controller doc).
-      const featureLayer = this._parentEl._getTemplatedFeatureLayer();
+      // Templated feature grafted into a <map-link rel=features> shadow root:
+      // look up / create the MapFeatureLayer for this feature's run via the
+      // link's position-keyed registry, so it interleaves with <map-tile> runs
+      // and keeps DOM z-order. Ported from MapML.js map-feature.js
+      // `_createOrGetFeatureLayer` (MAP-LINK branch).
+      const featureLayer = this._createOrGetFeatureLayer();
       if (featureLayer) {
         this.addFeature(featureLayer);
       }
@@ -141,9 +148,51 @@ export class HTMLFeatureElement extends HTMLElement {
     }
   }
 
+  isFirst() {
+    return !this._parentEl._layerRegistry.has(this.position);
+  }
+
+  // Look up (or create) the MapFeatureLayer for this feature's run. == MapML.js
+  // map-feature.js `_createOrGetFeatureLayer` MAP-LINK branch, adapted to the
+  // controller's ol/layer/Group.
+  _createOrGetFeatureLayer() {
+    const controller = this._parentEl._featuresLayer;
+    const registry = this._parentEl._layerRegistry;
+    if (!controller || !registry) return null;
+    if (this.isFirst()) {
+      const featureLayer = new MapFeatureLayer({
+        projection: this._viewer.projection,
+        mapEl: this._viewer
+      });
+      featureLayer.setZIndex(this.position);
+      registry.set(this.position, { layer: featureLayer, count: 1 });
+      controller.addLayer(featureLayer);
+      return featureLayer;
+    }
+    const entry = registry.get(this.position);
+    if (entry) entry.count++;
+    return entry?.layer ?? null;
+  }
+
   disconnectedCallback() {
     if (this._featureLayer && this._olFeature) {
       this.removeFeature(this._featureLayer);
+    }
+    // Templated feature: decrement the link's registry for this run and drop
+    // the sub-layer once its last feature leaves. == MapML.js map-feature.js
+    // disconnectedCallback.
+    if (this._parentEl?.nodeName === 'MAP-LINK') {
+      const registry = this._parentEl._layerRegistry;
+      const entry = registry?.get(this.position);
+      if (entry) {
+        entry.count--;
+        if (entry.count === 0) {
+          registry.delete(this.position);
+        }
+      }
+      if (this._featureLayer && this._featureLayer._features.length === 0) {
+        this._parentEl._featuresLayer?.removeLayer(this._featureLayer);
+      }
     }
   }
 

@@ -5,30 +5,24 @@
  * `moveend` it substitutes the current view (bounds/size/zoom) into the `tref`,
  * fetches the `text/mapml` response, and grafts the returned content into the
  * LINK's own shadow root. A single templated response may mix `<map-tile>` and
- * `<map-feature>` elements (alongside `map-meta`/`map-style`/`map-link`), which
- * is why — like the reference — this is a features-OR-tiles layer, not a
- * features-only one. The grafted elements then render themselves (the MAP-LINK
- * branch of `map-feature.js` connectedCallback), so this controller only
- * fetches + grafts, matching MapML.js.
+ * `<map-feature>` elements (alongside `map-meta`/`map-style`/`map-link`) — a
+ * GeoServer layer-group with rasters is the canonical case — which is why, like
+ * the reference, this is a features-OR-tiles layer. The grafted elements render
+ * themselves (the MAP-LINK branches of `map-feature.js`/`map-tile.js`
+ * connectedCallback), so this controller only fetches + grafts, matching MapML.js.
  *
- * Rendering is re-architected onto OpenLayers rather than Leaflet's SVG
- * renderer: grafted `<map-feature>`s draw into a single `MapFeatureLayer`
- * (`ol/layer/Vector`) owned by this controller and nested in the owning
- * `<map-extent>`'s `ol/layer/Group` so it inherits visibility/opacity/z-order.
- *
- * TODO (deferred until `<map-tile>` is ported, Phase 11): MapML.js keeps a
- * `_layerRegistry` on the link, keyed by each element's `calculatePosition`
- * position, so every CONTIGUOUS run of same-type elements (tile-run, then
- * feature-run, then tile-run…) becomes its own z-ordered sub-layer — that is
- * what preserves DOM-order stacking when a response INTERLEAVES `<map-tile>`
- * and `<map-feature>`. The single `MapFeatureLayer` here is correct only for a
- * features-only response; it CANNOT interleave tiles between feature runs. When
- * the `<map-tile>` element / `MapTileLayer` land, restore the position-keyed
- * registry (one MapFeatureLayer / MapTileLayer per position, zIndex = position)
- * so mixed responses stack correctly. Grafted `<map-tile>`s are already kept in
- * the shadow root (the graft query includes them); they are simply not
- * rendered yet.
+ * Rendering is re-architected onto OpenLayers rather than Leaflet's SVG/Grid
+ * renderers, but the LayerGroup shape is preserved: this controller owns ONE
+ * `ol/layer/Group` (`_group`, nested in the owning `<map-extent>`'s group so it
+ * inherits visibility/opacity/z-order) whose children VARY — a `MapFeatureLayer`
+ * for each contiguous `<map-feature>` run, a `MapTileLayer` for each contiguous
+ * `<map-tile>` run. The grafted elements look up / create their sub-layer via
+ * the link's position-keyed `_layerRegistry` (`calculatePosition`), so an
+ * interleaved response keeps DOM-order stacking (zIndex = position). This is the
+ * OL analog of MapML.js's `TemplatedFeaturesOrTilesLayer` (a Leaflet LayerGroup
+ * whose `_layers[]` hold MapFeatureLayer/MapTileLayer instances by position).
  */
+import LayerGroup from 'ol/layer/Group.js';
 import { MapFeatureLayer } from './MapFeatureLayer.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 import { toPoint as point } from '../geometry/Point.js';
@@ -59,21 +53,63 @@ export class TemplatedFeaturesOrTilesLayer {
     // PCRS Bounds of the template's declared extent (from the map-link inputs).
     this.extentBounds = options.extentBounds;
     this._param = this._setUpTemplateVars(templateVars);
-    // Single features layer for now; a position-keyed registry is needed to
-    // interleave <map-tile> runs once tiles render (see class doc TODO).
-    this._featureLayer = new MapFeatureLayer({
-      projection: this._projection,
-      mapEl: this._viewer
-    });
-    this._featureLayer.setZIndex(options.zIndex);
+    // Position-keyed sub-layers (MapFeatureLayer | MapTileLayer) live in this
+    // ol/layer/Group; the grafted <map-feature>/<map-tile> elements create and
+    // register them via the link's `_layerRegistry`, so an interleaved response
+    // (tile-run, feature-run, tile-run…) keeps DOM z-order. This is the OL
+    // analog of MapML.js's TemplatedFeaturesOrTilesLayer (a Leaflet LayerGroup).
+    this._group = new LayerGroup({ layers: [] });
+    this._group.setZIndex(options.zIndex);
+    // Author <map-style>/<map-link rel=stylesheet> contributions grafted with
+    // the response, replayed into every feature sub-layer (present and future).
+    this._styleContributors = [];
     this._onMoveEnd = this._onMoveEnd.bind(this);
     this._map.on('moveend', this._onMoveEnd);
     void this._load();
   }
 
-  // The ol/layer/Vector nested into the extent's group.
+  // The ol/layer/Group nested into the extent's group.
   getLayer() {
-    return this._featureLayer;
+    return this._group;
+  }
+
+  // Add a position-keyed sub-layer (feature or tile) to the group. Replays any
+  // grafted style contributions into a new feature sub-layer so styles that
+  // arrived before it still apply. Called by map-feature/map-tile.
+  addLayer(subLayer) {
+    this._group.getLayers().push(subLayer);
+    if (subLayer instanceof MapFeatureLayer) {
+      for (const contributor of this._styleContributors) {
+        subLayer.renderStyles(contributor);
+      }
+    }
+  }
+
+  removeLayer(subLayer) {
+    this._group.getLayers().remove(subLayer);
+  }
+
+  // Style fan-out: a grafted <map-style>/<map-link rel=stylesheet> targets the
+  // controller; apply it to every feature sub-layer and remember it for ones
+  // created later. Ported from MapML.js TemplatedFeaturesOrTilesLayer.renderStyles.
+  renderStyles(styleOrLink) {
+    this._styleContributors.push(styleOrLink);
+    for (const layer of this._featureLayers()) {
+      layer.renderStyles(styleOrLink);
+    }
+  }
+
+  _restyleFeatures() {
+    for (const layer of this._featureLayers()) {
+      layer._restyleFeatures();
+    }
+  }
+
+  _featureLayers() {
+    return this._group
+      .getLayers()
+      .getArray()
+      .filter((l) => l instanceof MapFeatureLayer);
   }
 
   // Only fetch/render when the current zoom is within the template's zoom
@@ -99,16 +135,18 @@ export class TemplatedFeaturesOrTilesLayer {
     void this._load();
   }
 
-  // Discard the previously rendered features and empty the link's shadow root,
+  // Discard the previously rendered content and empty the link's shadow root,
   // mirroring TemplatedFeaturesOrTilesLayer._onMoveEnd's clean-up. Emptying the
-  // shadow root first lets each grafted <map-feature> self-remove (its
-  // disconnectedCallback); the source.clear() is a belt-and-suspenders reset.
+  // shadow root first lets each grafted <map-feature>/<map-tile> self-remove
+  // (its disconnectedCallback drops its sub-layer + registry entry); clearing
+  // the group, registry and style contributors is a belt-and-suspenders reset.
   _clear() {
     if (this._linkEl.shadowRoot) {
       this._linkEl.shadowRoot.replaceChildren();
     }
-    this._featureLayer.getSource().clear();
-    this._featureLayer._features = [];
+    this._group.getLayers().clear();
+    this._linkEl._layerRegistry?.clear();
+    this._styleContributors = [];
   }
 
   // Substitute the current view into `tref`. width/height are the map size in
@@ -146,6 +184,12 @@ export class TemplatedFeaturesOrTilesLayer {
   }
 
   async _load() {
+    // Guard against overlapping loads: multiple moveends (e.g. while a remote
+    // <map-layer src> settles) can start several _loads whose fetches resolve
+    // out of order. Each captures a token; a fetch that resolves after a newer
+    // _load began is stale and must not graft, else both grafts stack into the
+    // shadow root (duplicate tile/feature runs at positions 3,4…).
+    const token = (this._loadToken = (this._loadToken || 0) + 1);
     this._clear();
     if (!this.isVisible()) {
       return;
@@ -160,6 +204,9 @@ export class TemplatedFeaturesOrTilesLayer {
       text = await response.text();
     } catch (error) {
       console.log(error);
+      return;
+    }
+    if (token !== this._loadToken) {
       return;
     }
     const mapml = new DOMParser().parseFromString(text, 'application/xml');

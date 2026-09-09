@@ -45,10 +45,16 @@ test('the grafted features render into the extent feature layer', async ({
 }) => {
   const rendered = await page.evaluate(() => {
     const link = document.querySelector('map-link[rel=features]');
-    const layer = link._featuresLayer?.getLayer();
+    const group = link._featuresLayer?.getLayer();
+    const feats = group
+      ? group
+          .getLayers()
+          .getArray()
+          .flatMap((l) => (l.getSource ? l.getSource().getFeatures() : []))
+      : [];
     return {
-      hasLayer: Boolean(layer),
-      olFeatures: layer?.getSource().getFeatures().length ?? 0
+      hasLayer: Boolean(group),
+      olFeatures: feats.length
     };
   });
   expect(rendered.hasLayer).toBe(true);
@@ -60,10 +66,11 @@ test('the rendered features are hit-testable with a feature element link', async
 }) => {
   const linked = await page.evaluate(() => {
     const link = document.querySelector('map-link[rel=features]');
-    const layer = link._featuresLayer.getLayer();
-    return layer
-      .getSource()
-      .getFeatures()
+    const group = link._featuresLayer.getLayer();
+    return group
+      .getLayers()
+      .getArray()
+      .flatMap((l) => (l.getSource ? l.getSource().getFeatures() : []))
       .every((f) => f._featureEl?.nodeName === 'MAP-FEATURE');
   });
   expect(linked).toBe(true);
@@ -82,16 +89,22 @@ test('panning outside the extent clears the features; returning re-fetches them'
   });
   await page.waitForFunction(() => {
     const link = document.querySelector('map-link[rel=features]');
-    return link._featuresLayer.getLayer().getSource().getFeatures().length === 0;
+    const group = link._featuresLayer.getLayer();
+    const n = group
+      .getLayers()
+      .getArray()
+      .flatMap((l) => (l.getSource ? l.getSource().getFeatures() : [])).length;
+    return n === 0;
   });
-  const cleared = await page.evaluate(
-    () =>
-      document
-        .querySelector('map-link[rel=features]')
-        ._featuresLayer.getLayer()
-        .getSource()
-        .getFeatures().length
-  );
+  const cleared = await page.evaluate(() => {
+    const group = document
+      .querySelector('map-link[rel=features]')
+      ._featuresLayer.getLayer();
+    return group
+      .getLayers()
+      .getArray()
+      .flatMap((l) => (l.getSource ? l.getSource().getFeatures() : [])).length;
+  });
   expect(cleared).toBe(0);
 
   // Pan back over the extent — features are re-fetched and re-rendered.
@@ -104,15 +117,21 @@ test('panning outside the extent clears the features; returning re-fetches them'
   });
   await page.waitForFunction(() => {
     const link = document.querySelector('map-link[rel=features]');
-    return link._featuresLayer.getLayer().getSource().getFeatures().length === 3;
+    const group = link._featuresLayer.getLayer();
+    const n = group
+      .getLayers()
+      .getArray()
+      .flatMap((l) => (l.getSource ? l.getSource().getFeatures() : [])).length;
+    return n === 3;
   });
-  const restored = await page.evaluate(
-    () =>
-      document
-        .querySelector('map-link[rel=features]')
-        ._featuresLayer.getLayer()
-        .getSource()
-        .getFeatures().length
-  );
+  const restored = await page.evaluate(() => {
+    const group = document
+      .querySelector('map-link[rel=features]')
+      ._featuresLayer.getLayer();
+    return group
+      .getLayers()
+      .getArray()
+      .flatMap((l) => (l.getSource ? l.getSource().getFeatures() : [])).length;
+  });
   expect(restored).toBe(3);
 });

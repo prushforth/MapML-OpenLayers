@@ -12,6 +12,7 @@ import { HTMLPropertiesElement } from './map-properties.js';
 import { HTMLSpanElement } from './map-span.js';
 import { HTMLStyleElement } from './map-style.js';
 import { HTMLAnchorElement } from './map-a.js';
+import { HTMLTileElement } from './map-tile.js';
 
 if (!customElements.get('map-layer')) {
   customElements.define('map-layer', HTMLLayerElement);
@@ -52,6 +53,9 @@ if (!customElements.get('map-style')) {
 if (!customElements.get('map-a')) {
   customElements.define('map-a', HTMLAnchorElement);
 }
+if (!customElements.get('map-tile')) {
+  customElements.define('map-tile', HTMLTileElement);
+}
 
 export {
   HTMLMapmlViewerElement,
@@ -67,5 +71,6 @@ export {
   HTMLPropertiesElement,
   HTMLSpanElement,
   HTMLStyleElement,
-  HTMLAnchorElement
+  HTMLAnchorElement,
+  HTMLTileElement
 };

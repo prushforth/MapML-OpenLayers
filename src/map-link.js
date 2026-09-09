@@ -92,6 +92,7 @@ export class HTMLLinkElement extends HTMLElement {
     if (this._featuresLayer) {
       this._featuresLayer.destroy();
       this._featuresLayer = null;
+      this._layerRegistry = null;
     }
     if (this.link) {
       this.link.remove();
@@ -112,6 +113,7 @@ export class HTMLLinkElement extends HTMLElement {
     if (this._featuresLayer) {
       this._featuresLayer.destroy();
       this._featuresLayer = null;
+      this._layerRegistry = null;
     }
     if (this._layer && this._targetCollection) {
       this._targetCollection.remove(this._layer);
@@ -385,6 +387,10 @@ export class HTMLLinkElement extends HTMLElement {
         'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
       )
     ).indexOf(this);
+    // Adjacent grafted <map-feature>/<map-tile> runs each become one
+    // position-keyed sub-layer (MapFeatureLayer/MapTileLayer) via this registry,
+    // so interleaved responses keep DOM z-order. == MapML.js link._layerRegistry.
+    this._layerRegistry = new Map();
     this._featuresLayer = new TemplatedFeaturesOrTilesLayer(
       this,
       this._templateVars,
@@ -401,12 +407,13 @@ export class HTMLLinkElement extends HTMLElement {
     this._targetCollection.push(this._layer);
   }
 
-  // The templated feature layer (a MapFeatureLayer) into which grafted
-  // <map-feature>s render themselves. Owned by this link's
-  // TemplatedFeaturesOrTilesLayer controller (rel=features); read by
-  // map-feature.js connectedCallback's MAP-LINK branch.
+  // The TemplatedFeaturesOrTilesLayer controller for a rel=features link. It
+  // owns the position-keyed sub-layer group (into which grafted
+  // <map-feature>/<map-tile> runs render themselves) and fans author styles out
+  // to its feature sub-layers, so it is also the renderStyles target for a
+  // grafted <map-style>/<map-link rel=stylesheet>.
   _getTemplatedFeatureLayer() {
-    return this._featuresLayer?.getLayer() ?? null;
+    return this._featuresLayer ?? null;
   }
 
   // Substitute the extent template variables for the given view `extent` (PCRS
