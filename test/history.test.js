@@ -90,3 +90,16 @@ test('reload() collapses history back to the initial location', async ({
   expect(after.center[0]).toBeCloseTo(initial.center[0], 3);
   expect(after.center[1]).toBeCloseTo(initial.center[1], 3);
 });
+
+test('the reload button enables after the first map movement', async ({
+  page
+}) => {
+  // Regression: MapHistory must be created/enabled before controls are
+  // installed so its `moveend` listener runs before the ReloadButton's.
+  // Otherwise the button read stale history state and only enabled on the
+  // SECOND move (the context menu was unaffected — it reads state lazily).
+  const reload = page.locator('mapml-viewer .mapml-reload-button button');
+  await expect(reload).toHaveAttribute('aria-disabled', 'true');
+  await moveTo(page, [1000000, 2000000], 3);
+  await expect(reload).toHaveAttribute('aria-disabled', 'false');
+});

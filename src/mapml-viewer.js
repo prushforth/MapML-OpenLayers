@@ -343,6 +343,12 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       if (e.target.closest('.ol-control')) return;
       viewport.focus({ preventScroll: true });
     });
+    // Create and enable history BEFORE installing controls so its `moveend`
+    // listener is registered first. The ReloadButton reads `_history.getState()`
+    // on `moveend`; if the button's listener ran before MapHistory updated the
+    // index, it would react one move late (enabling only on the second move).
+    this._history = new MapHistory(this._map);
+    this._history.enable();
     // Optional controls are gated on the `controls` attribute (mirrors
     // MapML.js). Attribution is sacred and lives outside this path so authors
     // cannot suppress the data-licensing UI.
@@ -353,8 +359,6 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
     // public lat/lon/zoom getters and the locate() API report the live view.
     this._map.on('moveend', () => this._updateMapCenter());
-    this._history = new MapHistory(this._map);
-    this._history.enable();
     this._contextMenu = new ContextMenu(this);
     this._featureInteraction = new FeatureInteraction(this);
     this._queryHandler = new QueryHandler(this);
