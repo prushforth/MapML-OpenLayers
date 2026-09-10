@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pmtiles.html</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        width: 100%;
+        height: 100vh;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <!--
+      PMTiles vector-tile pipeline fixture (Protomaps-schema Spearfish basemap).
+
+      Two-link contract, ported from MapML.js but using the MapML-MapLibre
+      style-JSON stylesheet format:
+
+        1. <map-link rel="stylesheet"
+             type="application/vnd.maplibre-style+json"> supplies a
+           Mapbox/MapLibre style-spec { version, layers[] } object. The tile
+           link below waits for it before building its vector layer.
+
+        2. <map-link rel="tile" type="application/pmtiles"> points at the
+           .pmtiles archive.
+    -->
+    <mapml-viewer
+      data-testid="viewer"
+      projection="OSMTILE"
+      lat="44.422"
+      lon="-103.786"
+      zoom="13"
+      controls
+    >
+      <map-layer data-testid="spearfish" label="Spearfish" checked>
+        <map-link
+          rel="license"
+          title="© OpenStreetMap contributors CC BY-SA"
+          href="https://www.openstreetmap.org/copyright"
+        ></map-link>
+        <map-link
+          rel="stylesheet"
+          type="application/vnd.maplibre-style+json"
+          href="./pmtiles-style.json"
+        ></map-link>
+        <map-extent units="OSMTILE" checked>
+          <map-link
+            rel="tile"
+            type="application/pmtiles"
+            tref="./spearfish.pmtiles"
+          ></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>

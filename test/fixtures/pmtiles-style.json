@@ -1,0 +1,40 @@
+{
+  "version": 8,
+  "name": "spearfish-basic",
+  "layers": [
+    {
+      "id": "earth",
+      "type": "fill",
+      "source-layer": "earth",
+      "paint": { "fill-color": "#f5f2ea" }
+    },
+    {
+      "id": "landuse",
+      "type": "fill",
+      "source-layer": "landuse",
+      "paint": { "fill-color": "#e6e6d8", "fill-opacity": 0.7 }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source-layer": "water",
+      "paint": { "fill-color": "#5089b7" }
+    },
+    {
+      "id": "roads",
+      "type": "line",
+      "source-layer": "roads",
+      "paint": { "line-color": "#888888", "line-width": 1 }
+    },
+    {
+      "id": "boundaries",
+      "type": "line",
+      "source-layer": "boundaries",
+      "paint": {
+        "line-color": "#666666",
+        "line-width": 1,
+        "line-dasharray": [2, 2]
+      }
+    }
+  ]
+}

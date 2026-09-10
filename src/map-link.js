@@ -19,12 +19,24 @@ import { getHeight, getWidth } from 'ol/extent.js';
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
+import { TemplatedPMTilesLayer } from './mapml/layers/TemplatedPMTilesLayer.js';
 import { _renderStylesTarget } from './map-style.js';
 import { nextControlId } from './mapml/elementSupport/layers/layerControlUtils.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 
 const RASTER_IMAGE_TYPES = /^image\/(png|jpeg|jpg|webp|gif|avif|\*)$/i;
+// Vector-tile MIME types (MapML-MapLibre contract). `application/pmtiles` = a
+// pmtiles archive; the style JSON below drives its rendering. (MVT XYZ tiles,
+// `application/vnd.mapbox-vector-tile`, are a planned follow-up.)
+const PMTILES_TYPE = 'application/pmtiles';
+const MVT_TYPE = 'application/vnd.mapbox-vector-tile';
+// Invented MIME for a Mapbox/MapLibre style-spec object, adopted from the
+// MapML-MapLibre port (its analog of MapML.js's `application/pmtiles+stylesheet`).
+const MAPLIBRE_STYLE_JSON_TYPE = 'application/vnd.maplibre-style+json';
+// Discovery selector for the sibling style link a vector-tile link paints with.
+const STYLE_JSON_SELECTOR =
+  'map-link[rel="stylesheet"][type="application/vnd.maplibre-style+json"]:not([disabled])';
 
 export class HTMLLinkElement extends HTMLElement {
   static get observedAttributes() {
@@ -94,6 +106,10 @@ export class HTMLLinkElement extends HTMLElement {
       this._featuresLayer = null;
       this._layerRegistry = null;
     }
+    if (this._pmtilesLayer) {
+      this._pmtilesLayer.destroy();
+      this._pmtilesLayer = null;
+    }
     if (this.link) {
       this.link.remove();
       delete this.link;
@@ -114,6 +130,10 @@ export class HTMLLinkElement extends HTMLElement {
       this._featuresLayer.destroy();
       this._featuresLayer = null;
       this._layerRegistry = null;
+    }
+    if (this._pmtilesLayer) {
+      this._pmtilesLayer.destroy();
+      this._pmtilesLayer = null;
     }
     if (this._layer && this._targetCollection) {
       this._targetCollection.remove(this._layer);
@@ -199,10 +219,42 @@ export class HTMLLinkElement extends HTMLElement {
   // layer's shadow-DOM style container; feature styles resolve through it.
   async _applyStylesheet() {
     if (this.disabled || !this.hasAttribute('href')) return;
+    if (this.type === MAPLIBRE_STYLE_JSON_TYPE) {
+      this._applyVectorStyleSheet();
+      return;
+    }
     const viewer = this.getMapEl();
     if (viewer) await viewer.whenReady();
     if (!this.isConnected) return;
     this._createStylesheetLink();
+  }
+
+  // `rel="stylesheet" type="application/vnd.maplibre-style+json"` — fetch a
+  // Mapbox/MapLibre style-spec object once and cache it; sibling pmtiles/MVT
+  // tile links await `whenStyleReady()` before building their vector layer.
+  // OL analog of MapML.js map-link.js `_createStylesheetLink`'s
+  // `application/pmtiles+stylesheet` branch, using the MapML-MapLibre format.
+  _applyVectorStyleSheet() {
+    this._styleReady = fetch(this.href, { credentials: 'same-origin' })
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} fetching ${this.href}`);
+        }
+        return res.json();
+      })
+      .then((glStyle) => {
+        this._glStyle = glStyle;
+        return glStyle;
+      })
+      .catch((reason) => {
+        console.error('Error importing MapLibre style stylesheet: \n' + reason);
+        return null;
+      });
+    return this._styleReady;
+  }
+
+  whenStyleReady() {
+    return this._styleReady ?? Promise.resolve(this._glStyle ?? null);
   }
 
   _createStylesheetLink() {
@@ -235,6 +287,12 @@ export class HTMLLinkElement extends HTMLElement {
   }
 
   async _applyTile() {
+    if (this.type === PMTILES_TYPE) {
+      return this._applyVectorTile('pmtiles');
+    }
+    if (this.type === MVT_TYPE) {
+      return this._applyVectorTile('mvt');
+    }
     if (!RASTER_IMAGE_TYPES.test(this.type)) {
       console.warn(
         `<map-link rel="tile">: unsupported type ${JSON.stringify(this.type)}.`
@@ -288,6 +346,95 @@ export class HTMLLinkElement extends HTMLElement {
     // Nest inside the extent's ol/layer/Group (in DOM order), not the map root.
     this._targetCollection = this._extent.getLayerGroup().getLayers();
     this._targetCollection.push(this._layer);
+  }
+
+  // `rel="tile"` VECTOR flavours — `type="application/pmtiles"` (a pmtiles
+  // archive) or `type="application/vnd.mapbox-vector-tile"` (XYZ MVT tiles),
+  // styled by a sibling `rel="stylesheet" type="application/vnd.maplibre-style+json"`
+  // link. Ported from MapML.js map-link.js `_createTemplatedLink` (pmtiles/MVT
+  // branch) + TemplatedPMTilesLayer, adopting the MapML-MapLibre style-JSON
+  // contract (see TemplatedPMTilesLayer.js).
+  async _applyVectorTile(kind) {
+    if (!this.tref || !this._extent || !this._viewer) {
+      return;
+    }
+    const viewer = this._viewer;
+    await viewer.whenReady();
+    if (!this.isConnected) {
+      return;
+    }
+    // Vector tiles are only supported in OSMTILE (Web Mercator), mirroring
+    // MapML.js TemplatedPMTilesLayer.isVisible.
+    if (viewer.projection !== 'OSMTILE') {
+      console.warn(
+        '<map-link rel="tile"> vector tiles are only supported in the OSMTILE projection.'
+      );
+      return;
+    }
+    const styleLink = this._findVectorStyleLink();
+    if (!styleLink) {
+      console.warn('Stylesheet not found for ' + this.tref);
+      return;
+    }
+    const glStyle = await styleLink.whenStyleReady();
+    if (!this.isConnected || !glStyle) {
+      return;
+    }
+    const mProj = window.M[viewer.projection];
+    this.zIndex = Array.from(
+      this._extent.querySelectorAll(
+        'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
+      )
+    ).indexOf(this);
+    const options = {
+      type: kind,
+      glStyle,
+      zoomBounds: this._templateVars ? this.getZoomBounds() : undefined,
+      extentBounds: this._templateVars ? this.getBounds() : undefined,
+      zIndex: this.zIndex,
+      attributions: this._attribution(),
+      linkEl: this
+    };
+    if (kind === 'mvt') {
+      // XYZ MVT tiles: rewrite author var names to OL {z}/{x}/{y} and render on
+      // the extent's MapML tile grid (tilematrix zoom == map zoom), like raster.
+      options.url = this._toOLTemplate(this.tref, this._extent.getInputs());
+      options.projection = getProjection(mProj);
+      options.tileGrid = getTileGrid(mProj);
+    } else {
+      // pmtiles archive: the tref points straight at the .pmtiles file.
+      options.url = new URL(this.tref, this.getBase()).href;
+    }
+    this._pmtilesLayer = new TemplatedPMTilesLayer(this._templateVars, options);
+    this._layer = this._pmtilesLayer.getLayer();
+    this._layer.setZIndex(this.zIndex);
+    this._targetCollection = this._extent.getLayerGroup().getLayers();
+    this._targetCollection.push(this._layer);
+  }
+
+  // Locate the sibling `application/vnd.maplibre-style+json` stylesheet link a
+  // vector-tile link should paint with. Mirrors MapML.js's scope resolution:
+  // for a remote (`map-layer src`) layer look in the enclosing map-extent then
+  // the shadow root; otherwise walk up to the nearest map-extent/map-layer that
+  // owns such a link. First `:not([disabled])` in document order wins.
+  _findVectorStyleLink() {
+    const s = STYLE_JSON_SELECTOR;
+    const layerEl = this.getLayerEl();
+    if (layerEl && layerEl.src) {
+      // Remote layer: the stylesheet was grafted from the fetched document's
+      // <map-head> into the layer's shadow root. Prefer one scoped to this
+      // extent, else the first in the shadow root. (`:host >` does not match in
+      // ShadowRoot.querySelector, so query the root directly.)
+      const root = this.getRootNode();
+      return (
+        this.closest('map-extent')?.querySelector(s) ??
+        (root instanceof ShadowRoot ? root.querySelector(s) : null)
+      );
+    }
+    return Util.getClosest(
+      this,
+      `map-extent:has(${s}),map-layer:has(${s}),layer-:has(${s})`
+    )?.querySelector(s);
   }
 
   // `rel="image"` — a templated single image (WMS GetMap-style). Ported from

@@ -476,3 +476,106 @@ still live in per-machine repo memory; this section is the committed state.
 - DEFERRED: inline sub-ring `<map-a>` INSIDE `<map-coordinates>`; tabindex on
   nested-map-a features; `_parent` projection-change traversal (untested here).
 
+
+### Phase 11 — pmtiles vector tiles (DONE; MVT XYZ deferred)
+- `<map-link rel="tile" type="application/pmtiles">` renders a pmtiles archive as
+  an `ol/layer/VectorTile`. Deps added: `ol-pmtiles` (`PMTilesVectorSource`) +
+  `ol-mapbox-style` (`stylefunction`). New `src/mapml/layers/TemplatedPMTilesLayer.js`
+  (mirrors MapML.js filename) builds the layer; map-link.js `_applyTile` branches
+  on `type` → `_applyVectorTile()`.
+- STYLE CONTRACT: adopted the MapML-MapLibre format over MapML.js's idiosyncratic
+  `application/pmtiles+stylesheet` protomaps-leaflet ES-module rules (USER
+  PREFERENCE — Mapbox-based, less idiosyncratic). The stylesheet is
+  `<map-link rel="stylesheet" type="application/vnd.maplibre-style+json">` = a
+  Mapbox/MapLibre style-spec `{version:8, layers[]}` object. map-link.js
+  `_applyStylesheet` branches on that MIME → `_applyVectorStyleSheet()` (fetch
+  JSON once, cache `_glStyle`, expose `whenStyleReady()`); the tile link discovers
+  the first `:not([disabled])` sibling via `_findVectorStyleLink()` (same scope
+  selector shape as MapML.js) and `await`s it before building the layer.
+- ol-mapbox-style `stylefunction` GOTCHAS (both load-bearing, verified by reading
+  its source): (1) it REQUIRES `glStyle.sources[layer.source]` to exist and be
+  `type:'vector'|'geojson'`, and each style layer to carry a `source` id — the
+  MapML style link has neither (source injected at runtime). FIX in
+  TemplatedPMTilesLayer `_applyGlStyle`: synthesize `sources:{'mapml-vector':{type:
+  'vector'}}` + stamp each layer's `source`, then `stylefunction(layer, glStyleForOL,
+  'mapml-vector')`. (2) per-feature source-layer is read as
+  `feature.getProperties()[source.format_.layerName_ ?? 'mvt:layer']`; OL's
+  `ol/format/MVT` defaults `layerName_='layer'` and ol-pmtiles uses a bare
+  `new MVT()`, so features carry their source-layer under `'layer'` and match
+  automatically — NO format override needed.
+- ZOOM+1 wrinkle RESOLVED for free: ol-pmtiles builds the source tile grid from
+  the archive HEADER with `tileSize:512` (createXYZ), so the 512px-tile data-zoom
+  vs 256px display-zoom offset is handled by OL's `getZForResolution`. Do NOT
+  override the source projection/tileGrid — OSMTILE.code IS 'EPSG:3857', the view
+  projection == the built-in 3857, and PMTilesVectorSource defaults to 3857, so it
+  all aligns. Style minzoom/maxzoom evaluate against VIEW zoom (via
+  `stylefunction`'s default resolutions), matching MapLibre semantics.
+- Projection gate: pmtiles only in OSMTILE (mirrors MapML.js
+  TemplatedPMTilesLayer.isVisible) — `_applyVectorTile` warns+skips otherwise.
+- `declutter:true` on the VectorTile layer (label/symbol dedup). `getDeclutter()`
+  returns a truthy GROUP-ID STRING, not `true` (test asserts truthy).
+- Fixture: test/fixtures/pmtiles.html + pmtiles-style.json (fill/line only, NO
+  symbol layers → hermetic, avoids ol-mapbox-style web-font fetches) + vendored
+  test/fixtures/spearfish.pmtiles (copied from mapml.js; it's actually a
+  PROTOMAPS-SCHEMA basemap: earth/water/landuse/roads/boundaries/places/pois/…,
+  NOT the GeoServer streams/roads/restricted data — read the header to confirm
+  source-layers). Vite dev server serves `.pmtiles` with `206 Partial Content` +
+  Accept-Ranges (pmtiles needs HTTP range requests) — works out of the box.
+- Tests: test/pmtiles.test.js (4): VectorTile-on-PMTilesVectorSource wiring +
+  nested in extent group; `mapbox-layers` == every style-JSON layer id;
+  tileloadend → `tile.getFeatures().length > 0` (force `source.refresh()` +
+  `renderSync()` to observe the load lifecycle deterministically);
+  missing-stylesheet warns + builds no layer. Full suite 212 passing (+1
+  pre-existing templated-features moveend flake that passes solo), lint clean
+  (bar the pre-existing scripts/copy-to-experiments.js `process` no-undef).
+- DEFERRED: XYZ MVT (`application/vnd.mapbox-vector-tile`, `{z}/{x}/{y}.mvt`) —
+  map-link.js has the type branch stubbed with a warn; the follow-up reuses the
+  same style-JSON pipeline with `ol/source/VectorTile`+`ol/format/MVT` instead of
+  PMTilesVectorSource, plus tref `{name}`→`{z}/{x}/{y}` rewriting via
+  `_toOLTemplate`. Also deferred: runtime disabled-swap between two sibling
+  stylesheets, `media` on the style link, sprite/glyph (web-font) handling,
+  opacity cascade onto vector style layers.
+
+### Phase 11 — MVT XYZ vector tiles (DONE; follow-up to pmtiles)
+- `<map-link rel="tile" type="application/vnd.mapbox-vector-tile">` now renders
+  via `ol/source/VectorTile` + `ol/format/MVT`, reusing the whole pmtiles
+  style-JSON pipeline. TemplatedPMTilesLayer.js (unchanged name — mirrors
+  MapML.js, which handles BOTH flavours in one file) branches on `options.type`:
+  `'mvt'` → VectorTileSource({projection, tileGrid, format:new MVT(), url}) vs
+  `'pmtiles'` → PMTilesVectorSource({url}). map-link.js `_applyTile` routes both
+  vector types to one `_applyVectorTile(kind)`.
+- ZOOM GRID: MVT uses the extent's MapML `getTileGrid(mProj)` (256px) so
+  tilematrix zoom == map zoom (1:1), same as the RASTER tile path. This DIFFERS
+  from pmtiles (ol-pmtiles builds a 512px grid from the archive header → data
+  zoom = display-1). So GeoServer WMTS MVT tiles at tilematrix z render at map
+  zoom z (NOT z+1 like Leaflet/protomaps' 512px quirk). Experiment corollary:
+  z11-only tiles must be viewed at map zoom 11 (the Leaflet demo showed them at
+  z12 purely because of protomaps-leaflet's 512px offset).
+- url: `_toOLTemplate(tref, extent.getInputs())` rewrites author var names to OL
+  `{z}/{x}/{y}` (order preserved, so `{z}/{y}/{x}.mvt` stays valid — OL fills
+  placeholders by name). pmtiles url stays `new URL(tref, getBase())` (archive).
+- `_findVectorStyleLink` FIX (needed for remote themed layers): the remote
+  (`map-layer src`) branch used `getRootNode().querySelector(':host > '+s)`, but
+  `:host` does NOT match in ShadowRoot.querySelector — replaced with
+  `root.querySelector(s)` (the grafted `<map-head>` stylesheet is a shadow-root
+  child). Inline branch (Util.getClosest `:has()`) unchanged.
+- Tests: test/mvt.test.js (3) + fixtures mvt.html + mvt-style.json + vendored
+  test/fixtures/mvt/11/{740,741}/{433,434}.mvt (GeoServer Spearfish z11:
+  streams/roads/restricted/archsites/bugsites + `str1` label prop, copied from
+  experiments). Asserts VectorTile-on-VectorTileSource (NOT PMTiles), url
+  template `{z}/{y}/{x}`, `mapbox-layers` == style ids, tileloadend features>0.
+  Vite serves `.mvt` as static (no range needed — plain tile files). Full vector
+  suite 7/7 (mvt+pmtiles); lint clean.
+- EXPERIMENT (experiments/vector-tiles/pmtiles/ol/): OL twin of the leaflet demo.
+  light.mapml/dark.mapml are REMOTE themed layers (`rel=self style`/`rel=style`
+  switch the `<map-layer src>`), each linking a MapLibre style JSON
+  (light.json/dark.json, protomaps basemap schema for spearfish.pmtiles) +
+  the pmtiles archive (`tref="../spearfish.pmtiles"`). spearfish-vectors.json is
+  the hand-translated pmtilesRules.js (protomaps-leaflet symbolizers →
+  fill/line/circle + a `str1` symbol label; square archsites became a circle —
+  no MapLibre square without a sprite). Viewer pinned zoom=11 (the z11 MVT tiles
+  render 1:1). NOTE: experiment rule/style keying uses `import.meta.url` in the
+  leaflet/ theme .js so it matches on any origin (localhost + maps4html.org);
+  the OL side uses relative `href` on the style link (resolved via getBase), so
+  no origin hard-coding. Live-server can't serve pmtiles (no HTTP Range) — use a
+  range-capable server locally.

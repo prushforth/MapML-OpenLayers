@@ -43,6 +43,8 @@
     "format:check": "prettier --check \"**/*.{js,css}\""
   },
   "dependencies": {
+    "ol-mapbox-style": "^13.4.3",
+    "ol-pmtiles": "^2.0.2",
     "proj4": "^2.15.0"
   },
   "devDependencies": {
