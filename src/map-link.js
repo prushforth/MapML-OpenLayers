@@ -40,7 +40,7 @@ const STYLE_JSON_SELECTOR =
 
 export class HTMLLinkElement extends HTMLElement {
   static get observedAttributes() {
-    return ['rel', 'tref', 'type', 'tms'];
+    return ['rel', 'tref', 'type', 'tms', 'disabled'];
   }
 
   get rel() {
@@ -73,6 +73,15 @@ export class HTMLLinkElement extends HTMLElement {
   }
   get disabled() {
     return this.hasAttribute('disabled');
+  }
+  // Unlike map-layer.disabled, map-link.disabled is an observed attribute whose
+  // change enables/disables the link's renderer. Ported from MapML.js map-link.js.
+  set disabled(val) {
+    if (val) {
+      this.setAttribute('disabled', '');
+    } else {
+      this.removeAttribute('disabled');
+    }
   }
 
   // The template link's content envelope (pcrs/gcrs/tcrs/tilematrix corners +
@@ -111,7 +120,22 @@ export class HTMLLinkElement extends HTMLElement {
     return this.baseURI;
   }
 
+  // Skip the initial attribute upgrade (fires before connectedCallback); once
+  // connected, routes an author/script `disabled` toggle to enable/disable the
+  // renderer. Ported from MapML.js map-link.js.
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (!this._hasConnected) return;
+    if (name === 'disabled') {
+      if (typeof newValue === 'string') {
+        this._disableLink();
+      } else {
+        void this._enableLink();
+      }
+    }
+  }
+
   connectedCallback() {
+    this._hasConnected = true;
     this._viewer = Util.getClosest(this, 'mapml-viewer');
     this._extent = this.closest('map-extent');
     if (this._extent) {
@@ -128,7 +152,53 @@ export class HTMLLinkElement extends HTMLElement {
         }
       }
     }
-    void this._apply();
+    // Respect an author `disabled` attribute set before upgrade (the
+    // attributeChangedCallback is skipped until _hasConnected). Ported from
+    // MapML.js map-link.js.
+    if (!this.disabled) {
+      void this._apply();
+    }
+  }
+
+  // Tear down the link's renderer artefact, leaving the element in the DOM so a
+  // later `disabled` removal can re-create it. Ported from MapML.js map-link.js
+  // `_disableLink`.
+  _disableLink() {
+    if (this._featuresLayer) {
+      this._featuresLayer.destroy();
+      this._featuresLayer = null;
+      this._layerRegistry = null;
+    }
+    if (this._pmtilesLayer) {
+      this._pmtilesLayer.destroy();
+      this._pmtilesLayer = null;
+    }
+    if (this.link) {
+      this.link.remove();
+      delete this.link;
+    }
+    if (this._layer && this._targetCollection) {
+      this._targetCollection.remove(this._layer);
+    }
+    this._layer = null;
+    this._targetCollection = null;
+    if (this.rel === 'query') {
+      this._templateVars = null;
+    }
+    if (this.shadowRoot) {
+      this.shadowRoot.innerHTML = '';
+    }
+    this.getLayerEl()?._validateDisabled?.();
+  }
+
+  // Re-create the link's renderer artefact after a `disabled` removal. Ported
+  // from MapML.js map-link.js `_enableLink`.
+  async _enableLink() {
+    if (this._extent) {
+      this._initTemplateVars();
+    }
+    await this._apply();
+    this.getLayerEl()?._validateDisabled?.();
   }
 
   disconnectedCallback() {

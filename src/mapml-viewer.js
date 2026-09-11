@@ -60,6 +60,7 @@ import { StaticButton } from './mapml/control/StaticButton.js';
 import { staticControlCss } from './mapml/control/staticControl.css.js';
 import { DOMTokenList } from './mapml/utils/DOMTokenList.js';
 import { Util } from './mapml/utils/Util.js';
+import { matchMedia } from './mapml/elementSupport/viewers/matchMedia.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
@@ -182,6 +183,14 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   whenReady() {
     return this._ready;
+  }
+
+  // Viewer-level `matchMedia(query)` API (ported from MapML.js mapml-viewer.js).
+  // Returns a live MediaQueryList-shaped matcher that understands the
+  // map-scoped media features (`map-projection`, `map-zoom`, `map-*-easting` /
+  // `map-*-northing`) in addition to the standard `window.matchMedia` ones.
+  matchMedia(query) {
+    return matchMedia.call(this, query);
   }
 
   // Ported from MapML.js mapml-viewer.js: resolves once every child <map-layer>
@@ -708,7 +717,25 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     // Reflect the map centre/zoom back onto the lat/lon/zoom attributes on every
     // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
     // public lat/lon/zoom getters and the locate() API report the live view.
-    this._map.on('moveend', () => this._updateMapCenter());
+    // The `map-moveend` DOM event is dispatched afterwards (once the attributes
+    // are current) so viewer `matchMedia` matchers observing zoom / PCRS-corner
+    // features re-evaluate — ported from MapML.js's `map-moveend` dispatch. A
+    // zoom completes as part of an OL `moveend` (there is no OL `zoomend`), so
+    // re-dispatch MapML.js's `zoomend` DOM event when the integer zoom changes.
+    this._lastZoom = Math.round(this._view.getZoom());
+    this._map.on('moveend', () => {
+      this._updateMapCenter();
+      this.dispatchEvent(
+        new CustomEvent('map-moveend', { detail: { target: this } })
+      );
+      const zoom = Math.round(this._view.getZoom());
+      if (zoom !== this._lastZoom) {
+        this._lastZoom = zoom;
+        this.dispatchEvent(
+          new CustomEvent('zoomend', { detail: { target: this } })
+        );
+      }
+    });
     // Screen-reader movement announcements, opt-in via M.options.announceMovement
     // (set through a <map-options> element). Registered after MapHistory so the
     // history array is already updated when it reads it on moveend.
@@ -1006,6 +1033,14 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         break;
       case 'static':
         this._toggleStatic();
+        break;
+      case 'projection':
+        // Live projection re-rendering is deferred (Path B), but dispatch the
+        // event so viewer `matchMedia` matchers observing `map-projection`
+        // re-evaluate (ported from MapML.js's `map-projectionchange` dispatch).
+        if (oldValue !== newValue) {
+          this.dispatchEvent(new CustomEvent('map-projectionchange'));
+        }
         break;
       case 'featureindex': {
         // Author toggled the boolean attribute; a forced preference wins.

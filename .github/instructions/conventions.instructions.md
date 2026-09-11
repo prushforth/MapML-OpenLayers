@@ -601,3 +601,52 @@ still live in per-machine repo memory; this section is the committed state.
   the OL side uses relative `href` on the style link (resolved via getBase), so
   no origin hard-coding. Live-server can't serve pmtiles (no HTTP Range) — use a
   range-capable server locally.
+
+### Phase 12 — viewer `matchMedia(query)` API (DONE; media= attr deferred)
+- Ported 1:1 from MapML.js `src/mapml/elementSupport/viewers/matchMedia.js` to
+  `src/mapml/elementSupport/viewers/matchMedia.js`. Same deps added to
+  package.json (`media-query-parser@^3.0.2`, `media-query-solver@^0.1.3`). The
+  function body is byte-for-byte identical EXCEPT `M.options.contentPreference`
+  → `window.M.options.contentPreference` (the global on window). It reads
+  `map.projection` / `map.zoom` / `map.extent` off the viewer element (`this`),
+  all of which the OL viewer already exposes; `map.extent.topLeft/bottomRight
+  .pcrs.horizontal/vertical` comes from `Util._convertAndFormatPCRS` (OL view
+  extent IS PCRS), so the map-scoped features read exactly as upstream.
+- Wired via a class method `matchMedia(query){ return matchMedia.call(this,
+  query); }` on HTMLMapmlViewerElement (MapML.js uses a prototype assignment;
+  same effect). Import added near the Util import.
+- LIVE `change` events need two viewer-dispatched DOM events the OL viewer
+  didn't emit before (matchMedia's `observeProperties` subscribes to them on
+  `this`): (1) `map-moveend` — now dispatched in `_createMap`'s `moveend`
+  handler AFTER `_updateMapCenter()` (so the `zoom` attribute the `map.zoom`
+  getter reads is current); (2) `map-projectionchange` — new `projection` case
+  in `attributeChangedCallback` (guarded `oldValue !== newValue`). `projection`
+  was ALREADY in observedAttributes but had no case; live projection
+  re-rendering stays deferred (Path B), the event just lets `map-projection`
+  matchers re-evaluate. Util.js link-traversal already listened for
+  `map-projectionchange` (previously never fired → 5s timeout); now it fires.
+- `zoomend` DOM event: MapML.js re-dispatches Leaflet's full map event surface
+  (`movestart`/`move`/`moveend`/`zoomstart`/`zoom`/`zoomend`/mouse*) as viewer
+  CustomEvents; OL has NO native `zoomend` (a zoom completes as part of
+  `moveend`). The map-zoom dynamic-styling experiment
+  (experiments/styling/media-queries/match-media/map-zoom) rewrites `<map-style>`
+  in a `zoomend` listener, so the feature colour never updated. FIX: the
+  `moveend` handler tracks `_lastZoom = Math.round(view.getZoom())` and dispatches
+  `zoomend` only when the integer zoom changes (a pure pan fires `map-moveend`
+  but NOT `zoomend`). The `<map-style>` MutationObserver then re-restyles. The
+  broader event forwarding (movestart/move/mouse*) is NOT ported yet — add on
+  demand. Regression: match-media.test.js "dispatches a zoomend DOM event…".
+- Tests: test/match-media.test.js (10) + fixture test/fixtures/match-media.html
+  (OSMTILE Ottawa zoom 14, tiles routed to a 1×1 png). Modelled on MapML-MapLibre
+  tests/match-media.spec.ts (drive `viewer.matchMedia(q).matches` in
+  page.evaluate, assert native state) rather than upstream's `media=`-attr DOM
+  visibility, since the `media=` attribute is the follow-up slice. prefers-lang
+  launches its own `chromium.launch()` context per locale — MUST pass
+  `baseURL:'http://localhost:5173'` to `newContext` (manual contexts don't
+  inherit the playwright.config `use.baseURL`, so a relative `goto` 404s).
+  map-projection test flips the attribute and asserts the matcher goes false
+  (no re-render assertion — deferred). Full build + lint clean.
+- NEXT: `media=` attribute on `<map-layer>`/`<map-link>`/`<map-style>` (the
+  `<map-style media>` TODO already noted in map-style.js) — register a
+  `viewer.matchMedia(mediaAttr)` matcher per element, toggle its
+  visibility/inclusion on `change`. That's the slice this API was staged for.

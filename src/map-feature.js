@@ -164,7 +164,11 @@ export class HTMLFeatureElement extends HTMLElement {
         projection: this._viewer.projection,
         mapEl: this._viewer
       });
-      featureLayer.setZIndex(this.position);
+      // OL flattens nested groups and sorts leaf layers by their OWN zIndex, so
+      // the run's zIndex must be the owning link's position among the extent's
+      // renderable links (not the run's position within the templated response),
+      // else it sorts below sibling <map-link rel=tile> layers.
+      featureLayer.setZIndex(this._parentEl.zIndex ?? this.position);
       registry.set(this.position, { layer: featureLayer, count: 1 });
       controller.addLayer(featureLayer);
       return featureLayer;

@@ -472,15 +472,12 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   disconnectedCallback() {
-    if (this._layerGroup && this._viewer?.map) {
-      this._viewer.map.removeLayer(this._layerGroup);
-    }
-    if (this._validateDisabledBound && this._viewer?.map) {
-      this._viewer.map.un('moveend', this._validateDisabledBound);
-      this._validateDisabledBound = null;
-    }
-    this._layerGroup = null;
-    this._layerRegistry = null;
+    // Tear the layer's content fully down (incl. clearing the grafted shadow
+    // root) so a later reconnect reloads cleanly. Ported from MapML.js
+    // layer.js disconnectedCallback -> _onRemove; the lighter cleanup this
+    // replaced left the shadow root populated, so re-adding a remote layer
+    // (e.g. toggling prefers-color-scheme) grafted duplicate style links.
+    this._onRemove();
     this._notifyLayersChanged();
   }
 

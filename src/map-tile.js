@@ -190,10 +190,18 @@ export class HTMLTileElement extends HTMLElement {
     const position = this.position;
     this._registryPosition = position;
     this._removeFromParent = remove;
+    // Under a templated <map-link>, OL flattens the controller's nested group
+    // and sorts leaf layers by their OWN zIndex, so the run's zIndex must be the
+    // owning link's position among the extent's renderable links (not the run's
+    // position within the response), else it mis-sorts against sibling links.
+    const zIndex =
+      this._parentEl?.nodeName === 'MAP-LINK'
+        ? this._parentEl.zIndex ?? position
+        : position;
     if (!registry.has(position)) {
       this._tileLayer = new MapTileLayer({
         projection: viewer.projection,
-        zIndex: position,
+        zIndex,
         nativeZoom: this.zoom
       });
       this._tileLayer.addMapTile(this);
