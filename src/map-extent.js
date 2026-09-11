@@ -17,7 +17,7 @@ import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLExtentElement extends HTMLElement {
   static get observedAttributes() {
-    return ['units', 'checked', 'hidden'];
+    return ['units', 'checked', 'hidden', 'opacity'];
   }
 
   constructor() {
@@ -45,6 +45,17 @@ export class HTMLExtentElement extends HTMLElement {
     }
   }
 
+  // Ported from MapML.js map-extent.js. Uses `??` (not `||`) so an explicit 0
+  // opacity isn't overridden by the attribute; `_opacity` records the current
+  // value once the extent is connected.
+  get opacity() {
+    return +(this._opacity ?? this.getAttribute('opacity'));
+  }
+  set opacity(val) {
+    if (+val > 1 || +val < 0) return;
+    this.setAttribute('opacity', val);
+  }
+
   attributeChangedCallback(name, oldValue, newValue) {
     if (oldValue === newValue) {
       return;
@@ -55,12 +66,19 @@ export class HTMLExtentElement extends HTMLElement {
       // `hidden` toggles this extent's presence as a sublayer in the layer
       // control; rebuild it. Ported from MapML.js map-extent.js.
       this._viewer?.dispatchEvent(new CustomEvent('mapml:layerschanged'));
+    } else if (name === 'opacity') {
+      // Ported from MapML.js map-extent.js: record the value and cascade it to
+      // the extent group (the OL analog of `_extentLayer.changeOpacity`).
+      this._opacity = +newValue;
+      this._extentGroup?.setOpacity(this._opacity);
     }
   }
 
-  // Reflect opacity to the extent group (called by the opacity slider).
+  // Reflect opacity to the extent group (called by the opacity slider). Records
+  // `_opacity` so `get opacity()` and the slider stay in sync.
   setOpacity(value) {
-    this._extentGroup?.setOpacity(Number(value));
+    this._opacity = Number(value);
+    this._extentGroup?.setOpacity(this._opacity);
   }
 
   // Fit the view to this extent's bounds. Ported from MapML.js map-extent.js
@@ -354,7 +372,15 @@ export class HTMLExtentElement extends HTMLElement {
     this._parentCollection = layerEl
       ? layerEl.getLayerGroup().getLayers()
       : this._viewer.map.getLayers();
-    this._extentGroup = new LayerGroup({ layers: [], visible: this.checked });
+    // Record the initial opacity from the attribute (default 1.0) and apply it
+    // when creating the group, mirroring MapML.js map-extent.js connectedCallback
+    // (`this._opacity = this.opacity || 1.0` / `mapExtentLayer({opacity})`).
+    this._opacity = this.opacity || 1.0;
+    this._extentGroup = new LayerGroup({
+      layers: [],
+      visible: this.checked,
+      opacity: this._opacity
+    });
     // Render order is driven by zIndex (DOM position), mirroring MapML.js's
     // `zIndex: this.position` / `_extentLayer.setZIndex(this.position)`.
     this._extentGroup.setZIndex(this.position);

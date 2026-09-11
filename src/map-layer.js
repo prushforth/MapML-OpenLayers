@@ -124,6 +124,17 @@ export class HTMLLayerElement extends HTMLElement {
     }
   }
 
+  // Ported from MapML.js layer.js. Uses `??` (not `||`) so an explicit 0
+  // opacity isn't overridden by the attribute; `_opacity` records the current
+  // value once the layer is connected.
+  get opacity() {
+    return +(this._opacity ?? this.getAttribute('opacity'));
+  }
+  set opacity(val) {
+    if (+val > 1 || +val < 0) return;
+    this.setAttribute('opacity', val);
+  }
+
   attributeChangedCallback(name, oldValue, newValue) {
     if (oldValue === newValue) {
       return;
@@ -142,7 +153,10 @@ export class HTMLLayerElement extends HTMLElement {
       // layer.js (addOrUpdateOverlay / removeLayer).
       this._notifyLayersChanged();
     } else if (name === 'opacity' && newValue !== null) {
-      this._layerGroup?.setOpacity(Number(newValue));
+      // Ported from MapML.js layer.js: record the value and cascade it to the
+      // group (the OL analog of `_layer.changeOpacity`).
+      this._opacity = Number(newValue);
+      this._layerGroup?.setOpacity(this._opacity);
     } else if (name === 'src') {
       // Runtime `src` change (e.g. the layer-control alternate-style radio
       // rewrites it): tear down and reload. Ported from MapML.js layer.js.
@@ -156,8 +170,9 @@ export class HTMLLayerElement extends HTMLElement {
 
   // Reflect opacity to the group (called by the layer-control opacity slider).
   setOpacity(value) {
+    this._opacity = Number(value);
     this.setAttribute('opacity', String(value));
-    this._layerGroup?.setOpacity(Number(value));
+    this._layerGroup?.setOpacity(this._opacity);
   }
 
   // Serialize this layer to markup with `src` and any template `href`/`tref`
@@ -480,7 +495,15 @@ export class HTMLLayerElement extends HTMLElement {
       return this._layerGroup;
     }
     this._viewer = this._viewer || this.closest('mapml-viewer');
-    this._layerGroup = new LayerGroup({ layers: [], visible: this.checked });
+    // Record the initial opacity from the attribute (default 1.0) and apply it
+    // when creating the group, mirroring MapML.js layer.js connectedCallback
+    // (`this._opacity = this.opacity || 1.0` / `mapMLLayer({opacity})`).
+    this._opacity = this.opacity || 1.0;
+    this._layerGroup = new LayerGroup({
+      layers: [],
+      visible: this.checked,
+      opacity: this._opacity
+    });
     this._viewer.map.addLayer(this._layerGroup);
     return this._layerGroup;
   }
