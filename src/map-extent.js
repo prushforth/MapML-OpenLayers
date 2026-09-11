@@ -63,6 +63,66 @@ export class HTMLExtentElement extends HTMLElement {
     this._extentGroup?.setOpacity(Number(value));
   }
 
+  // Fit the view to this extent's bounds. Ported from MapML.js map-extent.js
+  // `zoomTo`; used by the layer-control context menu ("Zoom To Extent").
+  zoomTo() {
+    this._calculateBounds();
+    const map = this._viewer?.map;
+    const b = this.getLayerGroup()?.bounds;
+    if (!b || !map) return;
+    map.getView().fit([b.min.x, b.min.y, b.max.x, b.max.y], {
+      size: map.getSize()
+    });
+    this._viewer._updateMapCenter();
+  }
+
+  // Serialize this extent to markup with template `href`/`tref` URLs resolved
+  // to absolute so the copied text works when pasted elsewhere. Ported from
+  // MapML.js map-extent.js `getOuterHTML` (used by the "Copy Extent" menu item).
+  getOuterHTML() {
+    const tempElement = this.cloneNode(true);
+    if (this.querySelector('map-link')) {
+      tempElement.querySelectorAll('map-link').forEach((mapLink) => {
+        const base = this.baseURI || document.baseURI;
+        if (mapLink.hasAttribute('href')) {
+          mapLink.setAttribute(
+            'href',
+            decodeURI(new URL(mapLink.getAttribute('href'), base).href)
+          );
+        } else if (mapLink.hasAttribute('tref')) {
+          mapLink.setAttribute(
+            'tref',
+            decodeURI(new URL(mapLink.getAttribute('tref'), base).href)
+          );
+        }
+      });
+    }
+    return tempElement.outerHTML;
+  }
+
+  // The extent's envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom), ported
+  // from MapML.js map-extent.js `get extent`. MapML.js stores the derived
+  // bounds on the Leaflet `_extentLayer` LayerGroup; the OL analog is this
+  // extent's `ol/layer/Group` (`_extentGroup`), created via `getLayerGroup()`.
+  get extent() {
+    const getExtent = (extent) => {
+      return Object.assign(
+        Util._convertAndFormatPCRS(
+          extent._extentGroup.bounds,
+          M[extent.units],
+          extent.units
+        ),
+        { zoom: extent._extentGroup.zoomBounds }
+      );
+    };
+    const getCalculatedExtent = (extent) => {
+      extent._calculateBounds();
+      return getExtent(extent);
+    };
+    const extentGroup = this.getLayerGroup();
+    return extentGroup.bounds ? getExtent(this) : getCalculatedExtent(this);
+  }
+
   // DOM-order z-index within the parent layer group (each extent is unique).
   get position() {
     return calculatePosition(this);
@@ -210,6 +270,77 @@ export class HTMLExtentElement extends HTMLElement {
       zoomBounds.maxNativeZoom = zoomBounds.maxZoom;
     }
     extentLayer.zoomBounds = zoomBounds;
+  }
+
+  // Whether this extent's tiled CRS matches the map's projection. Ported from
+  // MapML.js map-extent.js `_projectionMatch`.
+  _projectionMatch() {
+    return (
+      this.units.toUpperCase() === (this._viewer?.projection || '').toUpperCase()
+    );
+  }
+
+  // Resolve once the child template links have built their layers. The OL
+  // map-link builds asynchronously in its own connectedCallback; there is no
+  // per-link ready promise yet, so this resolves immediately and callers rely
+  // on the map `moveend` re-validation to settle transient states. Kept as a
+  // named method to mirror MapML.js map-extent.js `whenLinksReady`.
+  whenLinksReady() {
+    return Promise.resolve();
+  }
+
+  // Disable this extent when its CRS doesn't match the map projection or none
+  // of its template links are visible; enable it otherwise. Sets/removes the
+  // `disabled` attribute (asserted by tests) and italicizes the layer-control
+  // sub-fieldset. Ported from MapML.js map-extent.js `_validateDisabled`.
+  _validateDisabled() {
+    if (!this._extentGroup) return this.disabled;
+    const templates = this.querySelectorAll(
+      'map-link[rel=image],map-link[rel=tile],map-link[rel=features],map-link[rel=query]'
+    );
+    const noTemplateVisible = () => {
+      let total = templates.length,
+        disabledCount = 0;
+      for (let j = 0; j < total; j++) {
+        if (!templates[j].isVisible()) disabledCount++;
+      }
+      return disabledCount === total;
+    };
+    if (!this._projectionMatch() || noTemplateVisible()) {
+      this.setAttribute('disabled', '');
+      this.disabled = true;
+    } else {
+      this.removeAttribute('disabled');
+      this.disabled = false;
+    }
+    this.toggleLayerControlDisabled();
+    return this.disabled;
+  }
+
+  // Disable/italicize the extent's layer-control sub-fieldset based on
+  // `this.disabled`. Ported from MapML.js map-extent.js
+  // `toggleLayerControlDisabled`; guards each reference because the OL layer
+  // control is rebuilt on `mapml:layerschanged` and may not have stamped them.
+  toggleLayerControlDisabled() {
+    const input = this._layerControlCheckbox,
+      label = this._layerControlLabel,
+      opacityControl = this._opacityControl,
+      opacitySlider = this._opacitySlider,
+      selectDetails = this._selectdetails;
+    const fs = this.disabled ? 'italic' : 'normal';
+    if (input) input.disabled = this.disabled;
+    if (opacitySlider) opacitySlider.disabled = this.disabled;
+    if (label) label.style.fontStyle = fs;
+    if (opacityControl) opacityControl.style.fontStyle = fs;
+    if (selectDetails) {
+      selectDetails.forEach((i) => {
+        i.querySelectorAll('select').forEach((j) => {
+          j.disabled = this.disabled;
+          j.style.fontStyle = fs;
+        });
+        i.style.fontStyle = fs;
+      });
+    }
   }
 
   // Lazily create the extent group and nest it in the parent layer's group

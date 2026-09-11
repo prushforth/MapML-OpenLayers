@@ -110,7 +110,9 @@ test('context menu items match the locale key', async ({ page }) => {
       .locator('canvas')
       .first()
       .click({ button: 'right', position: { x: 100, y: 80 } });
-    const menu = v.locator('.mapml-contextmenu');
+    const menu = v.locator(
+      '.mapml-contextmenu:not(.mapml-submenu):not(.mapml-layer-menu):not(.mapml-extent-menu)'
+    );
     await expect(menu).toBeVisible();
     for (const [id, key] of items) {
       await expect(menu.locator(`button[data-id="${id}"] > span`)).toHaveText(

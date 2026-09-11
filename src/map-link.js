@@ -62,6 +62,24 @@ export class HTMLLinkElement extends HTMLElement {
     return this.hasAttribute('disabled');
   }
 
+  // The template link's content envelope (pcrs/gcrs/tcrs/tilematrix corners +
+  // zoom), ported from MapML.js map-link.js `get extent`. `_templateVars`
+  // exists for both templated layers (tile/image/features) and query links;
+  // absent for plain (non-templated) links, which have no calculable extent.
+  // The owning `<map-extent>` (MapML.js `parentExtent`) is `this._extent`.
+  get extent() {
+    return this._templateVars
+      ? Object.assign(
+          Util._convertAndFormatPCRS(
+            this.getBounds(),
+            M[this._extent.units],
+            this._extent.units
+          ),
+          { zoom: this.getZoomBounds() }
+        )
+      : null;
+  }
+
   getMapEl() {
     return Util.getClosest(this, 'mapml-viewer,map[is=web-map]');
   }
@@ -968,6 +986,26 @@ export class HTMLLinkElement extends HTMLElement {
       bnds = crs.options.crs.pcrs.bounds;
     }
     return bnds;
+  }
+  // Whether this template link's rendered content is within zoom range and
+  // overlaps the current view. Ported from MapML.js map-link.js `isVisible`;
+  // OL's view extent is already PCRS, so the map bounds come straight off the
+  // view (no `viewer.extent` round-trip). Only templated (tile/image/features)
+  // and query links participate; a disabled link is never visible.
+  isVisible() {
+    if (this.disabled) return false;
+    if (!this._templateVars) return false;
+    const map = this._viewer?.map;
+    const size = map?.getSize();
+    if (!map || !size) return false;
+    const view = map.getView();
+    const mapZoom = Math.round(view.getZoom());
+    const [xmin, ymin, xmax, ymax] = view.calculateExtent(size);
+    const mapBounds = bounds(point(xmin, ymin), point(xmax, ymax));
+    const zoomBounds = this.getZoomBounds();
+    const withinZoomBounds =
+      zoomBounds.minZoom <= mapZoom && mapZoom <= zoomBounds.maxZoom;
+    return this.getBounds().overlaps(mapBounds) && withinZoomBounds;
   }
   /**
    * Return BOTH min/max(Display)Zoom AND min/maxNativeZoom which

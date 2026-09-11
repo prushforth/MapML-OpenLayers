@@ -33,6 +33,7 @@ import {
 } from '../features/resolveStyle.js';
 import { renderStyles } from '../elementSupport/layers/renderStyles.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
+import { toPoint as point } from '../geometry/Point.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -237,5 +238,21 @@ export class MapFeatureLayer extends VectorLayer {
     }
     this.layerBounds = bnds;
     this.zoomBounds = zoomBounds;
+  }
+
+  // Whether this feature run is within zoom range and overlaps the current
+  // view. Ported from MapML.js MapFeatureLayer.isVisible; OL's view extent is
+  // already PCRS. Named `_isVisible` (not `isVisible`) for the same reason as
+  // MapTileLayer: ol/layer/Layer already defines an `isVisible(view)` used by
+  // getAttributions.
+  _isVisible(map) {
+    if (!this.layerBounds || !this.zoomBounds) return false;
+    const view = map.getView();
+    const zoom = Math.round(view.getZoom());
+    if (zoom < this.zoomBounds.minZoom || zoom > this.zoomBounds.maxZoom) {
+      return false;
+    }
+    const [minX, minY, maxX, maxY] = view.calculateExtent(map.getSize());
+    return this.layerBounds.overlaps(bounds(point(minX, minY), point(maxX, maxY)));
   }
 }

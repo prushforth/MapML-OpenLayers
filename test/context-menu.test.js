@@ -27,7 +27,11 @@ async function moveTo(page, center, zoom) {
 }
 
 const menu = (page) =>
-  page.locator('mapml-viewer').locator('.mapml-contextmenu');
+  page
+    .locator('mapml-viewer')
+    .locator(
+      '.mapml-contextmenu:not(.mapml-submenu):not(.mapml-layer-menu):not(.mapml-extent-menu)'
+    );
 const item = (page, id) => menu(page).locator(`button[data-id="${id}"]`);
 
 async function openMenu(page) {

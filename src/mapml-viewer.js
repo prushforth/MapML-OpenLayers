@@ -18,7 +18,10 @@ import { transform } from 'ol/proj.js';
 import olCss from 'ol/ol.css?inline';
 
 import './mapml/GlobalM.js';
-import { getProjection } from './mapml/geo/crs/olcrs.js';
+import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
+import Proj from './mapml/geo/crs/Proj.js';
+import { toBounds as bounds } from './mapml/geometry/Bounds.js';
+import { toLatLngBounds as latLngBounds } from './mapml/geo/LatLngBounds.js';
 import { LayerControl } from './mapml/control/LayerControl.js';
 import { layerControlCss } from './mapml/control/layerControl.css.js';
 import { AttributionControl } from './mapml/control/AttributionControl.js';
@@ -52,6 +55,7 @@ import { geolocationButtonCss } from './mapml/control/geolocationButton.css.js';
 import { StaticButton } from './mapml/control/StaticButton.js';
 import { staticControlCss } from './mapml/control/staticControl.css.js';
 import { DOMTokenList } from './mapml/utils/DOMTokenList.js';
+import { Util } from './mapml/utils/Util.js';
 
 const DEFAULT_PROJECTION = 'OSMTILE';
 
@@ -130,12 +134,309 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     return Array.from(this.querySelectorAll(':scope > map-layer'));
   }
 
+  // The current view envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom
+  // min/max), ported from MapML.js mapml-viewer.js `get extent`. In OpenLayers
+  // the projected view extent IS the PCRS (unlike Leaflet, which converts pixel
+  // bounds via `pixelToPCRSBounds`), so read it straight off the view and feed
+  // it to `Util._convertAndFormatPCRS`.
+  get extent() {
+    const view = this._map?.getView();
+    const size = this._map?.getSize();
+    if (!view || !size) return null;
+    const viewExtent = view.calculateExtent(size);
+    const pcrsBounds = bounds(
+      [viewExtent[0], viewExtent[1]],
+      [viewExtent[2], viewExtent[3]]
+    );
+    const formattedExtent = Util._convertAndFormatPCRS(
+      pcrsBounds,
+      window.M[this.projection],
+      this.projection
+    );
+    // Widen to the min/max zoom across the current layers, falling back to the
+    // view's own limits when no layer advertises an extent.
+    let minZoom = Infinity,
+      maxZoom = -Infinity;
+    for (const layer of this.layers) {
+      const layerExtent = layer.extent;
+      if (layerExtent) {
+        if (layerExtent.zoom.minZoom < minZoom)
+          minZoom = layerExtent.zoom.minZoom;
+        if (layerExtent.zoom.maxZoom > maxZoom)
+          maxZoom = layerExtent.zoom.maxZoom;
+      }
+    }
+    formattedExtent.zoom = {
+      minZoom: minZoom !== Infinity ? minZoom : view.getMinZoom(),
+      maxZoom: maxZoom !== -Infinity ? maxZoom : view.getMaxZoom()
+    };
+    return formattedExtent;
+  }
+
   whenReady() {
     return this._ready;
   }
 
+  // Ported from MapML.js mapml-viewer.js: resolves once every child <map-layer>
+  // has settled (used by tests/authors before reading layer/feature state).
+  whenLayersReady() {
+    const layersReady = [];
+    for (const layer of this.layers) {
+      if (layer.whenReady) {
+        layersReady.push(layer.whenReady());
+      }
+    }
+    return Promise.allSettled(layersReady);
+  }
+
+  // Ported from MapML.js mapml-viewer.js: resolves once the named projection is
+  // registered on the global `M` (polls, since a custom projection may be
+  // defined asynchronously via defineCustomProjection). Rejects after 5s.
+  whenProjectionDefined(projection) {
+    return new Promise((resolve, reject) => {
+      let interval, failureTimer;
+      if (window.M[projection]) {
+        resolve();
+      } else {
+        interval = setInterval(testForProjection, 200, projection);
+        failureTimer = setTimeout(projectionNotDefined, 5000);
+      }
+      function testForProjection(p) {
+        if (window.M[p]) {
+          clearInterval(interval);
+          clearTimeout(failureTimer);
+          resolve();
+        }
+      }
+      function projectionNotDefined() {
+        clearInterval(interval);
+        clearTimeout(failureTimer);
+        reject('Timeout reached waiting for projection to be defined');
+      }
+    });
+  }
+
+  // Ported from MapML.js mapml-viewer.js defineCustomProjection: registers a
+  // named TCRS from a JSON template. Builds `M[name]` with the same crs.* table
+  // shape as the built-ins (see GlobalM.js), then bridges it into ol/proj +
+  // ol/tilegrid (getProjection/getTileGrid) so the OL map can render in it.
+  defineCustomProjection(jsonTemplate) {
+    const M = window.M;
+    const t = JSON.parse(jsonTemplate);
+    if (
+      t === undefined ||
+      !t.proj4string ||
+      !t.projection ||
+      !t.resolutions ||
+      !t.origin ||
+      !t.bounds
+    )
+      throw new Error('Incomplete TCRS Definition');
+    if (t.projection.indexOf(':') >= 0)
+      throw new Error('":" is not permitted in projection name');
+    if (M[t.projection.toUpperCase()]) return t.projection.toUpperCase();
+    const tileSize = [256, 512, 1024, 2048, 4096].includes(t.tilesize)
+      ? t.tilesize
+      : M.TILE_SIZE;
+
+    M[t.projection] = new Proj.CRS(t.projection, t.proj4string, {
+      origin: t.origin,
+      resolutions: t.resolutions,
+      bounds: bounds(t.bounds),
+      crs: {
+        tcrs: {
+          horizontal: {
+            name: 'x',
+            min: 0,
+            max: (zoom) =>
+              Math.round(
+                M[t.projection].options.bounds.getSize().x /
+                  M[t.projection].options.resolutions[zoom]
+              )
+          },
+          vertical: {
+            name: 'y',
+            min: 0,
+            max: (zoom) =>
+              Math.round(
+                M[t.projection].options.bounds.getSize().y /
+                  M[t.projection].options.resolutions[zoom]
+              )
+          },
+          bounds: (zoom) =>
+            bounds(
+              [
+                M[t.projection].options.crs.tcrs.horizontal.min,
+                M[t.projection].options.crs.tcrs.vertical.min
+              ],
+              [
+                M[t.projection].options.crs.tcrs.horizontal.max(zoom),
+                M[t.projection].options.crs.tcrs.vertical.max(zoom)
+              ]
+            )
+        },
+        pcrs: {
+          horizontal: {
+            name: 'easting',
+            get min() {
+              return M[t.projection].options.bounds.min.x;
+            },
+            get max() {
+              return M[t.projection].options.bounds.max.x;
+            }
+          },
+          vertical: {
+            name: 'northing',
+            get min() {
+              return M[t.projection].options.bounds.min.y;
+            },
+            get max() {
+              return M[t.projection].options.bounds.max.y;
+            }
+          },
+          get bounds() {
+            return M[t.projection].options.bounds;
+          }
+        },
+        gcrs: {
+          horizontal: {
+            name: 'longitude',
+            // Robustness deviation from MapML.js: derive the gcrs domain from
+            // the projection's OWN pcrs bounds, not the Web Mercator world
+            // extent (M.OSMTILE.options.bounds). Unprojecting the full mercator
+            // extent is NaN for any limited-domain custom projection (e.g. BNG),
+            // which collapses this range and corrupts gcrs->pcrs feature math.
+            get min() {
+              return M[t.projection].unproject(
+                M[t.projection].options.bounds.min
+              ).lng;
+            },
+            get max() {
+              return M[t.projection].unproject(
+                M[t.projection].options.bounds.max
+              ).lng;
+            }
+          },
+          vertical: {
+            name: 'latitude',
+            get min() {
+              return M[t.projection].unproject(
+                M[t.projection].options.bounds.min
+              ).lat;
+            },
+            get max() {
+              return M[t.projection].unproject(
+                M[t.projection].options.bounds.max
+              ).lat;
+            }
+          },
+          get bounds() {
+            return latLngBounds(
+              [
+                M[t.projection].options.crs.gcrs.vertical.min,
+                M[t.projection].options.crs.gcrs.horizontal.min
+              ],
+              [
+                M[t.projection].options.crs.gcrs.vertical.max,
+                M[t.projection].options.crs.gcrs.horizontal.max
+              ]
+            );
+          }
+        },
+        map: {
+          horizontal: {
+            name: 'i',
+            min: 0,
+            max: (map) => map.getSize().x
+          },
+          vertical: {
+            name: 'j',
+            min: 0,
+            max: (map) => map.getSize().y
+          },
+          bounds: (map) => bounds([0, 0], map.getSize())
+        },
+        tile: {
+          horizontal: {
+            name: 'i',
+            min: 0,
+            max: tileSize
+          },
+          vertical: {
+            name: 'j',
+            min: 0,
+            max: tileSize
+          },
+          get bounds() {
+            return bounds(
+              [
+                M[t.projection].options.crs.tile.horizontal.min,
+                M[t.projection].options.crs.tile.vertical.min
+              ],
+              [
+                M[t.projection].options.crs.tile.horizontal.max,
+                M[t.projection].options.crs.tile.vertical.max
+              ]
+            );
+          }
+        },
+        tilematrix: {
+          horizontal: {
+            name: 'column',
+            min: 0,
+            max: (zoom) =>
+              Math.round(
+                M[t.projection].options.crs.tcrs.horizontal.max(zoom) /
+                  M[t.projection].options.crs.tile.bounds.getSize().x
+              )
+          },
+          vertical: {
+            name: 'row',
+            min: 0,
+            max: (zoom) =>
+              Math.round(
+                M[t.projection].options.crs.tcrs.vertical.max(zoom) /
+                  M[t.projection].options.crs.tile.bounds.getSize().y
+              )
+          },
+          bounds: (zoom) =>
+            bounds(
+              [
+                M[t.projection].options.crs.tilematrix.horizontal.min,
+                M[t.projection].options.crs.tilematrix.vertical.min
+              ],
+              [
+                M[t.projection].options.crs.tilematrix.horizontal.max(zoom),
+                M[t.projection].options.crs.tilematrix.vertical.max(zoom)
+              ]
+            )
+        }
+      }
+    });
+    M[t.projection.toUpperCase()] = M[t.projection]; // adds the projection uppercase to global M
+    // OL-specific: bridge the new CRS into ol/proj + ol/tilegrid so the map can
+    // render in it (proj4 re-register happens inside getProjection).
+    getProjection(M[t.projection]);
+    getTileGrid(M[t.projection]);
+    return t.projection;
+  }
+
   get projection() {
     return this.getAttribute('projection') || DEFAULT_PROJECTION;
+  }
+  // Ported from MapML.js mapml-viewer.js: only reflect the attribute once the
+  // named projection is defined (a custom projection may be registered
+  // asynchronously via defineCustomProjection).
+  set projection(val) {
+    if (val) {
+      this.whenProjectionDefined(val)
+        .then(() => {
+          this.setAttribute('projection', val);
+        })
+        .catch(() => {
+          throw new Error('Undefined projection: ' + val);
+        });
+    }
   }
   get lat() {
     return +(this.getAttribute('lat') || 0);
@@ -181,6 +482,26 @@ export class HTMLMapmlViewerElement extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this._map) {
+      return;
+    }
+    // A custom projection may be registered (defineCustomProjection) after the
+    // element upgrades but before the map is built, so gate map creation on the
+    // projection being defined (ported from MapML.js connectedCallback). When
+    // the projection is already defined (every built-in: OSMTILE/CBMTILE/…),
+    // connect synchronously so existing timing is unchanged.
+    if (window.M[this.projection]) {
+      this._connect();
+    } else {
+      this.whenProjectionDefined(this.projection)
+        .then(() => this._connect())
+        .catch(() => {
+          throw new Error('Undefined projection: ' + this.projection);
+        });
+    }
+  }
+
+  _connect() {
     if (this._map) {
       return;
     }

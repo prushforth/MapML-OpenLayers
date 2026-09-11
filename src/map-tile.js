@@ -15,9 +15,12 @@
  * `<map-link rel="features">`'s shadow root (the GeoServer layer-group-with-
  * raster response — the run joins the templated controller's group).
  */
+/* global M */
 import { Util } from './mapml/utils/Util.js';
 import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
+import { toBounds as bounds } from './mapml/geometry/Bounds.js';
+import { toPoint as point } from './mapml/geometry/Point.js';
 
 export class HTMLTileElement extends HTMLElement {
   static get observedAttributes() {
@@ -67,6 +70,15 @@ export class HTMLTileElement extends HTMLElement {
     if (val) {
       this.setAttribute('src', val);
     }
+  }
+  // This tile's single-cell envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom),
+  // ported from MapML.js map-tile.js `get extent`. Lazily derived once and
+  // cached on `_extent` (row/col/zoom are immutable after connect).
+  get extent() {
+    if (!this._extent) {
+      this._calculateExtent();
+    }
+    return this._extent;
   }
   get position() {
     return calculatePosition(this);
@@ -223,5 +235,45 @@ export class HTMLTileElement extends HTMLElement {
       };
     }
     return null;
+  }
+
+  // Derive `_extent` from this tile's row/col/zoom cell. Ported from MapML.js
+  // map-tile.js `_calculateExtent`: convert the tilematrix cell to a pixel box,
+  // then to PCRS, then format. In OL the crs object is `M[projection]` (not
+  // Leaflet's `map.options.crs`).
+  _calculateExtent() {
+    const mapEl = this.getMapEl();
+    if (!mapEl || !mapEl._map) {
+      // Can't calculate extent without a map
+      return;
+    }
+    const projection = mapEl.projection;
+    const tileSize = M[projection].options.crs.tile.bounds.max.x;
+
+    // Convert tile coordinates to pixel bounds
+    const pixelX = this.col * tileSize;
+    const pixelY = this.row * tileSize;
+    const pixelBounds = bounds(
+      point(pixelX, pixelY),
+      point(pixelX + tileSize, pixelY + tileSize)
+    );
+
+    // Convert pixel bounds to PCRS bounds
+    const pcrsBounds = Util.pixelToPCRSBounds(pixelBounds, this.zoom, projection);
+
+    // Format the extent similar to feature extents
+    this._extent = Util._convertAndFormatPCRS(
+      pcrsBounds,
+      M[projection],
+      projection
+    );
+
+    // Add zoom information
+    this._extent.zoom = {
+      minZoom: this.zoom,
+      maxZoom: this.zoom,
+      minNativeZoom: this.zoom,
+      maxNativeZoom: this.zoom
+    };
   }
 }

@@ -52,6 +52,9 @@ export class LayerControl extends Control {
       }
     };
     this._collapse = () => {
+      // Keep the panel open while a layer/extent context menu is showing
+      // (MapML.js collapse() returns early when a layer menu is visible).
+      if (this._viewer._contextMenu?.isLayerMenuOpen) return;
       container.classList.remove('leaflet-control-layers-expanded');
     };
 
@@ -69,6 +72,12 @@ export class LayerControl extends Control {
     );
     container.addEventListener('mouseenter', this._expand);
     container.addEventListener('mouseleave', this._collapse);
+
+    // Right-click / keyboard menu key on a layer or extent row opens the
+    // layer-control context menu (Zoom To / Copy). Ported from MapML.js
+    // LayerControl `_preventDefaultContextMenu` + ContextMenu `_show`.
+    this._onContextMenu = (e) => this._openLayerContextMenu(e);
+    list.addEventListener('contextmenu', this._onContextMenu);
 
     this._outsideTouch = (e) => {
       if (e.target instanceof Node && !container.contains(e.target)) {
@@ -139,5 +148,43 @@ export class LayerControl extends Control {
         'fieldset.mapml-layer-item input.leaflet-control-layers-selector'
       )
       ?.focus();
+  }
+
+  // Open the Zoom/Copy context menu for the layer or extent row under the
+  // pointer (or focused row for a keyboard menu key).
+  _openLayerContextMenu(e) {
+    const fieldset = e.target.closest(
+      'fieldset.mapml-layer-item, fieldset.mapml-layer-extent'
+    );
+    const contextMenu = this._viewer._contextMenu;
+    if (!fieldset || !fieldset._layerControlElement || !contextMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const kind = fieldset.classList.contains('mapml-layer-extent')
+      ? 'extent'
+      : 'layer';
+    const containerRect = this._viewer._container.getBoundingClientRect();
+    // A keyboard menu key (Shift+F10 / ContextMenu) reports no usable pointer
+    // coordinates; anchor the menu to the row instead.
+    const byKeyboard = e.button < 0 || (e.clientX === 0 && e.clientY === 0);
+    let pixel;
+    if (byKeyboard) {
+      const rect = fieldset.getBoundingClientRect();
+      pixel = [
+        rect.left - containerRect.left + 8,
+        rect.top - containerRect.top + 8
+      ];
+    } else {
+      pixel = [e.clientX - containerRect.left, e.clientY - containerRect.top];
+    }
+    const returnFocus = fieldset.querySelector(
+      'input.leaflet-control-layers-selector'
+    );
+    contextMenu.openLayerMenu(
+      kind,
+      fieldset._layerControlElement,
+      pixel,
+      returnFocus
+    );
   }
 }

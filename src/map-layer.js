@@ -160,6 +160,36 @@ export class HTMLLayerElement extends HTMLElement {
     this._layerGroup?.setOpacity(Number(value));
   }
 
+  // Serialize this layer to markup with `src` and any template `href`/`tref`
+  // URLs resolved to absolute so the copied text works when pasted elsewhere.
+  // Ported from MapML.js layer.js `getOuterHTML` (used by "Copy Layer").
+  getOuterHTML() {
+    const tempElement = this.cloneNode(true);
+    const base = this.baseURI || document.baseURI;
+    if (this.hasAttribute('src')) {
+      tempElement.setAttribute(
+        'src',
+        decodeURI(new URL(this.getAttribute('src'), base).href)
+      );
+    }
+    if (this.querySelector('map-link')) {
+      tempElement.querySelectorAll('map-link').forEach((mapLink) => {
+        if (mapLink.hasAttribute('href')) {
+          mapLink.setAttribute(
+            'href',
+            decodeURI(new URL(mapLink.getAttribute('href'), base).href)
+          );
+        } else if (mapLink.hasAttribute('tref')) {
+          mapLink.setAttribute(
+            'tref',
+            decodeURI(new URL(mapLink.getAttribute('tref'), base).href)
+          );
+        }
+      });
+    }
+    return tempElement.outerHTML;
+  }
+
   // Fit the view to this layer's extent. Ported from MapML.js layer.js
   // `zoomTo`; used by feature link traversal (Util._handleLink) after a new
   // <map-layer src> is appended.
@@ -225,6 +255,18 @@ export class HTMLLayerElement extends HTMLElement {
       await this.selectAlternateOrChangeProjection();
       this._notifyLayersChanged();
       this._readyResolve();
+      // Re-validate the layer's disabled state on every map move (the OL
+      // analog of MapML.js wiring `_validateDisabled` to `moveend layeradd`)
+      // and whenever a sublayer (e.g. a child <map-extent> group) is added or
+      // removed (the analog of `_layer.on('add remove')`), plus once now.
+      if (this._viewer?.map && !this._validateDisabledBound) {
+        this._validateDisabledBound = () => this._validateDisabled();
+        this._viewer.map.on('moveend', this._validateDisabledBound);
+        this._layerGroup
+          ?.getLayers()
+          .on(['add', 'remove'], this._validateDisabledBound);
+      }
+      this._validateDisabled();
       // Signal end of layer initialisation (extent/projection metadata ready),
       // re-using the HTMLMediaElement `loadedmetadata` event name. Ported from
       // MapML.js layer.js; authors listen for it before mutating the layer.
@@ -305,6 +347,10 @@ export class HTMLLayerElement extends HTMLElement {
   _onRemove() {
     if (this._layerGroup && this._viewer?.map) {
       this._viewer.map.removeLayer(this._layerGroup);
+    }
+    if (this._validateDisabledBound && this._viewer?.map) {
+      this._viewer.map.un('moveend', this._validateDisabledBound);
+      this._validateDisabledBound = null;
     }
     this._layerGroup = null;
     this._mapmlvectors = null;
@@ -414,6 +460,10 @@ export class HTMLLayerElement extends HTMLElement {
     if (this._layerGroup && this._viewer?.map) {
       this._viewer.map.removeLayer(this._layerGroup);
     }
+    if (this._validateDisabledBound && this._viewer?.map) {
+      this._viewer.map.un('moveend', this._validateDisabledBound);
+      this._validateDisabledBound = null;
+    }
     this._layerGroup = null;
     this._layerRegistry = null;
     this._notifyLayersChanged();
@@ -509,6 +559,87 @@ export class HTMLLayerElement extends HTMLElement {
   getLayerControlHTML(locale) {
     return createLayerControlForLayer(this, locale);
   }
+
+  // Disable this layer when every one of its extents / sublayers is disabled
+  // (out of view/zoom or projection-mismatched), enable it otherwise; then
+  // italicize the layer control. Deferred with setTimeout(0) so it runs after
+  // the map `moveend`/render bookkeeping (matching MapML.js layer.js
+  // `_validateDisabled`). Wired to the map `moveend` and run once per load.
+  _validateDisabled() {
+    setTimeout(() => {
+      const map = this._viewer?.map;
+      if (!map || !this._layerGroup) return;
+      const content = this.src ? this.shadowRoot : this;
+      const mapExtents = content
+        ? content.querySelectorAll('map-extent')
+        : [];
+      const extentLinksReady = [];
+      for (let i = 0; i < mapExtents.length; i++) {
+        extentLinksReady.push(mapExtents[i].whenLinksReady());
+      }
+      Promise.allSettled(extentLinksReady)
+        .then(() => {
+          let disabledExtentCount = 0,
+            totalExtentCount = 0;
+          if (this.checked) {
+            // <map-extent> sublayers validate their own templates.
+            for (let i = 0; i < mapExtents.length; i++) {
+              totalExtentCount++;
+              if (mapExtents[i]._validateDisabled()) disabledExtentCount++;
+            }
+            // Inline static features (_mapmlvectors) and inline <map-tile>
+            // runs (MapTileLayer) live directly in the layer group.
+            for (const sub of this._layerGroup.getLayers().getArray()) {
+              if (
+                sub instanceof MapFeatureLayer ||
+                sub instanceof MapTileLayer
+              ) {
+                totalExtentCount++;
+                if (!sub._isVisible(map)) disabledExtentCount++;
+              }
+            }
+          }
+          if (
+            disabledExtentCount === totalExtentCount &&
+            disabledExtentCount !== 0
+          ) {
+            this.setAttribute('disabled', '');
+            this.disabled = true;
+          } else {
+            this.removeAttribute('disabled');
+            this.disabled = false;
+          }
+          this.toggleLayerControlDisabled();
+        })
+        .catch((e) => {
+          console.log(e);
+        });
+    }, 0);
+  }
+
+  // Disable/italicize the layer-control elements based on `this.disabled`.
+  // Ported from MapML.js layer.js `toggleLayerControlDisabled`; guards each
+  // reference because the OL layer control is rebuilt on `mapml:layerschanged`
+  // and may not have stamped them.
+  toggleLayerControlDisabled() {
+    const input = this._layerControlCheckbox,
+      label = this._layerControlLabel,
+      opacityControl = this._opacityControl,
+      opacitySlider = this._opacitySlider,
+      styleControl = this._styles;
+    const fs = this.disabled ? 'italic' : 'normal';
+    if (input) input.disabled = this.disabled;
+    if (opacitySlider) opacitySlider.disabled = this.disabled;
+    if (label) label.style.fontStyle = fs;
+    if (opacityControl) opacityControl.style.fontStyle = fs;
+    if (styleControl) {
+      styleControl.style.fontStyle = fs;
+      styleControl.querySelectorAll('input').forEach((i) => {
+        i.disabled = this.disabled;
+      });
+    }
+  }
+
   // Derive this.bounds (PCRS) + this.zoomBounds from the layer's own
   // <map-meta name="extent"|"zoom"> unioned with the bounds/zoom of every child
   // <map-extent> and the layer's static-feature vector layer (_mapmlvectors).

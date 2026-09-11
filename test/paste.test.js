@@ -16,7 +16,11 @@ const TILE_PNG = Buffer.from(
 );
 
 const menu = (page) =>
-  page.locator('mapml-viewer').locator('.mapml-contextmenu');
+  page
+    .locator('mapml-viewer')
+    .locator(
+      '.mapml-contextmenu:not(.mapml-submenu):not(.mapml-layer-menu):not(.mapml-extent-menu)'
+    );
 
 async function openMenu(page) {
   const canvas = page.locator('mapml-viewer canvas').first();

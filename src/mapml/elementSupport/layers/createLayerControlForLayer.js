@@ -14,6 +14,8 @@ export function createLayerControlForLayer(layerEl, locale) {
   const fieldset = document.createElement('fieldset');
   fieldset.className = 'mapml-layer-item';
   fieldset.setAttribute('aria-grabbed', 'false');
+  // Back-reference used by the layer-control context menu (Zoom/Copy Layer).
+  fieldset._layerControlElement = layerEl;
 
   const properties = document.createElement('div');
   properties.className = 'mapml-layer-item-properties';
@@ -41,6 +43,9 @@ export function createLayerControlForLayer(layerEl, locale) {
     layerEl.dispatchEvent(new CustomEvent('map-change'));
   });
   toggleLabel.appendChild(checkbox);
+  // Stamped for toggleLayerControlDisabled (disable/italicize when the layer
+  // is out of view/zoom or projection-mismatched).
+  layerEl._layerControlCheckbox = checkbox;
 
   const nameSpan = document.createElement('span');
   nameSpan.className = 'mapml-layer-item-name';
@@ -50,6 +55,7 @@ export function createLayerControlForLayer(layerEl, locale) {
   nameSpan.textContent = layerEl.label;
   fieldset.setAttribute('aria-labelledby', nameId);
   toggleLabel.appendChild(nameSpan);
+  layerEl._layerControlLabel = nameSpan;
 
   // Controls: remove + settings buttons
   const controls = document.createElement('div');
@@ -90,6 +96,7 @@ export function createLayerControlForLayer(layerEl, locale) {
   const opacityDetails = document.createElement('details');
   opacityDetails.className = 'mapml-layer-item-opacity mapml-control-layers';
   settings.appendChild(opacityDetails);
+  layerEl._opacityControl = opacityDetails;
 
   const opacitySummary = document.createElement('summary');
   opacitySummary.textContent = locale.lcOpacity;
@@ -108,6 +115,7 @@ export function createLayerControlForLayer(layerEl, locale) {
     layerEl.setOpacity(Number(opacitySlider.value));
   });
   opacityDetails.appendChild(opacitySlider);
+  layerEl._opacitySlider = opacitySlider;
 
   // Alternate-style radio group (rel=style / self style). Ported from MapML.js
   // layer.js `getAlternateStyles`: only emitted when a layer advertises two or
@@ -129,6 +137,7 @@ export function createLayerControlForLayer(layerEl, locale) {
       if (option) stylesControl.appendChild(option);
     }
     settings.appendChild(stylesControl);
+    layerEl._styles = stylesControl;
   }
 
   // Grouped extents (sublayers) fieldset
@@ -147,6 +156,10 @@ export function createLayerControlForLayer(layerEl, locale) {
     extentsFieldset.setAttribute('hidden', '');
   }
   settings.appendChild(extentsFieldset);
+
+  // Reflect the current disabled state onto the freshly built controls (the
+  // control is rebuilt on every `mapml:layerschanged`, so re-apply here).
+  layerEl.toggleLayerControlDisabled?.();
 
   return fieldset;
 }

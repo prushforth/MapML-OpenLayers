@@ -114,3 +114,65 @@ test('the layer bounds union includes the static tile extents', async ({
   });
   expect(hasBounds).toBe(true);
 });
+
+test('map-tile.extent derives a single-cell envelope from row/col/zoom', async ({
+  page
+}) => {
+  const extent = await page.evaluate(() => {
+    const tile = document.querySelector('#mix map-tile'); // col=2 row=2 zoom=3
+    return tile.extent;
+  });
+  expect(extent).not.toBeNull();
+  expect(extent.projection).toBe('OSMTILE');
+  // A single tile spans exactly one tilematrix cell at its own zoom.
+  expect(extent.zoom).toEqual({
+    minZoom: 3,
+    maxZoom: 3,
+    minNativeZoom: 3,
+    maxNativeZoom: 3
+  });
+  expect(extent.topLeft.tilematrix[3].horizontal).toBeCloseTo(2, 5);
+  expect(extent.topLeft.tilematrix[3].vertical).toBeCloseTo(2, 5);
+  expect(extent.bottomRight.tilematrix[3].horizontal).toBeCloseTo(3, 5);
+  expect(extent.bottomRight.tilematrix[3].vertical).toBeCloseTo(3, 5);
+});
+
+test('map-link.extent returns the template bounds + zoom for a rel=tile link', async ({
+  page
+}) => {
+  const extent = await page.evaluate(() => {
+    return document.querySelector('#mix map-link[rel=tile]').extent;
+  });
+  expect(extent).not.toBeNull();
+  expect(extent.projection).toBe('OSMTILE');
+  expect(Number.isFinite(extent.zoom.minZoom)).toBe(true);
+  expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
+});
+
+test('map-extent.extent unions its template links (calculating bounds on read)', async ({
+  page
+}) => {
+  const extent = await page.evaluate(() => {
+    return document.querySelector('#mix map-extent').extent;
+  });
+  expect(extent).not.toBeNull();
+  expect(extent.projection).toBe('OSMTILE');
+  expect(Number.isFinite(extent.zoom.minZoom)).toBe(true);
+  expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
+  expect(Number.isFinite(extent.topLeft.pcrs.horizontal)).toBe(true);
+  expect(Number.isFinite(extent.bottomRight.pcrs.vertical)).toBe(true);
+});
+
+test('mapml-viewer.extent reports the current view envelope', async ({
+  page
+}) => {
+  const extent = await page.evaluate(() => {
+    return document.querySelector('mapml-viewer').extent;
+  });
+  expect(extent).not.toBeNull();
+  expect(extent.projection).toBe('OSMTILE');
+  expect(Number.isFinite(extent.zoom.minZoom)).toBe(true);
+  expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
+  expect(Number.isFinite(extent.topLeft.pcrs.horizontal)).toBe(true);
+  expect(Number.isFinite(extent.bottomRight.pcrs.vertical)).toBe(true);
+});

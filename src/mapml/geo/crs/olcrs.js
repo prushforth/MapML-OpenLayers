@@ -38,10 +38,13 @@ function worldExtentOf(mProj) {
   return [g.horizontal.min, g.vertical.min, g.horizontal.max, g.vertical.max];
 }
 
-// @function registerProj4(): void
+// @function registerProj4(force: Boolean): void
 // Bridge the proj4 defs (registered by GlobalM's Proj.CRS ctor) into ol/proj.
-export function registerProj4() {
-  if (_registered) {
+// `register(proj4)` only wires up the defs that exist when it runs, so a custom
+// projection defined at runtime (defineCustomProjection) must re-register to
+// bridge its new def and pairwise transforms — pass `force` for that case.
+export function registerProj4(force) {
+  if (_registered && !force) {
     return;
   }
   register(proj4);
@@ -56,7 +59,10 @@ export function getProjection(mProj) {
   if (_projections[code]) {
     return _projections[code];
   }
-  registerProj4();
+  // Force a re-register so a runtime custom projection's proj4 def and its
+  // transforms to/from the built-ins reach ol/proj (the initial register may
+  // have already run before this def existed).
+  registerProj4(true);
 
   let projection = getOLProjection(code);
   if (!projection) {

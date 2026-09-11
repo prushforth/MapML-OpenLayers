@@ -86,7 +86,11 @@ test('French viewer renders localized chrome', async ({ page }) => {
   // Context menu items are French too.
   const canvas = page.locator('#fr canvas').first();
   await canvas.click({ button: 'right', position: { x: 120, y: 120 } });
-  const menu = page.locator('#fr').locator('.mapml-contextmenu');
+  const menu = page
+    .locator('#fr')
+    .locator(
+      '.mapml-contextmenu:not(.mapml-submenu):not(.mapml-layer-menu):not(.mapml-extent-menu)'
+    );
   await expect(menu).toBeVisible();
   await expect(menu.locator('button[data-id="back"]')).toContainText('Retour');
   await expect(menu.locator('button[data-id="reload"]')).toContainText(

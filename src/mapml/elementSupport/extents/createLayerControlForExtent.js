@@ -15,6 +15,8 @@ export function createLayerControlForExtent(extentEl, locale) {
   const fieldset = document.createElement('fieldset');
   fieldset.className = 'mapml-layer-extent';
   fieldset.setAttribute('aria-grabbed', 'false');
+  // Back-reference used by the layer-control context menu (Zoom/Copy Extent).
+  fieldset._layerControlElement = extentEl;
 
   const properties = document.createElement('div');
   properties.className = 'mapml-layer-item-properties';
@@ -39,6 +41,7 @@ export function createLayerControlForExtent(extentEl, locale) {
     extentEl.dispatchEvent(new CustomEvent('map-change'));
   });
   toggleLabel.appendChild(checkbox);
+  extentEl._layerControlCheckbox = checkbox;
 
   const nameSpan = document.createElement('span');
   nameSpan.className = 'mapml-extent-item-name';
@@ -47,6 +50,7 @@ export function createLayerControlForExtent(extentEl, locale) {
   nameSpan.textContent = extentEl.label;
   fieldset.setAttribute('aria-labelledby', nameId);
   toggleLabel.appendChild(nameSpan);
+  extentEl._layerControlLabel = nameSpan;
 
   // Controls: remove + settings buttons
   const controls = document.createElement('div');
@@ -87,6 +91,7 @@ export function createLayerControlForExtent(extentEl, locale) {
   const opacityDetails = document.createElement('details');
   opacityDetails.className = 'mapml-layer-item-details mapml-control-layers';
   settings.appendChild(opacityDetails);
+  extentEl._opacityControl = opacityDetails;
 
   const opacitySummary = document.createElement('summary');
   opacitySummary.textContent = locale.lcOpacity;
@@ -105,20 +110,29 @@ export function createLayerControlForExtent(extentEl, locale) {
     extentEl.setOpacity(Number(opacitySlider.value));
   });
   opacityDetails.appendChild(opacitySlider);
+  extentEl._opacitySlider = opacitySlider;
 
   // Append each <map-select>'s persistent settings block (transcribed
   // <details><summary><select></details>), mirroring MapML.js's
   // createLayerControlForExtent.js `frag.appendChild(mapSelects[i].selectdetails)`.
   const mapSelects = extentEl.querySelectorAll(':scope > map-select');
+  const selectDetails = [];
   if (mapSelects.length) {
     const frag = document.createDocumentFragment();
     for (const mapSelect of mapSelects) {
       if (mapSelect.selectdetails) {
         frag.appendChild(mapSelect.selectdetails);
+        selectDetails.push(mapSelect.selectdetails);
       }
     }
     settings.appendChild(frag);
   }
+
+  // Track the <map-select> settings blocks for toggleLayerControlDisabled.
+  extentEl._selectdetails = selectDetails;
+
+  // Reflect current disabled state onto the freshly built controls.
+  extentEl.toggleLayerControlDisabled?.();
 
   return fieldset;
 }

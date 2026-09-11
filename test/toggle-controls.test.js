@@ -17,7 +17,11 @@ const layerControl = (page) =>
 const attribution = (page) =>
   page.locator('mapml-viewer').locator('.ol-attribution');
 const menu = (page) =>
-  page.locator('mapml-viewer').locator('.mapml-contextmenu');
+  page
+    .locator('mapml-viewer')
+    .locator(
+      '.mapml-contextmenu:not(.mapml-submenu):not(.mapml-layer-menu):not(.mapml-extent-menu)'
+    );
 
 async function openMenu(page) {
   await page
