@@ -40,7 +40,7 @@ const STYLE_JSON_SELECTOR =
 
 export class HTMLLinkElement extends HTMLElement {
   static get observedAttributes() {
-    return ['rel', 'tref', 'type'];
+    return ['rel', 'tref', 'type', 'tms'];
   }
 
   get rel() {
@@ -51,6 +51,19 @@ export class HTMLLinkElement extends HTMLElement {
   }
   get type() {
     return this.getAttribute('type') || 'image/*';
+  }
+  // When present, tile row addressing uses the TMS convention (y increases
+  // northward, so row 0 is the bottom tile) instead of the default top-origin
+  // XYZ scheme. Ported from MapML.js map-link.js.
+  get tms() {
+    return this.hasAttribute('tms');
+  }
+  set tms(val) {
+    if (val) {
+      this.setAttribute('tms', '');
+    } else {
+      this.removeAttribute('tms');
+    }
   }
   get href() {
     if (this.hasAttribute('href')) {
@@ -689,8 +702,12 @@ export class HTMLLinkElement extends HTMLElement {
   }
 
   // Rewrite author tref variables to OL {x}/{y}/{z} using the input metadata.
+  // For a `tms` link the row axis maps to OL's `{-y}` placeholder, whose
+  // built-in inversion (`getFullTileRange(z).getHeight() - y - 1`) is identical
+  // to MapML.js's `_globalTileRange.max.y - coords.y`.
   _toOLTemplate(tref, inputs) {
     let url = tref;
+    const rowToken = this.tms ? '{-y}' : '{y}';
     for (const input of inputs) {
       const token = `{${input.name}}`;
       if (input.type === 'zoom') {
@@ -698,7 +715,7 @@ export class HTMLLinkElement extends HTMLElement {
       } else if (input.axis === 'column') {
         url = url.replaceAll(token, '{x}');
       } else if (input.axis === 'row') {
-        url = url.replaceAll(token, '{y}');
+        url = url.replaceAll(token, rowToken);
       }
     }
     return url;
@@ -766,7 +783,13 @@ export class HTMLLinkElement extends HTMLElement {
     if (tileVars.top) obj[tileVars.top] = maxY;
     if (tileVars.bottom) obj[tileVars.bottom] = minY;
     if (tileVars.col) obj[tileVars.col] = x;
-    if (tileVars.row) obj[tileVars.row] = y;
+    // TMS inverts the row: identical math to OL's `{-y}` placeholder and to
+    // MapML.js's `_globalTileRange.max.y - coords.y`.
+    if (tileVars.row) {
+      obj[tileVars.row] = this.tms
+        ? tileGrid.getFullTileRange(z).getHeight() - y - 1
+        : y;
+    }
     if (tileVars.zoom) obj[tileVars.zoom] = z;
     for (const name in tileVars.extras) {
       obj[name] = tileVars.extras[name]();
