@@ -186,6 +186,28 @@ still live in per-machine repo memory; this section is the committed state.
   `_calculateBounds` stores on `this._extentGroup` (call `getLayerGroup()` first);
   `<map-layer>` union reads `mapExtents[i]._extentGroup.bounds`.
 
+### `opacity` attribute (`<map-layer>` + `<map-extent>`)
+- Ported 1:1 from MapML.js layer.js/map-extent.js. Both elements expose a
+  `get/set opacity` (getter `+(this._opacity ?? getAttribute('opacity'))` — use
+  `??` NOT `||` so an explicit 0 isn't clobbered; setter clamps 0-1 + reflects to
+  the attribute). MapML.js drives a Leaflet `_layer/_extentLayer.changeOpacity`;
+  the OL analog is `group.setOpacity()` on `_layerGroup`/`_extentGroup`.
+- THE BUG THIS FIXED: the initial attribute was inert because `getLayerGroup()`
+  created the `ol/layer/Group` WITHOUT opacity. Fix: in `getLayerGroup()` set
+  `this._opacity = this.opacity || 1.0` then `new LayerGroup({..., opacity:
+  this._opacity})`. `<map-extent>` ALSO wasn't observing `opacity` at all — add
+  it to `observedAttributes` (it's already there for `<map-layer>`).
+- attributeChangedCallback `opacity` branch records `this._opacity = +newValue`
+  then `group.setOpacity(this._opacity)`; `setOpacity()` (layer-control slider
+  handler, on the `input` event) ALSO records `_opacity` so the getter and the
+  slider stay in sync. The slider seeds its value from
+  `getLayerGroup().getOpacity()`, so applying opacity at group creation makes it
+  reflect the initial attribute.
+- Tests: layer-opacity.test.js / extent-opacity.test.js (+ fixtures), ported from
+  MapML.js layerOpacityAttribute.test.js / multipleExtentsOpacity.test.js but
+  asserting native OL `group.getOpacity()` instead of Leaflet container
+  `style.opacity`.
+
 ### Phase 5 — inline `<map-feature>` (DONE)
 - Slice 1 (render): `map-feature.js` (HTMLFeatureElement), `map-geometry.js`,
   `map-properties.js`, `map-span.js`. `MapFeatureLayer.js` extends ol/Vector +
