@@ -48,6 +48,8 @@ import {
   featureIndexPreference
 } from './mapml/layers/FeatureIndexOverlay.js';
 import { featureIndexOverlayCss } from './mapml/layers/featureIndexOverlay.css.js';
+import { DebugOverlay } from './mapml/layers/DebugOverlay.js';
+import { debugOverlayCss } from './mapml/layers/debugOverlay.css.js';
 import { FeatureIndexControl } from './mapml/control/FeatureIndexControl.js';
 import { featureIndexControlCss } from './mapml/control/featureIndexControl.css.js';
 import { SearchButton } from './mapml/control/SearchButton.js';
@@ -570,6 +572,8 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       this._queryHandler = null;
       this._announceMovement?.disable();
       this._announceMovement = null;
+      this._debug?.disable();
+      this._debug = null;
       this._history?.disable();
       this._history = null;
       this._map.setTarget(null);
@@ -590,6 +594,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       scaleBarCss,
       contextMenuCss,
       announceMovementCss,
+      debugOverlayCss,
       featureInteractionCss,
       featureIndexOverlayCss,
       featureIndexControlCss,
@@ -796,6 +801,17 @@ export class HTMLMapmlViewerElement extends HTMLElement {
   // mapEl.controls); the attribute observer installs/uninstalls the controls.
   toggleControls() {
     this.controls = !this.controls;
+  }
+
+  // Toggle the developer debug overlay (coordinate panel + tile grid + bounds
+  // vectors). Ported from MapML.js mapml-viewer.js toggleDebug.
+  toggleDebug() {
+    if (this._debug) {
+      this._debug.disable();
+      this._debug = undefined;
+    } else {
+      this._debug = new DebugOverlay(this).enable();
+    }
   }
 
   // Boolean reflection of the `static` attribute. When present, map interaction

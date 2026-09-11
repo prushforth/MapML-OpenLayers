@@ -7,9 +7,9 @@
  * the viewer's public API, so its behaviour and DOM stay diffable against the
  * two sibling ports.
  *
- * MVP item set (order + shortcut hints from MapML.js): Back / Forward /
- * Reload / Fullscreen / Paste / Toggle Controls. Copy / Debug / View Source
- * arrive in later slices.
+ * Item set (order + shortcut hints from MapML.js): Back / Forward / Reload /
+ * Fullscreen / Copy / Paste / Toggle Controls / Debug. View Source arrives in a
+ * later slice.
  *
  * Keyboard semantics mirror MapML.js:
  *   Map-wide (menu closed, viewer focused):
@@ -138,6 +138,12 @@ export class ContextMenu {
         label: L.cmToggleControls,
         kbd: 'T',
         run: () => this._viewer.toggleControls()
+      },
+      {
+        id: 'debug',
+        label: L.cmToggleDebug,
+        kbd: 'D',
+        run: () => this._viewer.toggleDebug()
       }
     ];
 
@@ -816,6 +822,12 @@ export class ContextMenu {
       this.close();
       return true;
     }
+    if (e.code === 'KeyD') {
+      e.preventDefault();
+      this._viewer.toggleDebug();
+      this.close();
+      return true;
+    }
     return false;
   }
 
@@ -912,6 +924,7 @@ export class ContextMenu {
       case 'KeyF':
       case 'KeyT':
       case 'KeyP':
+      case 'KeyD':
         this._handleMenuLetterShortcut(e);
         return;
     }
