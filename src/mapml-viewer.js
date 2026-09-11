@@ -30,6 +30,8 @@ import { ReloadButton } from './mapml/control/ReloadButton.js';
 import { reloadButtonCss } from './mapml/control/reloadButton.css.js';
 import { FullscreenButton } from './mapml/control/FullscreenButton.js';
 import { fullscreenButtonCss } from './mapml/control/fullscreenButton.css.js';
+import { ScaleBar } from './mapml/control/ScaleBar.js';
+import { scaleBarCss } from './mapml/control/scaleBar.css.js';
 import { zoomControlCss } from './mapml/control/zoomControl.css.js';
 import { MapHistory } from './mapml/handlers/MapHistory.js';
 import { MapKeyboard } from './mapml/handlers/MapKeyboard.js';
@@ -585,6 +587,7 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       zoomControlCss,
       reloadButtonCss,
       fullscreenButtonCss,
+      scaleBarCss,
       contextMenuCss,
       announceMovementCss,
       featureInteractionCss,
@@ -1041,6 +1044,13 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         order: '0',
         stackHeight: 40,
         make: () => new LayerControl(this)
+      },
+      {
+        key: '_scaleBar',
+        token: 'noscale',
+        corner: 'bottom-left',
+        order: '0',
+        make: () => new ScaleBar(this)
       }
     ];
   }
