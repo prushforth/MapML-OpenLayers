@@ -101,7 +101,8 @@ test('context menu items match the locale key', async ({ page }) => {
     ['reload', 'cmReload'],
     ['fullscreen', 'btnFullScreen'],
     ['paste', 'cmPasteLayer'],
-    ['toggle-controls', 'cmToggleControls']
+    ['toggle-controls', 'cmToggleControls'],
+    ['view-source', 'cmViewSource']
   ];
   for (const lang of LANGUAGES) {
     const locale = locales[lang];

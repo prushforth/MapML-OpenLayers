@@ -155,3 +155,38 @@ test('arrow keys navigate the open menu without panning the map', async ({
   expect(after[0]).toBeCloseTo(before[0], 6);
   expect(after[1]).toBeCloseTo(before[1], 6);
 });
+
+test('View Source opens the map source and closes the menu', async ({
+  page
+}) => {
+  await page.evaluate(() => {
+    window.__opened = [];
+    window.open = (url) => {
+      window.__opened.push(url);
+      return null;
+    };
+  });
+  await openMenu(page);
+  await expect(item(page, 'view-source')).toContainText('View Map Source');
+  await item(page, 'view-source').click();
+  await expect(menu(page)).toBeHidden();
+  const opened = await page.evaluate(() => window.__opened);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/^blob:/);
+});
+
+test('the V shortcut invokes View Source on the open menu', async ({ page }) => {
+  await page.evaluate(() => {
+    window.__opened = [];
+    window.open = (url) => {
+      window.__opened.push(url);
+      return null;
+    };
+  });
+  await openMenu(page);
+  await page.keyboard.press('v');
+  await expect(menu(page)).toBeHidden();
+  const opened = await page.evaluate(() => window.__opened);
+  expect(opened).toHaveLength(1);
+});
+

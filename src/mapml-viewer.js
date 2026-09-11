@@ -104,6 +104,9 @@ export class HTMLMapmlViewerElement extends HTMLElement {
 
   constructor() {
     super();
+    // The original authored markup, captured before children mutate it, shown
+    // by the context menu's "View Source". Ported from MapML.js mapml-viewer.js.
+    this._source = this.outerHTML;
     // Resolved once _createMap() has run, so children (which upgrade before
     // the parent's connectedCallback) can await the map before adding layers.
     this._ready = new Promise((resolve) => {
@@ -812,6 +815,15 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     } else {
       this._debug = new DebugOverlay(this).enable();
     }
+  }
+
+  // Open the map's original source markup in a new browser tab. Ported from
+  // MapML.js mapml-viewer.js viewSource.
+  viewSource() {
+    const blob = new Blob([this._source], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    window.open(url);
+    URL.revokeObjectURL(url);
   }
 
   // Boolean reflection of the `static` attribute. When present, map interaction

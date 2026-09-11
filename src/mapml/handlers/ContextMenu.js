@@ -8,8 +8,7 @@
  * two sibling ports.
  *
  * Item set (order + shortcut hints from MapML.js): Back / Forward / Reload /
- * Fullscreen / Copy / Paste / Toggle Controls / Debug. View Source arrives in a
- * later slice.
+ * Fullscreen / Copy / Paste / Toggle Controls / Debug / View Source.
  *
  * Keyboard semantics mirror MapML.js:
  *   Map-wide (menu closed, viewer focused):
@@ -144,6 +143,12 @@ export class ContextMenu {
         label: L.cmToggleDebug,
         kbd: 'D',
         run: () => this._viewer.toggleDebug()
+      },
+      {
+        id: 'view-source',
+        label: L.cmViewSource,
+        kbd: 'V',
+        run: () => this._viewer.viewSource()
       }
     ];
 
@@ -828,6 +833,12 @@ export class ContextMenu {
       this.close();
       return true;
     }
+    if (e.code === 'KeyV') {
+      e.preventDefault();
+      this._viewer.viewSource();
+      this.close();
+      return true;
+    }
     return false;
   }
 
@@ -925,6 +936,7 @@ export class ContextMenu {
       case 'KeyT':
       case 'KeyP':
       case 'KeyD':
+      case 'KeyV':
         this._handleMenuLetterShortcut(e);
         return;
     }
