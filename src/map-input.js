@@ -5,6 +5,10 @@
  *
  * Phase 1 reads only the subset needed for OSMTILE raster tile templates:
  * `type="zoom"` and `type="location" axis="column|row" units="tilematrix"`.
+ * Templated BBOX/WMS-GetMap tiles additionally use
+ * `type="location" axis="easting|northing" units="tilematrix" position="…"`,
+ * whose `position`/`axis` are read directly by `map-link` (see
+ * `_setUpTileTemplateVars`).
  */
 import { Util } from './mapml/utils/Util.js';
 

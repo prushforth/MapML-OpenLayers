@@ -335,12 +335,34 @@ export class HTMLLinkElement extends HTMLElement {
         'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
       )
     ).indexOf(this);
-    const source = new XYZ({
+    const tileGrid = getTileGrid(mProj);
+    const sourceOptions = {
       projection: getProjection(mProj),
-      tileGrid: getTileGrid(mProj),
-      url: this._toOLTemplate(this.tref, this._extent.getInputs()),
+      tileGrid,
       attributions: this._attribution()
-    });
+    };
+    // A tref that only references zoom/column/row maps 1:1 onto OL's `{z}/{x}/{y}`
+    // URL template. A BBOX/WMS-GetMap tref (easting/northing corner inputs) or one
+    // with a <map-select>/hidden variable needs the tile's PCRS corners computed
+    // per request, so build a tileUrlFunction. Port of MapML.js
+    // TemplatedTileLayer.getTileUrl (`_tileMatrixToPCRSPosition` per corner).
+    const tileVars = this._templateVars
+      ? this._setUpTileTemplateVars(this._templateVars)
+      : null;
+    if (
+      tileVars &&
+      (tileVars.left ||
+        tileVars.right ||
+        tileVars.top ||
+        tileVars.bottom ||
+        Object.keys(tileVars.extras).length)
+    ) {
+      sourceOptions.tileUrlFunction = (tileCoord) =>
+        this._tileUrl(tileVars, tileCoord, tileGrid);
+    } else {
+      sourceOptions.url = this._toOLTemplate(this.tref, this._extent.getInputs());
+    }
+    const source = new XYZ(sourceOptions);
     const layerOptions = { source };
     // Constrain display zoom + geographic extent from the extent's derived
     // bounds, mirroring MapML.js's TemplatedTileLayer (zoomBounds -> GridLayer
@@ -680,6 +702,78 @@ export class HTMLLinkElement extends HTMLElement {
       }
     }
     return url;
+  }
+
+  // Build a role -> author-input-NAME descriptor for a BBOX/WMS-GetMap tile
+  // tref: easting/northing corner inputs become left/right/top/bottom, and
+  // <map-select>/`type=hidden` variables become `extras` value functions.
+  // Port of MapML.js TemplatedTileLayer `_setUpTileTemplateVars` (the
+  // easting/northing/select/hidden branches; the col/row PCRS-bounds math is
+  // handled by OL's tile grid).
+  _setUpTileTemplateVars(template) {
+    const tv = { extras: {} };
+    const inputs = template.values;
+    for (let i = 0; i < inputs.length; i++) {
+      const el = inputs[i];
+      const type = el.getAttribute('type'),
+        units = el.getAttribute('units'),
+        axis = el.getAttribute('axis'),
+        name = el.getAttribute('name'),
+        position = el.getAttribute('position'),
+        select = el.tagName.toLowerCase() === 'map-select';
+      if (type === 'location' && units === 'tilematrix') {
+        switch (axis) {
+          case 'column':
+            tv.col = name;
+            break;
+          case 'row':
+            tv.row = name;
+            break;
+          case 'longitude':
+          case 'easting':
+            if (position && position.match(/.*?-left/i)) tv.left = name;
+            else if (position && position.match(/.*?-right/i)) tv.right = name;
+            break;
+          case 'latitude':
+          case 'northing':
+            if (position && position.match(/top-.*?/i)) tv.top = name;
+            else if (position && position.match(/bottom-.*?/i)) tv.bottom = name;
+            break;
+          default:
+        }
+      } else if (type === 'zoom') {
+        tv.zoom = name;
+      } else if (select) {
+        tv.extras[name] = () => el.value;
+      } else if (type === 'hidden') {
+        tv.extras[name] = () => el.getAttribute('value');
+      }
+    }
+    return tv;
+  }
+
+  // Substitute a single tile's variables into the tref. `tileCoord` is OL's
+  // `[z, x, y]`; the PCRS corners come from the tile grid (OL's view projection
+  // IS PCRS), so left/right = the extent's west/east easting and top/bottom =
+  // its north/south northing. Port of MapML.js TemplatedTileLayer.getTileUrl +
+  // `_tileMatrixToPCRSPosition`.
+  _tileUrl(tileVars, tileCoord, tileGrid) {
+    const [z, x, y] = tileCoord;
+    const [minX, minY, maxX, maxY] = tileGrid.getTileCoordExtent(tileCoord);
+    const obj = {};
+    if (tileVars.left) obj[tileVars.left] = minX;
+    if (tileVars.right) obj[tileVars.right] = maxX;
+    if (tileVars.top) obj[tileVars.top] = maxY;
+    if (tileVars.bottom) obj[tileVars.bottom] = minY;
+    if (tileVars.col) obj[tileVars.col] = x;
+    if (tileVars.row) obj[tileVars.row] = y;
+    if (tileVars.zoom) obj[tileVars.zoom] = z;
+    for (const name in tileVars.extras) {
+      obj[name] = tileVars.extras[name]();
+    }
+    return this.tref.replace(/{(.*?)}/g, (match, name) =>
+      obj[name] !== undefined ? obj[name] : match
+    );
   }
 
   // Build attribution HTML from the owning layer's `<map-link rel="license">`
