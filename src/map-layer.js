@@ -299,10 +299,10 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   // Resolve a projection mismatch between the layer's content and the map.
-  // Path A (implemented): swap to a `rel=alternate` document in the map's
-  // projection. Path B (deferred to Phase 12 live projection switching):
-  // adopt the layer's projection for the whole map. Ported from MapML.js
-  // layer.js selectAlternateOrChangeProjection.
+  // Path A: swap to a `rel=alternate` document in the map's projection. Path B
+  // (single-layer case): adopt the layer's projection for the whole map, which
+  // the viewer now re-renders live. Ported from MapML.js layer.js
+  // selectAlternateOrChangeProjection.
   selectAlternateOrChangeProjection() {
     const mapml = this.src ? this.shadowRoot : this;
     const mapProjection = this.parentElement.projection;
@@ -343,10 +343,9 @@ export class HTMLLayerElement extends HTMLElement {
       this._suppressSrcReload = false;
       await this._onAdd();
     } else if (cause.mapprojection) {
-      // Path B (deferred to Phase 12 live projection switching): reflect the
-      // layer's projection onto the viewer. The viewer does not yet re-render
-      // on runtime `projection` changes, so this is currently a no-op switch;
-      // Phase 12's projection attributeChangedCallback will complete it.
+      // Path B: reflect the layer's projection onto the viewer, whose
+      // `projection` attributeChangedCallback now re-renders the map in the new
+      // CRS (and re-attaches this layer). Ported from MapML.js layer.js.
       console.log(
         'Changing map projection to match layer: ' + cause.mapprojection
       );
@@ -792,7 +791,7 @@ export class HTMLLayerElement extends HTMLElement {
   // (<map-layer src>) content is read from the shadow root.
   getProjection() {
     let mapml = this.src ? this.shadowRoot : this;
-    let projection = this.parentElement.projection;
+    let projection = this.parentElement?.projection ?? this._viewer?.projection;
     if (mapml?.querySelector('map-meta[name=projection][content]')) {
       projection =
         Util._metaContentToObject(

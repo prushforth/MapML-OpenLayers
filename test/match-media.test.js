@@ -221,6 +221,19 @@ test.describe('viewer.matchMedia — map-projection', () => {
     page
   }) => {
     await gotoFixture(page);
+    // Add a second <map-layer> so the map has more than one layer: live
+    // projection switching (Path B) auto-adopts a LONE mismatched layer's own
+    // CRS (reverting the map), so a single-layer fixture would flip straight
+    // back to OSMTILE. With two layers the switch to CBMTILE sticks (the
+    // OSMTILE layer just becomes disabled), mirroring the real map-projection
+    // experiment.
+    await page.evaluate(() => {
+      const v = document.querySelector('mapml-viewer');
+      const second = document.createElement('map-layer');
+      second.setAttribute('label', 'second');
+      v.appendChild(second);
+    });
+    await page.locator('mapml-viewer').evaluate((m) => m.whenLayersReady());
     await page.evaluate(() => {
       const v = document.querySelector('mapml-viewer');
       const mql = v.matchMedia('(map-projection: osmtile)');
@@ -233,8 +246,8 @@ test.describe('viewer.matchMedia — map-projection', () => {
     const initial = await page.evaluate(() => window.__projState.initial);
     expect(initial).toBe(true);
 
-    // Flip the projection attribute; live re-rendering is deferred (Path B) but
-    // the matcher must observe the `map-projectionchange` event and flip.
+    // Flip the projection attribute; the map re-renders in the new CRS and the
+    // matcher must observe the `map-projectionchange` event and flip.
     await page.evaluate(() => {
       document.querySelector('mapml-viewer').setAttribute('projection', 'CBMTILE');
     });

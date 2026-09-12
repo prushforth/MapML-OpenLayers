@@ -78,7 +78,12 @@ export class HTMLStyleElement extends HTMLElement {
     if (this.styleElement) {
       this.styleElement.remove();
       delete this.styleElement;
-      _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+      // Skip the restyle when the host layer is being torn down (e.g. a live
+      // projection switch re-attaches the layer): it would recreate the feature
+      // layer we're removing and read the detached layer's projection.
+      if (this._stylesheetHost?.isConnected) {
+        _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+      }
     }
   }
 

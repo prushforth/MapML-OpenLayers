@@ -214,7 +214,10 @@ export class HTMLLinkElement extends HTMLElement {
     if (this.link) {
       this.link.remove();
       delete this.link;
-      _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+      // Skip the restyle when the host layer is being torn down (see map-style).
+      if (this._stylesheetHost?.isConnected) {
+        _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+      }
     }
     if (this._layer && this._targetCollection) {
       this._targetCollection.remove(this._layer);

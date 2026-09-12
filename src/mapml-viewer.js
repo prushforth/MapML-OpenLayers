@@ -671,6 +671,10 @@ export class HTMLMapmlViewerElement extends HTMLElement {
       zoom: this.zoom,
       resolutions: mProj.options.resolutions
     });
+    // The MapML projection name currently rendered by the View; the guard in
+    // the `projection` attributeChangedCallback compares against it so setting
+    // the attribute to the same value is a no-op.
+    this._currentProjection = this.projection;
     this._attributionControl = new AttributionControl({ viewer: this });
     this._attributionControl.element.dataset.mapmlCorner = 'bottom-right';
     this._attributionControl.element.dataset.mapmlOrder = '0';
@@ -1035,11 +1039,17 @@ export class HTMLMapmlViewerElement extends HTMLElement {
         this._toggleStatic();
         break;
       case 'projection':
-        // Live projection re-rendering is deferred (Path B), but dispatch the
-        // event so viewer `matchMedia` matchers observing `map-projection`
-        // re-evaluate (ported from MapML.js's `map-projectionchange` dispatch).
-        if (oldValue !== newValue) {
-          this.dispatchEvent(new CustomEvent('map-projectionchange'));
+        // Live projection switch (Path B): rebuild the map in the new CRS.
+        // Guarded by whenProjectionDefined so a custom projection registered
+        // asynchronously (defineCustomProjection) is resolved first. Ported
+        // from MapML.js mapml-viewer.js attributeChangedCallback `case
+        // 'projection'`.
+        if (newValue && newValue !== this._currentProjection) {
+          this.whenProjectionDefined(newValue)
+            .then(() => this._changeProjection(newValue))
+            .catch(() => {
+              throw new Error('Undefined projection: ' + newValue);
+            });
         }
         break;
       case 'featureindex': {
@@ -1239,8 +1249,70 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     this.zoom = this._view.getZoom();
   }
 
-  // Dispatch the `maplocationfound` event (ported from MapML.js's re-dispatch of
-  // Leaflet's `locationfound`). `coords` is a GeolocationCoordinates-like object.
+  // Live projection switch (Path B): rebuild the OpenLayers View in the target
+  // CRS and re-attach every <map-layer> so their tile pyramids rebuild for the
+  // new projection. Ported from MapML.js mapml-viewer.js attributeChangedCallback
+  // `case 'projection'`; because an OL View's projection is immutable we build a
+  // NEW View and `map.setView` it, rather than mutating `map.options.crs` in
+  // place as Leaflet does. This is less fragile than the Leaflet original, which
+  // fights the framework's per-zoom scale compensation (Leaflet #2553).
+  async _changeProjection(newValue) {
+    if (!this._map || newValue === this._currentProjection) return;
+    // Save the current geographic view: lat/lon (EPSG:4326) and the integer
+    // zoom level are projection-independent, so they carry across the change.
+    const lat = this.lat,
+      lon = this.lon,
+      zoom = this.zoom;
+    const mProj = window.M[newValue];
+    const projection = getProjection(mProj);
+    const center = transform([lon, lat], 'EPSG:4326', projection.getCode());
+    const view = new View({
+      projection,
+      center,
+      zoom,
+      resolutions: mProj.options.resolutions
+    });
+    this._map.setView(view);
+    this._view = view;
+    this._currentProjection = newValue;
+    this._lastZoom = Math.round(view.getZoom());
+    // Pause movement announcements while the layers churn through the rebuild.
+    const wasAnnouncing = !!this._announceMovement;
+    if (wasAnnouncing) this._announceMovement.disable();
+    // Re-attach every layer so its tile sources / tile grids rebuild in the new
+    // projection (mirrors MapML.js removeChild/appendChild). A fresh ready
+    // promise per layer lets us await each rebuild (the OL layer records its
+    // readiness in a promise rather than polling like MapML.js's whenReady).
+    const layersReady = [];
+    for (const layer of this.layers) {
+      layer.removeAttribute('disabled');
+      layer._createReadyPromise();
+      const reAttach = this.removeChild(layer);
+      this.appendChild(reAttach);
+      layersReady.push(reAttach.whenReady());
+    }
+    await Promise.allSettled(layersReady);
+    // Single-layer case (e.g. link traversal): adopt the layer's zoom
+    // constraints so zoomTo clamps correctly (matches MapML.js).
+    const layers = this.layers;
+    if (layers.length === 1 && layers[0].extent) {
+      view.setMinZoom(layers[0].extent.zoom.minZoom);
+      view.setMaxZoom(layers[0].extent.zoom.maxZoom);
+    }
+    // Restore the saved view once the layers have settled.
+    this.zoomTo(lat, lon, zoom);
+    if (wasAnnouncing) this._announceMovement.enable();
+    // Rebuild the debug overlay in the new projection (off then on).
+    if (this._debug) for (let i = 0; i < 2; i++) this.toggleDebug();
+    // Reset navigation history to the new projection's coordinate space.
+    this._history?.reset();
+    // Defer until map-extent.disabled has settled (map-layer._validateDisabled
+    // runs on a 0ms timer) so `matchMedia (map-projection: …)` matchers and
+    // Util link-traversal see the final state (ported from MapML.js).
+    setTimeout(() => {
+      this.dispatchEvent(new CustomEvent('map-projectionchange'));
+    }, 0);
+  }
   _fireLocationFound(coords) {
     this.dispatchEvent(
       new CustomEvent('maplocationfound', {

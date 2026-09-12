@@ -664,13 +664,14 @@ still live in per-machine repo memory; this section is the committed state.
 - `disabled` is a READ-ONLY reflected attribute: author writes are overwritten
   by the next `_validateDisabled` (verified by test). Query links participate in
   the cascade purely by bounds/zoom with NO fetch — ideal for hermetic tests.
-- OMITTED vs MapML.js: map-extent `_validateDisabled` does NOT call
-  `_handleChange()` (which in MapML.js add/removes the `_extentLayer` from the
-  map on disable). NOT a gap — the OL port gates rendered CONTENT at the
-  templated-layer level (each layer clears itself on `moveend` when out of view,
-  confirmed by templated-features "layer disabled when panned out" test), so the
-  extent group need not be detached. Layer media-query early-return (`_mql`)
-  still deferred (matchMedia, Phase 10/12).
+- map-extent `_validateDisabled` NOW calls `_handleChange()` (was previously
+  omitted): `this._extentGroup?.setVisible(this.checked && !this.disabled)`, the
+  OL analog of MapML.js add/removing `_extentLayer`. REQUIRED for live projection
+  switching — a projection-MISMATCHED extent otherwise stays visible and draws
+  garbage (`_applyTile` uses `viewer.projection` for the tile grid, so an OSMTILE
+  extent under a CBMTILE view requests OSMTILE URLs at CBMTILE coords). Also
+  routed the `checked` attributeChangedCallback branch through `_handleChange`.
+  Layer media-query early-return (`_mql`) still deferred (matchMedia).
 - Tests: test/disabled-cascade.test.js (7) + fixture disabled-cascade.html — two
   visible CBMTILE `rel=query` extents (east lon −85..−75 / west −125..−115, both
   lat 40..50) over query-response.mapml; ported from MapML.js
@@ -681,3 +682,41 @@ still live in per-machine repo memory; this section is the committed state.
   Also test/templated-features.test.js gained a "layer disabled when panned out
   of bounds" case (port of templatedFeatures.test.js). Projection-mismatch
   branch already covered by custom-projection-disable.test.js.
+
+### Live Projection Switch (Path B) — DONE
+- Setting the viewer `projection` attribute now RE-RENDERS the OL map in the new
+  CRS (was a deferred no-op that only dispatched `map-projectionchange`). Ported
+  from MapML.js mapml-viewer.js attributeChangedCallback `case 'projection'`.
+  `_createMap` stores `this._currentProjection`; the `projection` case calls
+  `whenProjectionDefined(newValue).then(() => this._changeProjection(newValue))`
+  guarded by `newValue !== this._currentProjection`.
+- OL View projection is immutable, so `_changeProjection` builds a NEW View
+  (`new View({projection:getProjection(mProj), center:transform([lon,lat],4326,
+  code), zoom, resolutions})`) and `map.setView(view)` — do NOT mutate in place
+  (less fragile than Leaflet #2553). Controls/attribution/interactions/MapKeyboard
+  and the Map's moveend/history listeners live on the MAP not the View, so they
+  survive setView untouched. Steps: save lat/lon/zoom (projection-independent) →
+  setView → disable AnnounceMovement → re-attach every layer (removeChild/
+  appendChild, after `layer._createReadyPromise()` so the awaited whenReady is
+  fresh — the OL layer stores readiness in a PROMISE, unlike MapML.js's polling,
+  so re-attach alone won't reset it) awaiting `Promise.allSettled` → single-layer
+  case `view.setMinZoom/MaxZoom` from `layers[0].extent.zoom` → `zoomTo` →
+  re-enable AnnounceMovement → `if(_debug) for(i<2) toggleDebug()` →
+  `_history.reset()` → `setTimeout(0)` dispatch `map-projectionchange` (deferred
+  so map-extent.disabled settles first). removeChild/appendChild (NOT `_reload`)
+  is required so inline `<map-extent>`/`<map-link>` children rebuild tile grids.
+- SINGLE-LAYER AUTO-NEGOTIATION: a LONE `<map-layer>` whose CRS ≠ the map's makes
+  map-layer `selectAlternateOrChangeProjection` Path B revert the whole map to
+  the layer's own CRS (MapML.js-faithful; terminates after 1 bounce). So flipping
+  a single-OSMTILE-layer map to CBMTILE flips straight back; the real
+  map-projection experiment has TWO layers so CBMTILE sticks + the OSMTILE layer
+  disables. The match-media map-projection test appends a 2nd `<map-layer>`
+  before flipping for this reason.
+- Tests: test/projection-switch.test.js (7) + fixture projection-switch.html
+  (OSMTILE + CBMTILE tile layers, tiles routed to a 1×1 png): view code flips
+  EPSG:3857↔EPSG:3978, center/zoom preserved, matching layer enabled / mismatched
+  disabled + its extent group hidden, matchMedia `(map-projection: …)` flips,
+  switch-back restores state.
+- NEXT: the `media=` attribute slice lets the experiment's
+  `data-media="(map-projection: CBMTILE)"` auto-hide the non-matching layer
+  (replacing the demo's manual JS `hideLayer`).

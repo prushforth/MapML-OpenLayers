@@ -61,7 +61,7 @@ export class HTMLExtentElement extends HTMLElement {
       return;
     }
     if (name === 'checked') {
-      this._extentGroup?.setVisible(this.checked);
+      this._handleChange();
     } else if (name === 'hidden') {
       // `hidden` toggles this extent's presence as a sublayer in the layer
       // control; rebuild it. Ported from MapML.js map-extent.js.
@@ -332,7 +332,18 @@ export class HTMLExtentElement extends HTMLElement {
       this.disabled = false;
     }
     this.toggleLayerControlDisabled();
+    this._handleChange();
     return this.disabled;
+  }
+
+  // Show or hide this extent's rendered content: it renders only when checked
+  // AND not disabled (e.g. its CRS matches the map projection). Ported from
+  // MapML.js map-extent.js `_handleChange`, which adds/removes `_extentLayer`
+  // from the parent layer group; the OL analog toggles the group's visibility
+  // so a projection-mismatched extent stops rendering after a live projection
+  // switch instead of drawing reprojected tiles.
+  _handleChange() {
+    this._extentGroup?.setVisible(this.checked && !this.disabled);
   }
 
   // Disable/italicize the extent's layer-control sub-fieldset based on
