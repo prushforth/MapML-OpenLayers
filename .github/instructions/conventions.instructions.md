@@ -650,3 +650,34 @@ still live in per-machine repo memory; this section is the committed state.
   `<map-style media>` TODO already noted in map-style.js) — register a
   `viewer.matchMedia(mediaAttr)` matcher per element, toggle its
   visibility/inclusion on `change`. That's the slice this API was staged for.
+
+### Disabled cascade (layer → extent → link) — VALIDATED + tests ported
+- The a11y "disabled" state (a layer-control STYLE — italic label + disabled
+  checkbox — more than a functional state) cascades bottom-up and is COMPLETE:
+  `map-link.isVisible()` (disabled? / has `_templateVars`? / bounds.overlaps +
+  zoom in range) → `map-extent._validateDisabled()` (`!_projectionMatch()` OR
+  every template link invisible ⇒ extent `disabled`) →
+  `map-layer._validateDisabled()` (every extent AND inline MapFeatureLayer/
+  MapTileLayer sublayer disabled, count===total && !=0 ⇒ layer `disabled`).
+  Deferred `setTimeout(0)`, wired to map `moveend`; `toggleLayerControlDisabled`
+  italicizes labels/opacity/style/select + disables checkbox+slider.
+- `disabled` is a READ-ONLY reflected attribute: author writes are overwritten
+  by the next `_validateDisabled` (verified by test). Query links participate in
+  the cascade purely by bounds/zoom with NO fetch — ideal for hermetic tests.
+- OMITTED vs MapML.js: map-extent `_validateDisabled` does NOT call
+  `_handleChange()` (which in MapML.js add/removes the `_extentLayer` from the
+  map on disable). NOT a gap — the OL port gates rendered CONTENT at the
+  templated-layer level (each layer clears itself on `moveend` when out of view,
+  confirmed by templated-features "layer disabled when panned out" test), so the
+  extent group need not be detached. Layer media-query early-return (`_mql`)
+  still deferred (matchMedia, Phase 10/12).
+- Tests: test/disabled-cascade.test.js (7) + fixture disabled-cascade.html — two
+  visible CBMTILE `rel=query` extents (east lon −85..−75 / west −125..−115, both
+  lat 40..50) over query-response.mapml; ported from MapML.js
+  multipleExtents.test.js (individual-extent + whole-layer disable, font-style
+  italic) + map-link.test.js (queryable out-of-bounds) + layerAttributes.test.js
+  (author disabled reset on move). Known-good views: both in ⇒ (45,−100,z1);
+  east-only ⇒ (45,−80,z4); west-only ⇒ (45,−120,z4); neither ⇒ (45,20,z4).
+  Also test/templated-features.test.js gained a "layer disabled when panned out
+  of bounds" case (port of templatedFeatures.test.js). Projection-mismatch
+  branch already covered by custom-projection-disable.test.js.

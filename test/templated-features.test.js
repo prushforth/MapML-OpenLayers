@@ -135,3 +135,56 @@ test('panning outside the extent clears the features; returning re-fetches them'
   });
   expect(restored).toBe(3);
 });
+
+test('the layer is disabled when panned out of the extent bounds', async ({
+  page
+}) => {
+  // Ported from MapML.js templatedFeatures.test.js "templated features disabled
+  // when panned out of bounds": the cascade map-link.isVisible() (bounds miss)
+  // -> map-extent._validateDisabled() -> map-layer._validateDisabled() must
+  // reflect `disabled` on the layer AND disable its layer-control checkbox.
+  await page.evaluate(() => {
+    const viewer = document.querySelector('mapml-viewer');
+    const crs = window.M[viewer.projection];
+    const p = crs.project({ lng: -140, lat: 45 });
+    viewer.map.getView().setCenter([p.x, p.y]);
+  });
+  await page.waitForFunction(() =>
+    document.querySelector('map-layer').hasAttribute('disabled')
+  );
+  const outOfBounds = await page.evaluate(() => {
+    const layer = document.querySelector('map-layer');
+    const extent = layer.querySelector('map-extent');
+    const link = layer.querySelector('map-link[rel=features]');
+    return {
+      layerDisabled: layer.disabled,
+      layerCheckboxDisabled: layer._layerControlCheckbox.disabled,
+      extentDisabled: extent.disabled,
+      linkVisible: link.isVisible()
+    };
+  });
+  expect(outOfBounds.linkVisible).toBe(false);
+  expect(outOfBounds.extentDisabled).toBe(true);
+  expect(outOfBounds.layerDisabled).toBe(true);
+  expect(outOfBounds.layerCheckboxDisabled).toBe(true);
+
+  // Pan back over the extent — the whole cascade re-enables.
+  await page.evaluate(() => {
+    const viewer = document.querySelector('mapml-viewer');
+    const crs = window.M[viewer.projection];
+    const p = crs.project({ lng: -75.2202344, lat: 45.505204 });
+    viewer.map.getView().setCenter([p.x, p.y]);
+  });
+  await page.waitForFunction(
+    () => !document.querySelector('map-layer').hasAttribute('disabled')
+  );
+  const backInBounds = await page.evaluate(() => {
+    const layer = document.querySelector('map-layer');
+    return {
+      layerDisabled: layer.disabled,
+      extentDisabled: layer.querySelector('map-extent').disabled
+    };
+  });
+  expect(backInBounds.extentDisabled).toBe(false);
+  expect(backInBounds.layerDisabled).toBe(false);
+});
