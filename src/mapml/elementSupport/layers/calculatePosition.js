@@ -86,3 +86,45 @@ export function calculatePosition(element) {
   // Element not found (shouldn't happen in normal usage)
   return 0;
 }
+
+// MapML content layers carry NO explicit zIndex, so an ol/layer/Group renders
+// its children in collection order (OL fills undefined leaf zIndex with the
+// group's, all landing at 0, then a stable sort preserves collection order).
+// To keep render order == document order, sublayers must be held in the
+// collection in DOM order. These helpers do that WITHOUT storing a fixed
+// numeric position: each member carries a `_getPos()` closure that recomputes
+// its owner element's DOM position on demand, so a later DOM reorder (which
+// shifts siblings' positions) re-sorts correctly.
+
+// Insert `layer` into `collection` at the slot dictated by its live DOM
+// position (`getPos`), before the first existing member with a greater
+// position. Painter's model: lower position (earlier in document) renders
+// first / underneath.
+export function insertByPosition(collection, layer, getPos) {
+  layer._getPos = getPos;
+  const pos = getPos();
+  const arr = collection.getArray();
+  let insertAt = arr.length;
+  for (let i = 0; i < arr.length; i++) {
+    const other = arr[i]._getPos;
+    if (other && other() > pos) {
+      insertAt = i;
+      break;
+    }
+  }
+  collection.insertAt(insertAt, layer);
+}
+
+// Re-sort `collection` so its members follow their live DOM positions again,
+// after a drag-reorder relocated the owning elements (their `_getPos` closures
+// now report new positions). No-op when already ordered.
+export function resortByPosition(collection) {
+  const current = collection.getArray();
+  const sorted = current
+    .slice()
+    .sort((a, b) => (a._getPos ? a._getPos() : 0) - (b._getPos ? b._getPos() : 0));
+  const changed = sorted.some((l, i) => l !== current[i]);
+  if (!changed) return;
+  for (const l of sorted) collection.remove(l);
+  for (const l of sorted) collection.push(l);
+}

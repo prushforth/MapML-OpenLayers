@@ -59,7 +59,6 @@ export class TemplatedFeaturesOrTilesLayer {
     // (tile-run, feature-run, tile-run…) keeps DOM z-order. This is the OL
     // analog of MapML.js's TemplatedFeaturesOrTilesLayer (a Leaflet LayerGroup).
     this._group = new LayerGroup({ layers: [] });
-    this._group.setZIndex(options.zIndex);
     // Author <map-style>/<map-link rel=stylesheet> contributions grafted with
     // the response, replayed into every feature sub-layer (present and future).
     this._styleContributors = [];

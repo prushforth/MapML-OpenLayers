@@ -22,6 +22,7 @@ import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesO
 import { TemplatedPMTilesLayer } from './mapml/layers/TemplatedPMTilesLayer.js';
 import { _renderStylesTarget } from './map-style.js';
 import { nextControlId } from './mapml/elementSupport/layers/layerControlUtils.js';
+import { insertByPosition } from './mapml/elementSupport/layers/calculatePosition.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 
@@ -135,6 +136,15 @@ export class HTMLLinkElement extends HTMLElement {
   }
 
   connectedCallback() {
+    // Skip re-init while a layer-control drag-reorder relocates the owning
+    // layer or extent (their subtree moves as a unit). Ported from MapML.js
+    // map-link.js.
+    if (
+      this.getLayerEl()?.hasAttribute('data-moving') ||
+      this.closest('map-extent')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     this._hasConnected = true;
     this._viewer = Util.getClosest(this, 'mapml-viewer');
     this._extent = this.closest('map-extent');
@@ -202,6 +212,15 @@ export class HTMLLinkElement extends HTMLElement {
   }
 
   disconnectedCallback() {
+    // Skip teardown while a drag-reorder relocates the owning layer/extent
+    // (see connectedCallback). Ported from MapML.js map-link.js.
+    if (
+      this.getLayerEl()?.hasAttribute('data-moving') ||
+      this._extent?.hasAttribute('data-moving') ||
+      this.closest('map-extent')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     if (this._featuresLayer) {
       this._featuresLayer.destroy();
       this._featuresLayer = null;
@@ -467,11 +486,11 @@ export class HTMLLinkElement extends HTMLElement {
       ];
     }
     this._layer = new TileLayer(layerOptions);
-    // Render order is driven by zIndex, mirroring MapML.js's `zIndex: this.zIndex`.
-    this._layer.setZIndex(this.zIndex);
-    // Nest inside the extent's ol/layer/Group (in DOM order), not the map root.
+    // No explicit zIndex: renders in the extent group's collection order (see
+    // map-extent.getLayerGroup); insert at this link's DOM-order slot among the
+    // extent's renderable links.
     this._targetCollection = this._extent.getLayerGroup().getLayers();
-    this._targetCollection.push(this._layer);
+    insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
   }
 
   // `rel="tile"` VECTOR flavours — `type="application/pmtiles"` (a pmtiles
@@ -533,9 +552,8 @@ export class HTMLLinkElement extends HTMLElement {
     }
     this._pmtilesLayer = new TemplatedPMTilesLayer(this._templateVars, options);
     this._layer = this._pmtilesLayer.getLayer();
-    this._layer.setZIndex(this.zIndex);
     this._targetCollection = this._extent.getLayerGroup().getLayers();
-    this._targetCollection.push(this._layer);
+    insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
   }
 
   // Locate the sibling `application/vnd.maplibre-style+json` stylesheet link a
@@ -626,9 +644,8 @@ export class HTMLLinkElement extends HTMLElement {
       ];
     }
     this._layer = new ImageLayer(layerOptions);
-    this._layer.setZIndex(this.zIndex);
     this._targetCollection = this._extent.getLayerGroup().getLayers();
-    this._targetCollection.push(this._layer);
+    insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
   }
 
   // `rel="features"` — a templated vector-feature layer. Ported from MapML.js
@@ -677,7 +694,7 @@ export class HTMLLinkElement extends HTMLElement {
     );
     this._layer = this._featuresLayer.getLayer();
     this._targetCollection = this._extent.getLayerGroup().getLayers();
-    this._targetCollection.push(this._layer);
+    insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
   }
 
   // The TemplatedFeaturesOrTilesLayer controller for a rel=features link. It

@@ -108,6 +108,15 @@ export class HTMLFeatureElement extends HTMLElement {
   }
 
   async connectedCallback() {
+    // Skip re-init while a layer-control drag-reorder relocates the owning
+    // layer or extent (their subtree moves as a unit). Ported from MapML.js
+    // map-feature.js.
+    if (
+      this.getLayerEl()?.hasAttribute('data-moving') ||
+      this.closest('map-extent')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     this._hasConnected = true;
     // Resolve the owning element: a light-DOM <map-layer>, or — when this
     // feature was grafted into a <map-link rel=features> shadow root — the
@@ -164,11 +173,10 @@ export class HTMLFeatureElement extends HTMLElement {
         projection: this._viewer.projection,
         mapEl: this._viewer
       });
-      // OL flattens nested groups and sorts leaf layers by their OWN zIndex, so
-      // the run's zIndex must be the owning link's position among the extent's
-      // renderable links (not the run's position within the templated response),
-      // else it sorts below sibling <map-link rel=tile> layers.
-      featureLayer.setZIndex(this._parentEl.zIndex ?? this.position);
+      // No explicit zIndex: the run renders in the controller group's
+      // collection order (runs are registered in DOM/parse order), so it
+      // interleaves correctly with sibling tile runs without a leaf zIndex
+      // leaking into OL's global flat sort.
       registry.set(this.position, { layer: featureLayer, count: 1 });
       controller.addLayer(featureLayer);
       return featureLayer;
@@ -179,6 +187,14 @@ export class HTMLFeatureElement extends HTMLElement {
   }
 
   disconnectedCallback() {
+    // Skip teardown while a drag-reorder relocates the owning layer/extent
+    // (see connectedCallback). Ported from MapML.js map-feature.js.
+    if (
+      this.getLayerEl()?.hasAttribute('data-moving') ||
+      this.closest('map-extent')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     if (this._featureLayer && this._olFeature) {
       this.removeFeature(this._featureLayer);
     }

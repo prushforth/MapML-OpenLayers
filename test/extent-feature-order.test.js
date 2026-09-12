@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test';
 /**
  * Within one `<map-layer>`, a `<map-extent>` (tile) followed by `<map-feature>`s
  * must render in document order: the tile layer beneath, the features above.
- * OL orders sibling layers in a group by zIndex, so the feature layer's zIndex
- * must exceed the extent group's. Regression for the canada.mapml case where
- * features drew under the extent.
+ * MapML content layers carry no explicit zIndex, so OL orders sibling layers in
+ * a group by collection order, which is kept in document order. Regression for
+ * the canada.mapml case where features drew under the extent.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -21,14 +21,18 @@ test.beforeEach(async ({ page }) => {
 test('features render above a preceding extent (document order)', async ({
   page
 }) => {
-  const { featureZ, extentZ } = await page.evaluate(() => {
+  // Content layers carry no explicit zIndex; render order is the layer group's
+  // collection order. The feature layer must come AFTER the extent group so it
+  // renders on top.
+  const { extentIndex, featureIndex } = await page.evaluate(() => {
     const layer = document.querySelector('#mix');
     const extent = layer.querySelector('map-extent');
+    const arr = layer._layerGroup.getLayers().getArray();
     return {
-      featureZ: layer._mapmlvectors.getZIndex(),
-      extentZ: extent._extentGroup.getZIndex()
+      extentIndex: arr.indexOf(extent._extentGroup),
+      featureIndex: arr.indexOf(layer._mapmlvectors)
     };
   });
-  expect(extentZ).toBe(1);
-  expect(featureZ).toBeGreaterThan(extentZ);
+  expect(extentIndex).toBeGreaterThanOrEqual(0);
+  expect(featureIndex).toBeGreaterThan(extentIndex);
 });

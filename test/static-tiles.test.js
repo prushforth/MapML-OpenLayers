@@ -40,27 +40,23 @@ test('each run becomes one sub-layer, z-ordered by document position', async ({
             : l.getLayers
               ? 'extent'
               : 'other',
-        zIndex: l.getZIndex(),
         tileCount: l._mapTiles ? l._mapTiles.length : undefined,
         featureCount: l._features ? l._features.length : undefined
-      }))
-      .sort((a, b) => a.zIndex - b.zIndex);
+      }));
   });
   expect(layers).toHaveLength(4);
+  // Content layers carry no explicit zIndex; render order is the layer group's
+  // collection order, kept in DOM/document position order.
   // position 1: first <map-tile> run (2 tiles)
   expect(layers[0].kind).toBe('tile');
-  expect(layers[0].zIndex).toBe(1);
   expect(layers[0].tileCount).toBe(2);
   // position 2: <map-feature> run (2 features)
   expect(layers[1].kind).toBe('feature');
-  expect(layers[1].zIndex).toBe(2);
   expect(layers[1].featureCount).toBe(2);
   // position 3: <map-extent> (templated tile group)
   expect(layers[2].kind).toBe('extent');
-  expect(layers[2].zIndex).toBe(3);
   // position 4: trailing <map-tile> run (1 tile)
   expect(layers[3].kind).toBe('tile');
-  expect(layers[3].zIndex).toBe(4);
   expect(layers[3].tileCount).toBe(1);
 });
 

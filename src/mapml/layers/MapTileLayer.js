@@ -65,9 +65,6 @@ export class MapTileLayer extends TileLayer {
       const mapTile = this._tileMap[`${x}:${y}:${this._nativeZoom}`];
       return mapTile ? mapTile.src : undefined;
     });
-    if (options.zIndex !== undefined) {
-      this.setZIndex(options.zIndex);
-    }
     this._updateBounds();
   }
 

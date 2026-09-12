@@ -11,7 +11,11 @@
 /* global M */
 import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
-import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
+import {
+  calculatePosition,
+  insertByPosition,
+  resortByPosition
+} from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
 import { Util } from './mapml/utils/Util.js';
@@ -218,6 +222,10 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   async connectedCallback() {
+    // A layer-control drag-reorder relocates this element in the DOM (firing
+    // disconnect/connect); `data-moving` marks that transient move so we skip
+    // the full teardown/rebuild. Ported from MapML.js layer.js.
+    if (this.hasAttribute('data-moving')) return;
     this._viewer = this.closest('mapml-viewer');
     if (!this._viewer) {
       return;
@@ -235,6 +243,10 @@ export class HTMLLayerElement extends HTMLElement {
     // from MapML.js layer.js `_onAdd`.
     this._setUpChangeStyleListener();
     await this._onAdd();
+  }
+
+  getMapEl() {
+    return this._viewer || this.closest('mapml-viewer');
   }
 
   _setUpChangeStyleListener() {
@@ -471,6 +483,9 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   disconnectedCallback() {
+    // Skip teardown while a drag-reorder is relocating this element (see
+    // connectedCallback). Ported from MapML.js layer.js.
+    if (this.hasAttribute('data-moving')) return;
     // Tear the layer's content fully down (incl. clearing the grafted shadow
     // root) so a later reconnect reloads cleanly. Ported from MapML.js
     // layer.js disconnectedCallback -> _onRemove; the lighter cleanup this
@@ -500,8 +515,49 @@ export class HTMLLayerElement extends HTMLElement {
       visible: this.checked,
       opacity: this._opacity
     });
-    this._viewer.map.addLayer(this._layerGroup);
+    this._addLayerGroupInOrder();
     return this._layerGroup;
+  }
+
+  // Insert the group into the map's layer collection at this <map-layer>'s
+  // document-order slot among its sibling layer groups, instead of appending.
+  // OL breaks zIndex ties by collection order (stable sort of the flattened
+  // layerStatesArray), and sibling <map-extent>/feature sublayers carry
+  // tie-ing layer-local zIndex values, so a group appended at the end would
+  // render ABOVE later-DOM layers — e.g. features drawn under images after a
+  // media toggle removes and re-adds the image layer. This is the OL analog of
+  // MapML.js layer.js `_onAdd` re-setting every sibling's zIndex to its DOM
+  // index on each add. Non-<map-layer> layers (debug/query) are skipped: they
+  // carry high explicit zIndex and sort above regardless of collection slot.
+  _addLayerGroupInOrder() {
+    const map = this._viewer.map;
+    const collection = map.getLayers();
+    const arr = collection.getArray();
+    const siblings = this._viewer.layers;
+    const myIndex = siblings.indexOf(this);
+    let insertAt = arr.length;
+    for (let i = 0; i < arr.length; i++) {
+      const owner = siblings.find(
+        (s) => s !== this && s._layerGroup === arr[i]
+      );
+      if (owner && siblings.indexOf(owner) > myIndex) {
+        insertAt = i;
+        break;
+      }
+    }
+    collection.insertAt(insertAt, this._layerGroup);
+  }
+
+  // Re-sort this layer's group collection so every sublayer (extent groups,
+  // the feature layer, tile runs) follows the current DOM order of its owning
+  // element. Content layers carry no zIndex, so collection order IS render
+  // order; each sublayer's `_getPos` closure recomputes its live DOM position,
+  // so this picks up a drag/DOM reorder of the `<map-extent>` sublayers.
+  // Called by the layer-control drag-reorder commit after it rewrites the DOM.
+  _reorderExtentGroups() {
+    const collection = this._layerGroup?.getLayers();
+    if (!collection) return;
+    resortByPosition(collection);
   }
 
   // Lazily create the layer's static-feature vector layer (the `_mapmlvectors`
@@ -516,16 +572,19 @@ export class HTMLLayerElement extends HTMLElement {
       projection: this.getProjection(),
       mapEl: this._viewer
     });
-    // z-order the feature layer by its <map-feature>'s document position so it
-    // renders above/below sibling <map-extent> tile layers in DOM order
-    // (mirrors map-extent's `setZIndex(this.position)`). All features share one
-    // layer, so the first feature's position stands in for the run.
+    // No explicit zIndex: insert the feature layer at its DOM-order slot in the
+    // layer group so it interleaves correctly with sibling <map-extent> /
+    // <map-tile> sublayers (painter's model, earlier document position
+    // underneath). Position is recomputed live from the first <map-feature>.
     const content = this.src ? this.shadowRoot : this;
-    const firstFeature = content?.querySelector('map-feature');
-    if (firstFeature) {
-      this._mapmlvectors.setZIndex(calculatePosition(firstFeature));
-    }
-    this.getLayerGroup().getLayers().push(this._mapmlvectors);
+    insertByPosition(
+      this.getLayerGroup().getLayers(),
+      this._mapmlvectors,
+      () => {
+        const first = content?.querySelector('map-feature');
+        return first ? calculatePosition(first) : 0;
+      }
+    );
     return this._mapmlvectors;
   }
 

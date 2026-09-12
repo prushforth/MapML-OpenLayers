@@ -8,14 +8,17 @@
  */
 import {
   nextControlId,
-  settingsControlSvg
+  settingsControlSvg,
+  enableLayerControlReorder
 } from '../layers/layerControlUtils.js';
+import { Util } from '../../utils/Util.js';
 
 export function createLayerControlForExtent(extentEl, locale) {
   const fieldset = document.createElement('fieldset');
   fieldset.className = 'mapml-layer-extent';
   fieldset.setAttribute('aria-grabbed', 'false');
-  // Back-reference used by the layer-control context menu (Zoom/Copy Extent).
+  // Back-reference used by the layer-control context menu (Zoom/Copy Extent)
+  // and by the drag-reorder commit (maps a control row back to its element).
   fieldset._layerControlElement = extentEl;
 
   const properties = document.createElement('div');
@@ -133,6 +136,31 @@ export function createLayerControlForExtent(extentEl, locale) {
 
   // Reflect current disabled state onto the freshly built controls.
   extentEl.toggleLayerControlDisabled?.();
+
+  // Drag-to-reorder this sub-layer among its siblings. `stopPropagation` keeps
+  // the parent layer row from also starting a drag. On drop the reordered rows
+  // drive the DOM order of the `<map-extent>` elements and the OL extent-group
+  // order (render stacking). Ported from MapML.js createLayerControlForExtent.js.
+  enableLayerControlReorder(fieldset, {
+    mapEl: extentEl.getMapEl(),
+    stopPropagation: true,
+    commit: (controls) => {
+      const layerEl = Util.getClosest(extentEl, 'map-layer');
+      const node = layerEl.src ? layerEl.shadowRoot : layerEl;
+      for (const row of controls.children) {
+        const ext = row._layerControlElement;
+        if (!ext) continue;
+        // `data-moving` suppresses the disconnect/connect teardown while the
+        // element is relocated (MapML.js map-extent.js guard).
+        ext.setAttribute('data-moving', '');
+        node.append(ext);
+        ext.removeAttribute('data-moving');
+      }
+      // Bring the OL extent-group collection into the new DOM order; render
+      // stacking follows collection order (content layers carry no zIndex).
+      layerEl._reorderExtentGroups();
+    }
+  });
 
   return fieldset;
 }

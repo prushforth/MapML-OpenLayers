@@ -235,6 +235,14 @@ button.mapml-button:disabled,
   user-select: none;
 }
 
+/* While a layer/extent row is being dragged to reorder, show the row-resize
+   cursor over the draggable container and its contents. Ported from MapML.js
+   mapml.css. */
+.mapml-draggable,
+.mapml-draggable * {
+  cursor: row-resize;
+}
+
 /* A <details> toggles when its <summary> is clicked, but the <map-select>
    summary wraps its name in a <label> (for/aria association with the <select>).
    <label> is "interactive content" in the HTML spec: clicking it runs the

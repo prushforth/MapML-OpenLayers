@@ -8,13 +8,18 @@
  * sublayers. Legend links, alternate styles, disabled state and drag-reorder
  * are deferred.
  */
-import { nextControlId, settingsControlSvg } from './layerControlUtils.js';
+import {
+  nextControlId,
+  settingsControlSvg,
+  enableLayerControlReorder
+} from './layerControlUtils.js';
 
 export function createLayerControlForLayer(layerEl, locale) {
   const fieldset = document.createElement('fieldset');
   fieldset.className = 'mapml-layer-item';
   fieldset.setAttribute('aria-grabbed', 'false');
-  // Back-reference used by the layer-control context menu (Zoom/Copy Layer).
+  // Back-reference used by the layer-control context menu (Zoom/Copy Layer)
+  // and by the drag-reorder commit (maps a control row back to its element).
   fieldset._layerControlElement = layerEl;
 
   const properties = document.createElement('div');
@@ -160,6 +165,30 @@ export function createLayerControlForLayer(layerEl, locale) {
   // Reflect the current disabled state onto the freshly built controls (the
   // control is rebuilt on every `mapml:layerschanged`, so re-apply here).
   layerEl.toggleLayerControlDisabled?.();
+
+  // Drag-to-reorder this layer among its siblings. On drop the reordered
+  // control rows drive the DOM order of the `<map-layer>` elements and the OL
+  // layer-collection order (render stacking). Ported from MapML.js
+  // createLayerControlForLayer.js.
+  enableLayerControlReorder(fieldset, {
+    mapEl: layerEl.getMapEl(),
+    commit: (controls) => {
+      const mapEl = layerEl.getMapEl();
+      // Re-order the <map-layer> elements to match the new control order.
+      // `data-moving` suppresses the disconnect/connect teardown+rebuild while
+      // the element is relocated (MapML.js layer.js guard).
+      for (const row of controls.children) {
+        const el = row._layerControlElement;
+        if (!el) continue;
+        el.setAttribute('data-moving', '');
+        mapEl.insertAdjacentElement('beforeend', el);
+        el.removeAttribute('data-moving');
+      }
+      // Bring the OL layer collection into the new DOM order so rendering
+      // stacking follows (OL breaks z-index ties by collection order).
+      mapEl._reorderLayerGroups();
+    }
+  });
 
   return fieldset;
 }

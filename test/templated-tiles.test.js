@@ -54,23 +54,21 @@ test('the group holds one sub-layer per run in DOM z-order', async ({
       .map((l) => ({
         // MapTileLayer duck-types via _mapTiles; MapFeatureLayer via _features
         kind: l._mapTiles ? 'tile' : l._features ? 'feature' : 'other',
-        zIndex: l.getZIndex(),
         tileCount: l._mapTiles ? l._mapTiles.length : undefined,
         featureCount: l._features ? l._features.length : undefined
       }));
   });
   expect(layers).toHaveLength(3);
+  // Content layers carry no explicit zIndex; render order is the group's
+  // collection order, kept in DOM/parse order.
   // position 1: first <map-tile> run (2 tiles)
   expect(layers[0].kind).toBe('tile');
-  expect(layers[0].zIndex).toBe(1);
   expect(layers[0].tileCount).toBe(2);
   // position 2: <map-feature> run (2 features)
   expect(layers[1].kind).toBe('feature');
-  expect(layers[1].zIndex).toBe(2);
   expect(layers[1].featureCount).toBe(2);
   // position 3: trailing <map-tile> run (1 tile)
   expect(layers[2].kind).toBe('tile');
-  expect(layers[2].zIndex).toBe(3);
   expect(layers[2].tileCount).toBe(1);
 });
 

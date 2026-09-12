@@ -1221,6 +1221,31 @@ export class HTMLMapmlViewerElement extends HTMLElement {
     }
   }
 
+  // Permute the map's layer collection so the `<map-layer>` groups follow the
+  // current DOM order of the `<map-layer>` elements. OpenLayers breaks z-index
+  // ties by collection order (a stable sort of the flattened states array), so
+  // this is what makes a drag-reordered layer stack actually re-render. Any
+  // non-`<map-layer>` layers (debug/query overlays) carry high explicit z-index
+  // and keep their collection slots so their relative order is untouched.
+  // Called by the layer-control drag-reorder commit after it rewrites the DOM.
+  _reorderLayerGroups() {
+    const collection = this._map?.getLayers();
+    if (!collection) return;
+    const arr = collection.getArray();
+    const domGroups = this.layers
+      .map((l) => l._layerGroup)
+      .filter((g) => g && arr.includes(g));
+    // Collection indices currently occupied by the map-layer groups, ascending.
+    const slots = [];
+    arr.forEach((layer, i) => {
+      if (domGroups.includes(layer)) slots.push(i);
+    });
+    // Remove all groups, then re-insert them (in DOM order) at those same slots
+    // so the interleaving with any overlay layers is preserved.
+    for (const g of domGroups) collection.remove(g);
+    domGroups.forEach((g, k) => collection.insertAt(slots[k], g));
+  }
+
   // Recentre + zoom the map on a lon/lat (EPSG:4326) location. Ported from
   // MapML.js mapml-viewer.js `zoomTo`; used by feature link traversal
   // (Util._handleLink) for hash "pan-to" links.

@@ -17,7 +17,10 @@
  */
 /* global M */
 import { Util } from './mapml/utils/Util.js';
-import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
+import {
+  calculatePosition,
+  insertByPosition
+} from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
@@ -119,6 +122,14 @@ export class HTMLTileElement extends HTMLElement {
   }
 
   async connectedCallback() {
+    // Skip re-init while a layer-control drag-reorder relocates the owning
+    // layer or extent (their subtree moves as a unit). Ported from MapML.js.
+    if (
+      this.getLayerEl()?.hasAttribute('data-moving') ||
+      this.closest('map-extent')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     this._initialZoom = this.hasAttribute('zoom')
       ? +this.getAttribute('zoom')
       : this.getMapEl()?.zoom ?? 0;
@@ -136,6 +147,14 @@ export class HTMLTileElement extends HTMLElement {
   }
 
   disconnectedCallback() {
+    // Skip teardown while a drag-reorder relocates the owning layer/extent
+    // (see connectedCallback). Ported from MapML.js.
+    if (
+      this.getLayerEl()?.hasAttribute('data-moving') ||
+      this.closest('map-extent')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     // Decrement the owning element's layer registry for this position (captured
     // at connect time, since parentNode is already null here).
     const position = this._registryPosition ?? this.position;
@@ -238,7 +257,11 @@ export class HTMLTileElement extends HTMLElement {
       if (!parent._layerRegistry) parent._layerRegistry = new Map();
       return {
         registry: parent._layerRegistry,
-        add: (l) => group.getLayers().push(l),
+        // Insert the run's tile layer at its DOM-order slot (content layers
+        // carry no zIndex; collection order == render order). Position is
+        // recomputed live from this <map-tile>.
+        add: (l) =>
+          insertByPosition(group.getLayers(), l, () => this.position),
         remove: (l) => group.getLayers().remove(l)
       };
     }

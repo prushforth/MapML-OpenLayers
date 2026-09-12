@@ -10,7 +10,10 @@
  */
 /* global M */
 import LayerGroup from 'ol/layer/Group.js';
-import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
+import {
+  calculatePosition,
+  insertByPosition
+} from './mapml/elementSupport/layers/calculatePosition.js';
 import { createLayerControlForExtent } from './mapml/elementSupport/extents/createLayerControlForExtent.js';
 import { Util } from './mapml/utils/Util.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
@@ -147,6 +150,14 @@ export class HTMLExtentElement extends HTMLElement {
   }
 
   async connectedCallback() {
+    // Skip re-init when this extent (or its parent layer) is being relocated by
+    // a layer-control drag-reorder. Ported from MapML.js map-extent.js.
+    if (
+      this.hasAttribute('data-moving') ||
+      Util.getClosest(this, 'map-layer')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     this._viewer = Util.getClosest(this, 'mapml-viewer');
     if (!this._viewer) {
       return;
@@ -161,6 +172,14 @@ export class HTMLExtentElement extends HTMLElement {
   }
 
   disconnectedCallback() {
+    // Skip teardown while a drag-reorder relocates this extent or its parent
+    // layer (see connectedCallback). Ported from MapML.js map-extent.js.
+    if (
+      this.hasAttribute('data-moving') ||
+      Util.getClosest(this, 'map-layer')?.hasAttribute('data-moving')
+    ) {
+      return;
+    }
     if (this._extentGroup && this._parentCollection) {
       this._parentCollection.remove(this._extentGroup);
     }
@@ -172,6 +191,15 @@ export class HTMLExtentElement extends HTMLElement {
   // Live list of the child <map-input> elements declaring tref variables.
   getInputs() {
     return Array.from(this.querySelectorAll(':scope > map-input'));
+  }
+
+  // Ancestor accessors (ported from MapML.js map-extent.js). Cross the shadow
+  // boundary for grafted (remote <map-layer src>) extents.
+  getMapEl() {
+    return Util.getClosest(this, 'mapml-viewer,map[is=web-map]');
+  }
+  getLayerEl() {
+    return Util.getClosest(this, 'map-layer,layer-');
   }
 
   // Resolve a <map-meta name=extent|zoom|cs> for this extent: its own child
@@ -392,10 +420,17 @@ export class HTMLExtentElement extends HTMLElement {
       visible: this.checked,
       opacity: this._opacity
     });
-    // Render order is driven by zIndex (DOM position), mirroring MapML.js's
-    // `zIndex: this.position` / `_extentLayer.setZIndex(this.position)`.
-    this._extentGroup.setZIndex(this.position);
-    this._parentCollection.push(this._extentGroup);
+    // No explicit zIndex: MapML content layers render in ol/layer/Group
+    // nesting + collection order. Insert this extent's group at its DOM-order
+    // slot among sibling sublayers (a later drag/DOM reorder re-sorts via
+    // _reorderExtentGroups), so document order == render order (painter's:
+    // earlier extent underneath). Under the map root (extent used directly
+    // under the viewer) fall back to append.
+    if (layerEl) {
+      insertByPosition(this._parentCollection, this._extentGroup, () => this.position);
+    } else {
+      this._parentCollection.push(this._extentGroup);
+    }
     return this._extentGroup;
   }
 

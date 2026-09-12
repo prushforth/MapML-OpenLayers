@@ -60,18 +60,15 @@ test('the group holds a tile run then a feature run in DOM z-order', async ({
       .getArray()
       .map((l) => ({
         kind: l._mapTiles ? 'tile' : l._features ? 'feature' : 'other',
-        zIndex: l.getZIndex(),
         tileCount: l._mapTiles ? l._mapTiles.length : undefined,
         featureCount: l._features ? l._features.length : undefined
-      }))
-      .sort((a, b) => a.zIndex - b.zIndex);
+      }));
   });
   expect(layers).toHaveLength(2);
+  // Render order is the group's collection order, kept in DOM/parse order.
   expect(layers[0].kind).toBe('tile');
-  expect(layers[0].zIndex).toBe(1);
   expect(layers[0].tileCount).toBe(4);
   expect(layers[1].kind).toBe('feature');
-  expect(layers[1].zIndex).toBe(2);
   expect(layers[1].featureCount).toBe(2);
 });
 
