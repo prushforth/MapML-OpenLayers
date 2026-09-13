@@ -202,6 +202,11 @@ export class HTMLLinkElement extends HTMLElement {
     if (this.link) {
       this.link.remove();
       delete this.link;
+      // Leaflet restyles the SVG feature DOM the moment the <link> goes; the
+      // canvas port must re-resolve each feature's style explicitly.
+      if (this._stylesheetHost?.isConnected) {
+        _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
+      }
     }
     if (this._layer && this._targetCollection) {
       this._targetCollection.remove(this._layer);
