@@ -9,9 +9,10 @@ import { expect, test, chromium } from '@playwright/test';
  * via `viewer.matchMedia(query).matches` in `page.evaluate` and asserting
  * native OpenLayers/DOM state.
  *
- * The `media=` attribute (which upstream wires onto `<map-layer>` /
- * `<map-link>` / `<map-style>` visibility) is a follow-up; these specs exercise
- * the matcher API and its live `change` events only.
+ * The `media=` attribute (which wires onto `<map-layer>` / `<map-link>` /
+ * `<map-style>` visibility) is covered by map-layer-media.test.js,
+ * map-link-media.test.js and map-style-media.test.js; these specs exercise the
+ * matcher API and its live `change` events only.
  *
  * Fixture: test/fixtures/match-media.html.
  */

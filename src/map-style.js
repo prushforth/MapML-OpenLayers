@@ -8,9 +8,10 @@
  * per-feature style probes (see `resolveStyle.js`). A `MutationObserver` keeps
  * the generated `<style>` in sync when the author edits the CSS at runtime.
  *
- * The `media` attribute is not yet honoured: `matchMedia` (map-scoped media
- * queries) lands with the i18n/matchMedia phase, so a media-gated `<map-style>`
- * currently always connects. TODO: register the media query once available.
+ * A `media` attribute gates whether the style connects: it is registered as a
+ * viewer `matchMedia(query)` matcher, and the generated `<style>` is only
+ * rendered while the query matches (re-evaluated on the matcher's `change`
+ * event). Ported from MapML.js map-style.js `_registerMediaQuery`.
  */
 import { Util } from './mapml/utils/Util.js';
 
@@ -24,6 +25,44 @@ export class HTMLStyleElement extends HTMLElement {
   }
   set media(val) {
     this.setAttribute('media', val);
+  }
+
+  async attributeChangedCallback(name, oldValue, newValue) {
+    if (!this._hasConnected) return;
+    if (name === 'media' && oldValue !== newValue) {
+      await this._registerMediaQuery(newValue);
+    }
+  }
+
+  // Register (or clear) a viewer `matchMedia` matcher for the `media` attribute:
+  // while the query matches the style connects, otherwise it disconnects.
+  // Ported from MapML.js map-style.js `_registerMediaQuery`.
+  async _registerMediaQuery(mq) {
+    if (!this._changeHandler) {
+      this._changeHandler = () => {
+        this._disconnect();
+        if (this._mql.matches) {
+          this._connect();
+        }
+      };
+    }
+    if (mq) {
+      const map = this.getMapEl();
+      if (!map) return;
+      // matchMedia's map-scoped features need a ready (extent-bearing) map.
+      await map.whenReady();
+      if (this._mql) {
+        this._mql.removeEventListener('change', this._changeHandler);
+      }
+      this._mql = map.matchMedia(mq);
+      this._changeHandler();
+      this._mql.addEventListener('change', this._changeHandler);
+    } else if (this._mql) {
+      this._mql.removeEventListener('change', this._changeHandler);
+      delete this._mql;
+      this._disconnect();
+      this._connect();
+    }
   }
 
   getMapEl() {
@@ -102,10 +141,18 @@ export class HTMLStyleElement extends HTMLElement {
     const viewer = this.getMapEl();
     if (viewer) await viewer.whenReady();
     if (!this.isConnected) return;
-    this._connect();
+    if (this.media) {
+      await this._registerMediaQuery(this.media);
+    } else {
+      this._connect();
+    }
   }
 
   disconnectedCallback() {
+    if (this._mql && this._changeHandler) {
+      this._mql.removeEventListener('change', this._changeHandler);
+      delete this._mql;
+    }
     this._disconnect();
   }
 }

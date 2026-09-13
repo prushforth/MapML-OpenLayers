@@ -118,13 +118,17 @@ export class LayerControl extends Control {
     }
     list.replaceChildren();
     // `hidden` map-layers are hidden from the control (rendering follows
-    // `checked` only), matching MapML.js. Skip not-yet-upgraded elements: the
-    // control is built during map creation, before child <map-layer> elements
-    // necessarily upgrade; each fires `mapml:layerschanged` on connect, which
-    // rebuilds the list once they can produce their fieldset.
+    // `checked` only), matching MapML.js. A layer whose `media` query no longer
+    // matches (`_mql` present and not matching) is removed entirely (MapML.js
+    // `_onRemove` drops it from the control). Skip not-yet-upgraded elements:
+    // the control is built during map creation, before child <map-layer>
+    // elements necessarily upgrade; each fires `mapml:layerschanged` on connect,
+    // which rebuilds the list once they can produce their fieldset.
     const layers = this._viewer.layers.filter(
       (l) =>
-        !l.hasAttribute('hidden') && typeof l.getLayerControlHTML === 'function'
+        !l.hasAttribute('hidden') &&
+        !(l._mql && !l._mql.matches) &&
+        typeof l.getLayerControlHTML === 'function'
     );
     if (layers.length === 0) {
       container.setAttribute('hidden', '');

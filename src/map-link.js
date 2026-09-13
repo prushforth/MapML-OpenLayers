@@ -41,7 +41,7 @@ const STYLE_JSON_SELECTOR =
 
 export class HTMLLinkElement extends HTMLElement {
   static get observedAttributes() {
-    return ['rel', 'tref', 'type', 'tms', 'disabled'];
+    return ['rel', 'tref', 'type', 'tms', 'media', 'disabled'];
   }
 
   get rel() {
@@ -65,6 +65,14 @@ export class HTMLLinkElement extends HTMLElement {
     } else {
       this.removeAttribute('tms');
     }
+  }
+  // A media query gating the link: while it matches the link is enabled,
+  // otherwise it is disabled. Ported from MapML.js map-link.js.
+  get media() {
+    return this.getAttribute('media');
+  }
+  set media(val) {
+    this.setAttribute('media', val);
   }
   get href() {
     if (this.hasAttribute('href')) {
@@ -126,7 +134,11 @@ export class HTMLLinkElement extends HTMLElement {
   // renderer. Ported from MapML.js map-link.js.
   attributeChangedCallback(name, oldValue, newValue) {
     if (!this._hasConnected) return;
-    if (name === 'disabled') {
+    if (name === 'media') {
+      if (oldValue !== newValue) {
+        void this._registerMediaQuery(newValue);
+      }
+    } else if (name === 'disabled') {
       if (typeof newValue === 'string') {
         this._disableLink();
       } else {
@@ -168,6 +180,10 @@ export class HTMLLinkElement extends HTMLElement {
     if (!this.disabled) {
       void this._apply();
     }
+    // The media attribute uses/overrides `disabled` to enable or disable the
+    // link; _hasConnected is already true so the disabled reflection takes
+    // effect. Ported from MapML.js map-link.js.
+    void this._registerMediaQuery(this.media);
   }
 
   // Tear down the link's renderer artefact, leaving the element in the DOM so a
@@ -211,6 +227,35 @@ export class HTMLLinkElement extends HTMLElement {
     this.getLayerEl()?._validateDisabled?.();
   }
 
+  // Register (or clear) a viewer `matchMedia` matcher for the `media` attribute,
+  // toggling the link's `disabled` state as the query matches/unmatches (and on
+  // the matcher's `change` event). Ported from MapML.js map-link.js
+  // `_registerMediaQuery`.
+  async _registerMediaQuery(mq) {
+    if (!this._changeHandler) {
+      this._changeHandler = () => {
+        this.disabled = !this._mql.matches;
+      };
+    }
+    if (mq) {
+      const map = this.getMapEl();
+      if (!map) return;
+      // matchMedia's map-scoped features need a ready (extent-bearing) map.
+      await map.whenReady();
+      if (this._mql) {
+        this._mql.removeEventListener('change', this._changeHandler);
+      }
+      this._mql = map.matchMedia(mq);
+      this._changeHandler();
+      this._mql.addEventListener('change', this._changeHandler);
+    } else if (this._mql) {
+      this._mql.removeEventListener('change', this._changeHandler);
+      delete this._mql;
+      // Unlike map-layer.disabled, map-link.disabled is an observed attribute.
+      this.disabled = false;
+    }
+  }
+
   disconnectedCallback() {
     // Skip teardown while a drag-reorder relocates the owning layer/extent
     // (see connectedCallback). Ported from MapML.js map-link.js.
@@ -220,6 +265,10 @@ export class HTMLLinkElement extends HTMLElement {
       this.closest('map-extent')?.hasAttribute('data-moving')
     ) {
       return;
+    }
+    if (this._mql && this._changeHandler) {
+      this._mql.removeEventListener('change', this._changeHandler);
+      delete this._mql;
     }
     if (this._featuresLayer) {
       this._featuresLayer.destroy();

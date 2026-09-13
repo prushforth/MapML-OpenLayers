@@ -23,7 +23,7 @@ import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLLayerElement extends HTMLElement {
   static get observedAttributes() {
-    return ['label', 'checked', 'hidden', 'opacity', 'src'];
+    return ['label', 'checked', 'hidden', 'opacity', 'src', 'media'];
   }
 
   constructor() {
@@ -139,6 +139,16 @@ export class HTMLLayerElement extends HTMLElement {
     this.setAttribute('opacity', val);
   }
 
+  // A media query gating the layer: while it matches the layer is rendered and
+  // appears in the layer control, otherwise it is removed and disabled. Ported
+  // from MapML.js layer.js.
+  get media() {
+    return this.getAttribute('media');
+  }
+  set media(val) {
+    this.setAttribute('media', val);
+  }
+
   attributeChangedCallback(name, oldValue, newValue) {
     if (oldValue === newValue) {
       return;
@@ -168,6 +178,11 @@ export class HTMLLayerElement extends HTMLElement {
       // flag so it can reload on the SAME pending readyPromise instead.
       if (this._hasConnected && !this._suppressSrcReload) {
         void this._reload();
+      }
+    } else if (name === 'media') {
+      // Register/replace the media-query matcher. Ported from MapML.js layer.js.
+      if (this._hasConnected) {
+        this._registerMediaQuery(newValue);
       }
     }
   }
@@ -242,11 +257,59 @@ export class HTMLLayerElement extends HTMLElement {
     // to the chosen document (its attributeChangedCallback reloads). Ported
     // from MapML.js layer.js `_onAdd`.
     this._setUpChangeStyleListener();
-    await this._onAdd();
+    // A media-gated layer only adds itself while its query matches; otherwise
+    // the matcher's initial evaluation leaves it removed. Ported from MapML.js
+    // layer.js connectedCallback.
+    const mq = this.media;
+    if (mq) {
+      this._registerMediaQuery(mq);
+    } else {
+      await this._onAdd();
+    }
   }
 
   getMapEl() {
     return this._viewer || this.closest('mapml-viewer');
+  }
+
+  // Register (or clear) a viewer `matchMedia` matcher for the `media` attribute:
+  // while the query matches the layer is added, otherwise it is removed (and
+  // drops out of the layer control) and marked disabled. Ported from MapML.js
+  // layer.js `_registerMediaQuery`.
+  _registerMediaQuery(mq) {
+    if (!this._changeHandler) {
+      this._changeHandler = () => {
+        this._onRemove();
+        if (this._mql.matches) {
+          void this._onAdd();
+        } else {
+          // Media no longer matches: the layer renders nothing and leaves the
+          // layer control. Settle whenReady so awaiters don't hang, rebuild the
+          // control, and reflect the disabled state.
+          this._createReadyPromise();
+          this._readyResolve();
+          this._notifyLayersChanged();
+          this._validateDisabled();
+        }
+      };
+    }
+    if (mq) {
+      const map = this.getMapEl();
+      if (!map) return;
+      if (this._mql) {
+        this._mql.removeEventListener('change', this._changeHandler);
+      }
+      this._mql = map.matchMedia(mq);
+      this._changeHandler();
+      this._mql.addEventListener('change', this._changeHandler);
+    } else if (this._mql) {
+      // The media attribute was removed or set to empty: no query means always
+      // matches, so re-add the layer.
+      this._mql.removeEventListener('change', this._changeHandler);
+      delete this._mql;
+      this._onRemove();
+      void this._onAdd();
+    }
   }
 
   _setUpChangeStyleListener() {
@@ -265,6 +328,7 @@ export class HTMLLayerElement extends HTMLElement {
   // layer.js `_onAdd`.
   async _onAdd() {
     this.getLayerGroup();
+    this._attachLayerGroup();
     try {
       if (this.src) {
         // Remote layer: fetch the MapML document and graft its head/body
@@ -376,13 +440,23 @@ export class HTMLLayerElement extends HTMLElement {
     }
     if (this._validateDisabledBound && this._viewer?.map) {
       this._viewer.map.un('moveend', this._validateDisabledBound);
+      this._layerGroup
+        ?.getLayers()
+        .un(['add', 'remove'], this._validateDisabledBound);
       this._validateDisabledBound = null;
     }
-    this._layerGroup = null;
-    this._mapmlvectors = null;
-    this._layerRegistry = null;
-    if (this.shadowRoot) {
-      this.shadowRoot.innerHTML = '';
+    // Only a remote layer's content is rebuilt by the next `_onAdd` (refetched
+    // and re-grafted), so only then may the group be discarded. An inline
+    // layer's <map-extent>/<map-feature>/<map-tile> children cached their OL
+    // layers inside this group and won't rebuild them, so keep it (now
+    // detached from the map) for `getLayerGroup` to re-attach.
+    if (this.src) {
+      this._layerGroup = null;
+      this._mapmlvectors = null;
+      this._layerRegistry = null;
+      if (this.shadowRoot) {
+        this.shadowRoot.innerHTML = '';
+      }
     }
     this._title = undefined;
     this._titleIsReadOnly = false;
@@ -492,6 +566,10 @@ export class HTMLLayerElement extends HTMLElement {
     // replaced left the shadow root populated, so re-adding a remote layer
     // (e.g. toggling prefers-color-scheme) grafted duplicate style links.
     this._onRemove();
+    if (this._mql && this._changeHandler) {
+      this._mql.removeEventListener('change', this._changeHandler);
+      delete this._mql;
+    }
     this._notifyLayersChanged();
   }
 
@@ -502,10 +580,10 @@ export class HTMLLayerElement extends HTMLElement {
   // Lazily create the group (and attach it to the map) so descendants can
   // obtain it regardless of custom-element upgrade order.
   getLayerGroup() {
+    this._viewer = this._viewer || this.closest('mapml-viewer');
     if (this._layerGroup) {
       return this._layerGroup;
     }
-    this._viewer = this._viewer || this.closest('mapml-viewer');
     // Record the initial opacity from the attribute (default 1.0) and apply it
     // when creating the group, mirroring MapML.js layer.js connectedCallback
     // (`this._opacity = this.opacity || 1.0` / `mapMLLayer({opacity})`).
@@ -546,6 +624,18 @@ export class HTMLLayerElement extends HTMLElement {
       }
     }
     collection.insertAt(insertAt, this._layerGroup);
+  }
+
+  // Put the group back on the map after an `_onRemove` detached it (a `media`
+  // query toggle, or a disconnect/reconnect). For an inline layer the group
+  // still holds the sublayers its <map-extent>/<map-feature>/<map-tile>
+  // children built, so re-attaching restores the whole layer.
+  _attachLayerGroup() {
+    const map = this._viewer?.map;
+    if (!map || !this._layerGroup) return;
+    if (!map.getLayers().getArray().includes(this._layerGroup)) {
+      this._addLayerGroupInOrder();
+    }
   }
 
   // Re-sort this layer's group collection so every sublayer (extent groups,
@@ -646,7 +736,17 @@ export class HTMLLayerElement extends HTMLElement {
   _validateDisabled() {
     setTimeout(() => {
       const map = this._viewer?.map;
-      if (!map || !this._layerGroup) return;
+      if (!map) return;
+      // A media-gated layer that no longer matches is disabled regardless of its
+      // (removed) content. Checked before the group guard because `_onRemove`
+      // has nulled `_layerGroup`. Ported from MapML.js layer.js.
+      if (this._mql && !this._mql.matches) {
+        this.setAttribute('disabled', '');
+        this.disabled = true;
+        this.toggleLayerControlDisabled();
+        return;
+      }
+      if (!this._layerGroup) return;
       const content = this.src ? this.shadowRoot : this;
       const mapExtents = content
         ? content.querySelectorAll('map-extent')
@@ -731,6 +831,11 @@ export class HTMLLayerElement extends HTMLElement {
     // Remote (<map-layer src>) content lives in the shadow root; query it with
     // the `:host >` pseudo. Ported from MapML.js MapLayer.js `_calculateBounds`.
     const content = this.src ? this.shadowRoot : this;
+    // A remote layer's shadow root isn't attached until `_loadRemoteContent`
+    // runs; `get extent` can be read before then (e.g. viewer.extent iterating
+    // layers while a media-gated layer registers its matchMedia query), so bail
+    // out with no bounds rather than dereferencing a null content root.
+    if (!content) return;
     const pseudo = this.src ? ':host' : ':scope';
     let bnds = content.querySelector(`${pseudo} > map-meta[name=extent][content]`)
       ? Util.getBoundsFromMeta(content)

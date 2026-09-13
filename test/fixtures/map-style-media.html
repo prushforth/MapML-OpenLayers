@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MapML-OpenLayers map-style media fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      mapml-viewer {
+        display: block;
+        height: 100vh;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <!--
+      OSMTILE viewer at zoom 3. A single classed polygon is styled by three
+      inline <map-style>s: a base (no media, always red), an orange gated on
+      `(map-zoom: 3)` (matches on load) and a pink gated on `(map-zoom: 2)`
+      (does not match on load). The later matching style wins the cascade, so
+      the feature is orange at zoom 3 and pink at zoom 2.
+    -->
+    <mapml-viewer projection="OSMTILE" lat="45" lon="-90" zoom="3" controls>
+      <map-layer id="styled-layer" label="Styled" checked>
+        <map-meta name="cs" content="gcrs"></map-meta>
+        <map-style data-testid="base">.poly {stroke: rgb(255, 0, 0)}</map-style>
+        <map-style data-testid="orange" media="(map-zoom: 3)"
+          >.poly {stroke: rgb(255, 165, 0)}</map-style
+        >
+        <map-style data-testid="pink" media="(map-zoom: 2)"
+          >.poly {stroke: rgb(255, 192, 203)}</map-style
+        >
+        <map-feature id="poly" class="poly" min="0" max="18">
+          <map-geometry cs="gcrs">
+            <map-polygon>
+              <map-coordinates>-100 40 -100 50 -80 50 -80 40 -100 40</map-coordinates>
+            </map-polygon>
+          </map-geometry>
+        </map-feature>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>
