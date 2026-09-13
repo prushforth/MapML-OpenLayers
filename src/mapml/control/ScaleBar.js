@@ -65,7 +65,13 @@ export class ScaleBar extends Control {
       map.getViewport().appendChild(output);
       this._output = output;
 
-      this._onMoveEnd = () => this._updateOutput();
+      this._onMoveEnd = () => {
+        // OL dispatches `moveend` from renderFrame_ BEFORE `postrender`, and
+        // ol/control/ScaleLine redraws on `postrender` — so reading the scale
+        // line now yields the previous frame. Defer to this frame's postrender,
+        // which runs after the scale line (registered earlier) has redrawn.
+        map.once('postrender', () => this._updateOutput());
+      };
       map.on('moveend', this._onMoveEnd);
 
       // MapML.js re-announces on focus of map._container, which Leaflet focuses

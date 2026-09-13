@@ -95,8 +95,8 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
 }) => {
   // Controls sit in a single OpenLayers container; assert they are ordered by
   // logical corner (top-left Zoom/Reload/Fullscreen, then top-right Layers +
-  // Feature index, then bottom-right Attribution) so the tab order is spatial,
-  // not add-order.
+  // Feature index, then bottom-left Scale bar, then bottom-right Attribution)
+  // so the tab order is spatial, not add-order.
   const corners = await page.evaluate(() =>
     Array.from(
       document
@@ -111,6 +111,7 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
     'top-left',
     'top-right',
     'top-right',
+    'bottom-left',
     'bottom-right'
   ]);
 
@@ -145,14 +146,15 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
   expect(seq[1]).toEqual({ kind: 'feature' });
 
   // Every remaining stop is a control; their corners are non-decreasing in
-  // spatial rank and cover all three occupied corners.
+  // spatial rank and cover all four occupied corners (the bottom-left scale bar
+  // is itself a tab stop carrying the spelled-out scale as its aria-label).
   const controlCorners = seq
     .filter((s) => s.kind === 'control')
     .map((s) => s.corner);
   const ranks = controlCorners.map((c) => CORNER_RANK.indexOf(c));
   expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
   expect(new Set(controlCorners)).toEqual(
-    new Set(['top-left', 'top-right', 'bottom-right'])
+    new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right'])
   );
 });
 
