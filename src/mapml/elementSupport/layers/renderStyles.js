@@ -10,8 +10,13 @@
  * plays, so styles are inserted before it.
  */
 export function renderStyles(mapStyleOrLink) {
-  const e = mapStyleOrLink.link || mapStyleOrLink.styleElement;
-  if (e === undefined) return;
+  const primary = mapStyleOrLink.link || mapStyleOrLink.styleElement;
+  if (primary === undefined) return;
+  // A DOM node lives in one place, but a layer-scoped style has to reach EVERY
+  // feature sub-layer's style container (a templated <map-link> owns one per
+  // feature run). Render the generated element itself into the first container
+  // and a tracked copy into each additional one.
+  const e = renderedCopyFor(mapStyleOrLink, primary, this._container);
 
   const getStylePositionAndNode = (styleOrLink) => {
     const renderedSiblingStyles = Array.from(
@@ -54,4 +59,37 @@ export function renderStyles(mapStyleOrLink) {
 
   const positionAndNode = getStylePositionAndNode(e);
   positionAndNode.node.insertAdjacentElement(positionAndNode.position, e);
+}
+
+// The generated element to insert into `container`: the original unless it is
+// already rendered elsewhere, in which case a copy, remembered on the
+// <map-style>/<map-link> so edits and teardown reach every container.
+function renderedCopyFor(mapStyleOrLink, primary, container) {
+  if (!primary.parentNode || primary.parentNode === container) {
+    return primary;
+  }
+  const copies = (mapStyleOrLink._renderedCopies ??= []);
+  const existing = copies.find((copy) => copy.parentNode === container);
+  if (existing) return existing;
+  const copy = primary.cloneNode(true);
+  // The insertion-order comparison reads these back-refs off the rendered node.
+  copy.mapStyle = primary.mapStyle;
+  copy.mapLink = primary.mapLink;
+  copies.push(copy);
+  return copy;
+}
+
+// Mirror an author edit of the <map-style> textContent into every copy.
+export function syncRenderedStyles(mapStyleOrLink, textContent) {
+  for (const copy of mapStyleOrLink._renderedCopies ?? []) {
+    copy.textContent = textContent;
+  }
+}
+
+// Drop every copy when the <map-style>/<map-link> stops rendering.
+export function removeRenderedStyles(mapStyleOrLink) {
+  for (const copy of mapStyleOrLink._renderedCopies ?? []) {
+    copy.remove();
+  }
+  mapStyleOrLink._renderedCopies = [];
 }

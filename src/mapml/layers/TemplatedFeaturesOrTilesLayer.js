@@ -61,10 +61,14 @@ export class TemplatedFeaturesOrTilesLayer {
     this._group = new LayerGroup({ layers: [] });
     // Author <map-style>/<map-link rel=stylesheet> contributions grafted with
     // the response, replayed into every feature sub-layer (present and future).
-    this._styleContributors = [];
+    // Seeded with the owning layer's already-rendered styles, which a tiled
+    // response relies on entirely (its tile documents carry no styles).
+    this._styleContributors = this._layerStyleContributors();
     this._onMoveEnd = this._onMoveEnd.bind(this);
     this._map.on('moveend', this._onMoveEnd);
-    void this._load();
+    // Deferred a microtask so a subclass constructor finishes initialising its
+    // own fields before the (overridable) first `_load` reads them.
+    void Promise.resolve().then(() => this._load());
   }
 
   // The ol/layer/Group nested into the extent's group.
@@ -145,7 +149,13 @@ export class TemplatedFeaturesOrTilesLayer {
     }
     this._group.getLayers().clear();
     this._linkEl._layerRegistry?.clear();
-    this._styleContributors = [];
+    // Response-scoped contributions go with the response; layer-scoped ones
+    // outlive it.
+    this._styleContributors = this._layerStyleContributors();
+  }
+
+  _layerStyleContributors() {
+    return this._linkEl.getLayerEl()?._connectedStyleContributors?.() ?? [];
   }
 
   // Substitute the current view into `tref`. width/height are the map size in
@@ -212,23 +222,29 @@ export class TemplatedFeaturesOrTilesLayer {
     if (mapml.querySelector('parsererror')) {
       return;
     }
-    const frag = document.createDocumentFragment();
-    // Legal content mirrors the reference query (map-extent excluded).
-    const legal = mapml.querySelectorAll(
-      'map-head > map-link, map-body > map-link, ' +
-        'map-head > map-meta, map-body > map-meta, ' +
-        'map-head > map-style, map-body > map-style, ' +
-        'map-tile, map-feature'
-    );
-    for (const el of legal) {
-      frag.appendChild(el);
-    }
+    this._graft(mapml);
+  }
+
+  // Move the renderable content of a parsed response into the link's shadow
+  // root. Grafting the <map-feature>s/<map-tile>s triggers their
+  // connectedCallback, which renders each into this link's sub-layers (the
+  // MAP-LINK branch of map-feature.js/map-tile.js). The controller only
+  // fetches + grafts, matching MapML.js. `clone` imports copies instead of
+  // moving the originals, so a cached parse can be grafted more than once.
+  _graft(mapml, { includeMeta = true, clone = false } = {}) {
     if (!this._linkEl.shadowRoot) {
       return;
     }
-    // Grafting the <map-feature>s triggers their connectedCallback, which
-    // renders each into this link's feature layer (the MAP-LINK branch of
-    // map-feature.js). The controller only fetches + grafts.
+    const frag = document.createDocumentFragment();
+    // Legal content mirrors the reference query (map-extent excluded).
+    const selector =
+      'map-head > map-link, map-body > map-link, ' +
+      (includeMeta ? 'map-head > map-meta, map-body > map-meta, ' : '') +
+      'map-head > map-style, map-body > map-style, ' +
+      'map-tile, map-feature';
+    for (const el of mapml.querySelectorAll(selector)) {
+      frag.appendChild(clone ? document.importNode(el, true) : el);
+    }
     this._linkEl.shadowRoot.appendChild(frag);
   }
 

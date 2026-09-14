@@ -678,6 +678,55 @@ export class HTMLLayerElement extends HTMLElement {
     return this._mapmlvectors;
   }
 
+  // Style fan-out for an author `<map-style>`/`<map-link rel=stylesheet>` whose
+  // styling host is this layer. Leaflet lets one injected stylesheet cascade
+  // over every feature in the layer's SVG; the OL port resolves styles per
+  // feature-layer style container, so a layer-scoped style has to be replayed
+  // into each one. That includes the sub-layers owned by a templated
+  // <map-link> — a `rel="tile" type="text/mapml"` layer keeps its CSS in the
+  // parent document's <map-head> (GeoServer sends the tiles with
+  // `mapmlskipheadstyles:true`), so without this its features paint unstyled.
+  renderStyles(styleOrLink) {
+    this._getFeatureLayer().renderStyles(styleOrLink);
+    for (const controller of this._templatedControllers()) {
+      controller.renderStyles(styleOrLink);
+    }
+  }
+
+  _restyleFeatures() {
+    this._mapmlvectors?._restyleFeatures();
+    for (const controller of this._templatedControllers()) {
+      controller._restyleFeatures();
+    }
+  }
+
+  // The TemplatedFeaturesOrTilesLayer/TemplatedTileLayer controllers of every
+  // templated <map-link> in this layer's content.
+  _templatedControllers() {
+    const content = this.src ? this.shadowRoot : this;
+    if (!content) return [];
+    return [...content.querySelectorAll('map-extent map-link')]
+      .map((link) => link._featuresLayer)
+      .filter(Boolean);
+  }
+
+  // Layer-scoped styles that have already rendered, in document order. A
+  // templated <map-link> controller created AFTER them replays these so it does
+  // not miss the layer's CSS (see renderStyles). NB: iterate `children` rather
+  // than a `:scope >` selector — `:scope` does not match a ShadowRoot host's
+  // children, and a remote layer's styles live in its shadow root.
+  _connectedStyleContributors() {
+    const content = this.src ? this.shadowRoot : this;
+    if (!content) return [];
+    return [...content.children].filter(
+      (el) =>
+        (el.localName === 'map-style' ||
+          (el.localName === 'map-link' &&
+            el.getAttribute('rel') === 'stylesheet')) &&
+        (el.styleElement || el.link)
+    );
+  }
+
   // Whether this layer currently participates in map queries. Ported from
   // MapML.js layer.js `queryable()`: a checked, visible (non-hidden) layer with
   // at least one enabled `<map-link rel=query>` in a checked extent. For a

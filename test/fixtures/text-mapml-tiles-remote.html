@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Remote templated MapML tiles Test</title>
+    <style>
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <!-- The production shape: everything (the <map-style> AND the rel=tile
+         link) arrives in the fetched document and is grafted into the layer's
+         shadow root. -->
+    <mapml-viewer
+      style="width: 512px; height: 512px"
+      projection="OSMTILE"
+      zoom="12"
+      lat="44.43624007037486"
+      lon="-103.75010212355214"
+      controls
+    >
+      <map-layer src="/test/fixtures/spearfish-tiles.mapml" checked></map-layer>
+    </mapml-viewer>
+  </body>
+</html>

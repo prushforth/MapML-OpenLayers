@@ -19,10 +19,12 @@ import { getHeight, getWidth } from 'ol/extent.js';
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
+import { TemplatedTileLayer } from './mapml/layers/TemplatedTileLayer.js';
 import { TemplatedPMTilesLayer } from './mapml/layers/TemplatedPMTilesLayer.js';
 import { _renderStylesTarget } from './map-style.js';
 import { nextControlId } from './mapml/elementSupport/layers/layerControlUtils.js';
 import { insertByPosition } from './mapml/elementSupport/layers/calculatePosition.js';
+import { removeRenderedStyles } from './mapml/elementSupport/layers/renderStyles.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 
@@ -32,6 +34,8 @@ const RASTER_IMAGE_TYPES = /^image\/(png|jpeg|jpg|webp|gif|avif|\*)$/i;
 // `application/vnd.mapbox-vector-tile`, are a planned follow-up.)
 const PMTILES_TYPE = 'application/pmtiles';
 const MVT_TYPE = 'application/vnd.mapbox-vector-tile';
+// A templated link whose response is a MapML document rather than an image.
+const MAPML_TYPE = 'text/mapml';
 // Invented MIME for a Mapbox/MapLibre style-spec object, adopted from the
 // MapML-MapLibre port (its analog of MapML.js's `application/pmtiles+stylesheet`).
 const MAPLIBRE_STYLE_JSON_TYPE = 'application/vnd.maplibre-style+json';
@@ -201,6 +205,7 @@ export class HTMLLinkElement extends HTMLElement {
     }
     if (this.link) {
       this.link.remove();
+      removeRenderedStyles(this);
       delete this.link;
       // Leaflet restyles the SVG feature DOM the moment the <link> goes; the
       // canvas port must re-resolve each feature's style explicitly.
@@ -286,6 +291,7 @@ export class HTMLLinkElement extends HTMLElement {
     }
     if (this.link) {
       this.link.remove();
+      removeRenderedStyles(this);
       delete this.link;
       // Skip the restyle when the host layer is being torn down (see map-style).
       if (this._stylesheetHost?.isConnected) {
@@ -470,6 +476,9 @@ export class HTMLLinkElement extends HTMLElement {
     if (this.type === MVT_TYPE) {
       return this._applyVectorTile('mvt');
     }
+    if (this.type === MAPML_TYPE) {
+      return this._applyMapmlTile();
+    }
     if (!RASTER_IMAGE_TYPES.test(this.type)) {
       console.warn(
         `<map-link rel="tile">: unsupported type ${JSON.stringify(this.type)}.`
@@ -543,6 +552,46 @@ export class HTMLLinkElement extends HTMLElement {
     // No explicit zIndex: renders in the extent group's collection order (see
     // map-extent.getLayerGroup); insert at this link's DOM-order slot among the
     // extent's renderable links.
+    this._targetCollection = this._extent.getLayerGroup().getLayers();
+    insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
+  }
+
+  // `rel="tile" type="text/mapml"` — each tile URL resolves to a per-tile MapML
+  // DOCUMENT (raster `<map-tile>` runs and/or `<map-feature>`s clipped to the
+  // tile) rather than an image. Ported from the `text/mapml` branch of MapML.js
+  // TemplatedTileLayer (`createTile` -> `_fetchTile` -> `_createFeatures`). The
+  // fetch/graft cycle lives in the `TemplatedTileLayer` controller; grafted
+  // elements then render themselves exactly as a `rel="features"` response does,
+  // which is why this shares `_featuresLayer`/`_layerRegistry` with that path
+  // (and therefore its teardown, refresh and style-target plumbing).
+  async _applyMapmlTile() {
+    if (!this.tref || !this._extent || !this._viewer || !this._templateVars) {
+      return;
+    }
+
+    const viewer = this._viewer;
+    await viewer.whenReady();
+    if (!this.isConnected) {
+      return;
+    }
+
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' });
+    }
+    this.zIndex = Array.from(
+      this._extent.querySelectorAll(
+        'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
+      )
+    ).indexOf(this);
+    this._layerRegistry = new Map();
+    this._featuresLayer = new TemplatedTileLayer(this, this._templateVars, {
+      viewer,
+      projection: viewer.projection,
+      zoomBounds: this.getZoomBounds(),
+      extentBounds: this.getBounds(),
+      zIndex: this.zIndex
+    });
+    this._layer = this._featuresLayer.getLayer();
     this._targetCollection = this._extent.getLayerGroup().getLayers();
     insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
   }

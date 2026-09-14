@@ -720,3 +720,190 @@ still live in per-machine repo memory; this section is the committed state.
 - NEXT: the `media=` attribute slice lets the experiment's
   `data-media="(map-projection: CBMTILE)"` auto-hide the non-matching layer
   (replacing the demo's manual JS `hideLayer`).
+
+### `<map-link rel="tile" type="text/mapml">` (per-tile MapML documents) — DONE
+- New `src/mapml/layers/TemplatedTileLayer.js` (mirrors the MapML.js filename)
+  EXTENDS `TemplatedFeaturesOrTilesLayer` and overrides only `_load()`: instead
+  of ONE viewport-sized fetch it clips the view extent to the template's extent,
+  enumerates the covering tile coords via `tileGrid.getTileRangeForExtentAndZ`,
+  fetches/parses each per-tile MapML doc, and grafts them all into the link's
+  shadow root. Everything else (position-keyed `_layerRegistry`, MapTileLayer /
+  MapFeatureLayer runs, style fan-out, teardown, `refresh`, `_disableLink`,
+  `_getTemplatedFeatureLayer` style targeting) is INHERITED — `_applyMapmlTile`
+  assigns the controller to `this._featuresLayer`, the same field `rel=features`
+  uses, so all the existing plumbing applies unchanged.
+- Per-tile URLs reuse the link's existing `_tileUrl(tileVars, tileCoord,
+  tileGrid)` from the templated-BBOX raster slice, so BOTH GeoServer shapes work
+  with no new template code: WMTS `{z}`/`{x}`/`{y}` tilematrix tokens and the
+  WMS-GetMap per-tile `{bbox}` corner tokens.
+- WHY we own the moveend loop instead of hanging the fetch off a tile source
+  (the MapML.js/Leaflet `createTile` analog): OL's tile cache serves a revisited
+  cell from bytes WITHOUT re-invoking any loader, so harvested features would
+  silently vanish on pan-back/zoom-back. The MapLibre port hit exactly this and
+  had to bolt on a moveend re-harvest + parse-cache replay (commit 9ae02d9);
+  driving the loop ourselves makes the problem structurally impossible.
+- Clipping the enumeration to `extentBounds` is LOAD-BEARING, not an
+  optimisation: MapLibre omitted it and out-of-extent tiles' unstyled features
+  drew a halo around the real data. Caps: 256 cached docs, 128 cells per view.
+- `TemplatedFeaturesOrTilesLayer` gained two small subclass affordances: the
+  first `_load()` is deferred a microtask (so a subclass constructor finishes
+  before the overridden `_load` reads its fields), and the graft step is factored
+  into `_graft(mapml, {includeMeta, clone})`. `clone:true` imports copies so a
+  CACHED parse can be grafted again; only the first doc contributes `<map-meta>`
+  (cs/projection/zoom are per-document constants and map-feature reads the first
+  match).
+- REAL SHAPE of GeoServer's output (verified live, `mapmlusetiles:true;
+  mapmlusefeatures:true`): the parent doc's `<map-extent>` has z/x/y tilematrix
+  inputs + `rel=tile type=text/mapml`; each TILE doc carries ONE raster
+  `<map-tile col row zoom src>` (the sfdem base), the `<map-feature>`s clipped to
+  that tile, `<map-meta name="cs" content="pcrs">`, and NO styles (tiles are sent
+  with `mapmlskipheadstyles:true`). Interleaved tile/feature runs across docs are
+  geometrically disjoint (each doc is clipped to its own cell), so graft order
+  never mis-stacks.
+- Tests: test/text-mapml-tiles.test.js (8) + fixtures text-mapml-tiles.html
+  (inline) and text-mapml-tiles-remote.html + spearfish-tiles.mapml (the
+  PRODUCTION shape: a remote `<map-layer src>` whose fetched doc supplies BOTH
+  the `<map-style>` and the rel=tile link, grafted into the layer shadow root) +
+  test/fixtures/mapml-tiles/12/{866..869}/{1481..1483}.mapml (72K, trimmed from a
+  live GeoServer Spearfish capture, every `<map-span class="bbox">` case kept).
+  Raster `<map-tile src>` rewritten to `/test/fixtures/tiles/12/{col}/{row}.png`
+  so the standard `**/tiles/**` 1x1-png route makes it hermetic. Style
+  assertions MUST poll (`expect.poll`) — the `<map-style>` connects after the
+  viewer is ready, so a single read races.
+- DEFERRED (next slice): `<map-span class="bbox">` tile-boundary hiding. Tile
+  docs mark the synthetic tile-clip edges as classed spans inside
+  `<map-coordinates>` and rely on `.bbox{display:none}`; parseGeometry currently
+  FLATTENS `<map-span>`, so those edges paint. MapLibre's fix (db1a375) emits the
+  polygon fill plus one classed LineString per retained segment; the OL analog is
+  a fill-only Polygon feature + a MultiLineString of the non-boundary segments.
+
+### Layer-scoped styles must reach templated `<map-link>` sub-layers — DONE
+- BUG (fatal for tiled GeoServer content): a `<map-style>`/`<map-link
+  rel=stylesheet>` whose host is the `<map-layer>` only ever reached the layer's
+  OWN `_mapmlvectors` MapFeatureLayer. A `rel=tile type=text/mapml` layer keeps
+  ALL its CSS in the parent document's `<map-head>`, so its features painted with
+  the DEFAULT_STYLE.
+- FIX: `_renderStylesTarget(host)` MAP-LAYER branch now returns the ELEMENT (not
+  `_getFeatureLayer()`); map-layer.js implements `renderStyles`/`_restyleFeatures`
+  that fan out to its own feature layer AND every `_templatedControllers()`
+  (`map-extent map-link` -> `link._featuresLayer`). Controllers also SEED
+  `_styleContributors` from `layerEl._connectedStyleContributors()` (`:scope >
+  map-style, :scope > map-link[rel=stylesheet]` filtered to those already
+  rendering) — the two paths cover both orderings of the map-style/controller
+  race. `_clear()` re-seeds rather than emptying, so layer-scoped contributions
+  outlive a response.
+- SECOND, LATENT BUG the fan-out exposed: `renderStyles.js` inserted the SAME
+  generated `<style>`/`<link>` NODE into every container, and a DOM node lives in
+  one place — with N feature sub-layers the style kept being MOVED and only the
+  last container kept it. (It was already latent for a `rel=features` response
+  with more than one feature run; a single run masked it.) FIX: `renderedCopyFor`
+  renders the original into the first container and a tracked `cloneNode` copy
+  into each additional one, recorded on the element as `_renderedCopies` (the
+  copies carry the `mapStyle`/`mapLink` back-refs the insertion-order comparison
+  reads). New exports `syncRenderedStyles(el, text)` (map-style's MutationObserver
+  mirrors author edits into the copies) and `removeRenderedStyles(el)` (map-style
+  `_disconnect`, map-link `_disableLink`/`disconnectedCallback`).
+- THIRD BUG (only reachable via the REMOTE layer shape, which is what GeoServer
+  actually serves): `_connectedStyleContributors` used `:scope > map-style`, and
+  `:scope` does NOT match a ShadowRoot's children any more than `:host` does
+  (same trap as `_findVectorStyleLink`). A remote layer therefore found ZERO
+  contributors and no sub-layer ever got a style container. Now iterates
+  `content.children` and filters by `localName` + `styleElement`/`link`. LESSON:
+  never use `:scope >` or `:host >` against a ShadowRoot in this codebase.
+- FOURTH BUG (surfaced by the same fixture): `featureStyleClass`'s "hoist a
+  multi-* wrapper's child class" fallback was `shape.querySelector('[class]')` —
+  a FULL DESCENDANT search, so a `<map-polygon>` whose `<map-coordinates>`
+  contains `<map-span class="bbox">` resolved to class `bbox`, and with
+  GeoServer's `.bbox{display:none}` every span-bearing polygon painted the
+  DEFAULT blue. Now scans `shape.children` (direct element children) only. This
+  is independent of, and a prerequisite for, the deferred map-span boundary work.
+
+## NEXT SLICE (start here): `<map-span>` sub-rings / tile-boundary hiding
+Everything below is what a fresh session needs to do this work; the fixtures and
+the prerequisite bug fix are already committed.
+
+### The user-visible problem
+GeoServer's `rel=tile type=text/mapml` tile documents clip each feature to the
+tile and mark the SYNTHETIC clip edges as `<map-span class="bbox">` runs INSIDE
+`<map-coordinates>`, relying on the layer stylesheet's `.bbox {display:none}` to
+hide them. This port FLATTENS `<map-span>` when parsing geometry, so every tile
+edge paints as a real stroke and you see a grid over the data. Live example:
+`test/fixtures/mapml-tiles/12/867/1482.mapml` (features `restricted.3`, whose
+span is the FIRST run, and `restricted.4`, whose span is the LAST run).
+
+### How MapML.js does it (the model to port)
+`src/mapml/features/path.js` + `src/mapml/features/featureRenderer.js`:
+- `_coordinateToArrays(coords, main, subParts, isFirst, cls, parents)` recurses
+  into `coords.children` FIRST, so each `<map-span>` becomes its own entry in
+  `subParts` carrying that span's own `class`; the remaining text content becomes
+  the main ring. Result per part: `{ rings, subrings, cls }`.
+- `initialize` calls `_generateOutlinePoints()` when the markup contains a
+  `map-span` OR a `map-a`. It early-returns for MAP-POINT / MAP-MULTIPOINT /
+  MAP-LINESTRING / MAP-MULTILINESTRING — outlines are a CLOSED-shape concern.
+- `_generateOutlinePoints` walks `map-coordinates.childNodes` and, for each TEXT
+  node (the non-span runs), STITCHES ON the last coordinate pair of the previous
+  element node and the first pair of the next one, so adjacent retained segments
+  visually join the spans instead of leaving gaps. That stitching is the subtle
+  part — don't skip it.
+- featureRenderer: when `layer._outline` exists it creates ONE `outlinePath`
+  (`class="mapml-feature-outline"`, `fill:none`) carrying the STROKE, and sets
+  `stroke:none` on the main path (line ~56) so the main path only FILLS. Each
+  subring is drawn as its own path with its own class, which is what lets
+  `.bbox{display:none}` hide just the tile edges.
+
+Net effect to reproduce: **fill comes from the whole ring; stroke comes only from
+the retained (non-span) segments; each span is separately classed/hideable.**
+
+### The OL analog to build
+OL gives an `ol/Feature` ONE geometry, so split the render:
+1. A fill-only `Polygon` feature (resolved style with `stroke: null`).
+2. A `MultiLineString` of the RETAINED segments carrying the resolved stroke.
+3. Optionally one classed geometry per span so a span with a VISIBLE class still
+   paints (only `.bbox` is hidden in practice, but the model is per-span class).
+MapML-MapLibre solved it the same way in commit `db1a375`
+(`boundarySegmentsFromElement()` / `elementHasCoordinateSpans()` in
+`src/core/feature.ts`, plus a paint rule mapping `display:none` to zero
+line/fill/circle-stroke opacity) — mine it for the segment-splitting logic, not
+its architecture.
+
+### Where the OL code currently flattens spans
+- `src/mapml/features/parseGeometry.js` — `resolveGeometryRoot` descends through
+  MAP-A/MAP-SPAN wrappers, and the coordinate reader strips span tags
+  (`textContent` + tag strip). This is the main site to change; it must return
+  segment structure, not a flat ring.
+- `src/mapml/utils/Util.js` — strips `map-a`/`map-span` in the geojson paths
+  (~L1084 coordinate cleanup, ~L1113, ~L1327-1355 for geometrycollection).
+  mapml2geojson SHOULD keep flattening (GeoJSON has no sub-ring concept); just
+  don't regress `test/mapml2geojson.test.js`.
+- `src/mapml/layers/MapFeatureLayer.js` — `resolveStyle`/`_ensureProbe` resolve
+  ONE style per feature from ONE probe; per-span classes need a probe per span.
+
+### Prerequisite already done
+`featureStyleClass` no longer descends into `<map-coordinates>` for its multi-*
+class hoist, so a span-bearing polygon already resolves the FEATURE's class
+(`restricted-r1-s1`) instead of the span's (`bbox`). Don't undo that.
+
+### Fixtures already in the repo
+`test/fixtures/mapml-tiles/**` retains every span-bearing feature on purpose.
+`test/fixtures/text-mapml-tiles.html` (inline) and `-remote.html` +
+`spearfish-tiles.mapml` both carry `.bbox {display:none}` plus the real
+`restricted-r1-s1` / `simple_streams-r1-s1` rules, so a new spec can assert that
+a span-bearing polygon keeps its author fill/stroke while the boundary segment
+contributes no stroke. Upstream tests to port alongside:
+`../MapML.js/test/e2e/core/mapSpan.{html,test.js}`.
+
+### Don't forget
+`<map-a>` inside `<map-coordinates>` rides the SAME mechanism upstream (path.js
+triggers outline generation for map-span OR map-a) and is listed as deferred in
+the Phase 11 map-a notes — doing spans properly is the chance to close that too.
+
+## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
+  an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.
+  DIAGNOSTIC: `grep -c 'expect(received)' <log>` — if it is ZERO and every
+  failure is `Test timeout ... while running "beforeEach" hook`, it is
+  contention/cold-compile, NOT a regression. Corroborate: the failing SET differs
+  between runs, and the failures cluster on the FIRST test of each file.
+- `reuseExistingServer` is on, so the suite shares the interactive `npm run dev`
+  server. For a trustworthy signal: stop that terminal and/or use `--workers=1`,
+  then re-run the failing files warm (they pass).
+

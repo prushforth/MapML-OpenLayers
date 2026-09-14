@@ -14,6 +14,10 @@
  * event). Ported from MapML.js map-style.js `_registerMediaQuery`.
  */
 import { Util } from './mapml/utils/Util.js';
+import {
+  removeRenderedStyles,
+  syncRenderedStyles
+} from './mapml/elementSupport/layers/renderStyles.js';
 
 export class HTMLStyleElement extends HTMLElement {
   static get observedAttributes() {
@@ -90,6 +94,7 @@ export class HTMLStyleElement extends HTMLElement {
     // textContent (ported from MapML.js), then restyle.
     this._observer = new MutationObserver(() => {
       this.styleElement.textContent = this.textContent;
+      syncRenderedStyles(this, this.textContent);
       _renderStylesTarget(this._stylesheetHost)?._restyleFeatures?.();
     });
     this._observer.observe(this, {
@@ -116,6 +121,7 @@ export class HTMLStyleElement extends HTMLElement {
     }
     if (this.styleElement) {
       this.styleElement.remove();
+      removeRenderedStyles(this);
       delete this.styleElement;
       // Skip the restyle when the host layer is being torn down (e.g. a live
       // projection switch re-attaches the layer): it would recreate the feature
@@ -157,14 +163,16 @@ export class HTMLStyleElement extends HTMLElement {
   }
 }
 
-// Resolve the renderStyles-capable layer object for a styling host element.
-// <map-layer> -> its MapFeatureLayer; <map-link rel=features> -> its templated
-// feature layer. (<map-extent> feature styling is deferred.)
+// Resolve the renderStyles-capable target for a styling host element.
+// <map-layer> -> the element itself, which fans the style out to its own
+// MapFeatureLayer AND to any templated <map-link> controllers it contains;
+// <map-link rel=features|tile> -> its templated feature layer. (<map-extent>
+// feature styling is deferred.)
 export function _renderStylesTarget(host) {
   if (!host) return undefined;
   const tag = host.tagName;
   if (tag === 'MAP-LAYER') {
-    return host._getFeatureLayer?.();
+    return host.renderStyles ? host : undefined;
   }
   if (tag === 'MAP-LINK') {
     return host._getTemplatedFeatureLayer?.();

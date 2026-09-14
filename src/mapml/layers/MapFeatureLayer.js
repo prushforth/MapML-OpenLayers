@@ -50,7 +50,13 @@ function featureStyleClass(featureEl) {
   }
   let cls = shape?.getAttribute('class');
   if (!cls && shape) {
-    cls = shape.querySelector('[class]')?.getAttribute('class') || null;
+    // Only a multi-*/collection wrapper's own child shapes; NOT a descendant
+    // search, which would pick up a <map-span class> inside <map-coordinates>
+    // (GeoServer marks tile-clip edges that way).
+    cls =
+      [...shape.children]
+        .find((child) => child.hasAttribute('class'))
+        ?.getAttribute('class') || null;
   }
   return cls || featureEl?.getAttribute('class') || null;
 }
