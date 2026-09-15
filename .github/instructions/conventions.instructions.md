@@ -760,7 +760,21 @@ still live in per-machine repo memory; this section is the committed state.
   with `mapmlskipheadstyles:true`). Interleaved tile/feature runs across docs are
   geometrically disjoint (each doc is clipped to its own cell), so graft order
   never mis-stacks.
-- Tests: test/text-mapml-tiles.test.js (8) + fixtures text-mapml-tiles.html
+- RENDER-ORDER DECISION (tile < feature tiering): GeoServer lists every raster
+  `<map-tile>` run BEFORE the `<map-feature>` runs (raster = basemap, features on
+  top). Sub-layers carry NO leaf zIndex (that leaks into OL's global flat sort —
+  calculatePosition.js), so the controller group paints in COLLECTION order.
+  `TemplatedFeaturesOrTilesLayer.addLayer` therefore keeps ALL MapTileLayer runs
+  at the FRONT of the collection and APPENDS MapFeatureLayer runs after them,
+  each category in insertion (== document) order — so feature-vs-feature painter
+  order is preserved but a raster can never paint over a vector regardless of
+  graft/async timing. WHY it mattered: without the tiering the group painted in
+  pure add order; a features-first (or interleaved) per-tile doc — which the
+  WMS-GetMap `bbox={txmin}…` flavour can emit — then painted the raster ON TOP of
+  the vectors. The `{z}/{x}/{y}` (WMTS) flavour happened to be tiles-first so it
+  looked fine, masking the bug. Interleaving a tile ABOVE a feature within one
+  response is the deferred case (would need a real per-run painter index).
+- Tests: test/text-mapml-tiles.test.js (9) + fixtures text-mapml-tiles.html
   (inline) and text-mapml-tiles-remote.html + spearfish-tiles.mapml (the
   PRODUCTION shape: a remote `<map-layer src>` whose fetched doc supplies BOTH
   the `<map-style>` and the rel=tile link, grafted into the layer shadow root) +

@@ -133,6 +133,29 @@ test('the grafted tiles and features render as sub-layers of the extent group', 
   expect(rendered.inExtentGroup).toBe(true);
 });
 
+test('every raster tile run renders beneath every feature run (painter order)', async ({
+  page
+}) => {
+  // GeoServer's tiled response lists the raster <map-tile> runs before the
+  // <map-feature> runs; the raster is a basemap and must stay underneath. The
+  // controller group carries no leaf zIndex, so OL paints in collection order —
+  // assert that order keeps all tile sub-layers ahead of all feature sub-layers
+  // in the FLATTENED render order, independent of graft/async timing.
+  const kinds = await page.evaluate(() => {
+    const link = document.querySelector('map-link[rel=tile]');
+    return link._featuresLayer
+      .getLayer()
+      .getLayers()
+      .getArray()
+      .map((l) => (Array.isArray(l._mapTiles) ? 'tile' : 'feature'));
+  });
+  expect(kinds.filter((k) => k === 'tile').length).toBeGreaterThan(1);
+  expect(kinds.filter((k) => k === 'feature').length).toBeGreaterThan(1);
+  // No tile may appear after the first feature in paint order.
+  expect(kinds.indexOf('tile')).toBeLessThan(kinds.indexOf('feature'));
+  expect(kinds.lastIndexOf('tile')).toBeLessThan(kinds.indexOf('feature'));
+});
+
 test('the raster <map-tile> of each document is requested at its own tilematrix zoom', async ({
   page
 }) => {

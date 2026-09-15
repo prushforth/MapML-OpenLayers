@@ -79,12 +79,28 @@ export class TemplatedFeaturesOrTilesLayer {
   // Add a position-keyed sub-layer (feature or tile) to the group. Replays any
   // grafted style contributions into a new feature sub-layer so styles that
   // arrived before it still apply. Called by map-feature/map-tile.
+  //
+  // Sub-layers carry no leaf zIndex (that would leak into OL's global flat
+  // sort — see calculatePosition.js), so the group paints them in collection
+  // order. A templated response (GeoServer's mapmlusetiles+mapmlusefeatures)
+  // emits every raster `<map-tile>` run BEFORE the vector `<map-feature>` runs;
+  // we make that painter order explicit and async-order-independent by keeping
+  // all tile runs grouped at the FRONT of the collection and appending feature
+  // runs AFTER them. Each category stays in insertion (== document) order, so
+  // feature-vs-feature painter order is preserved. (Interleaving a tile above a
+  // feature within one response is a deferred case; for now tiles < features.)
   addLayer(subLayer) {
-    this._group.getLayers().push(subLayer);
+    const layers = this._group.getLayers();
     if (subLayer instanceof MapFeatureLayer) {
+      layers.push(subLayer);
       for (const contributor of this._styleContributors) {
         subLayer.renderStyles(contributor);
       }
+    } else {
+      const arr = layers.getArray();
+      let idx = arr.findIndex((l) => l instanceof MapFeatureLayer);
+      if (idx === -1) idx = arr.length;
+      layers.insertAt(idx, subLayer);
     }
   }
 
