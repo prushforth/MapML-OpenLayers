@@ -51,7 +51,7 @@ export class AnnounceMovement {
     output.setAttribute('role', 'status');
     output.setAttribute('aria-live', 'polite');
     output.setAttribute('aria-atomic', 'true');
-    const shadow = this._viewer.shadowRoot;
+    const shadow = this._viewer.renderRoot;
     shadow.insertBefore(output, shadow.firstChild);
     this._output = output;
 

@@ -241,7 +241,7 @@ export class HTMLLayerElement extends HTMLElement {
     // disconnect/connect); `data-moving` marks that transient move so we skip
     // the full teardown/rebuild. Ported from MapML.js layer.js.
     if (this.hasAttribute('data-moving')) return;
-    this._viewer = this.closest('mapml-viewer');
+    this._viewer = this.closest('mapml-viewer,map[is="web-map"]');
     if (!this._viewer) {
       return;
     }
@@ -269,7 +269,7 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   getMapEl() {
-    return this._viewer || this.closest('mapml-viewer');
+    return this._viewer || this.closest('mapml-viewer,map[is="web-map"]');
   }
 
   // Register (or clear) a viewer `matchMedia` matcher for the `media` attribute:
@@ -580,7 +580,8 @@ export class HTMLLayerElement extends HTMLElement {
   // Lazily create the group (and attach it to the map) so descendants can
   // obtain it regardless of custom-element upgrade order.
   getLayerGroup() {
-    this._viewer = this._viewer || this.closest('mapml-viewer');
+    this._viewer =
+      this._viewer || this.closest('mapml-viewer,map[is="web-map"]');
     if (this._layerGroup) {
       return this._layerGroup;
     }

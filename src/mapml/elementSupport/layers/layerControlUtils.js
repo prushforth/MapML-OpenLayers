@@ -95,7 +95,7 @@ export function enableLayerControlReorder(fieldset, options) {
 
       let x = moveEvent.clientX,
         y = moveEvent.clientY,
-        root = mapEl.shadowRoot,
+        root = mapEl.renderRoot,
         elementAt = root.elementFromPoint(x, y),
         swapControl =
           !elementAt || !elementAt.closest('fieldset')

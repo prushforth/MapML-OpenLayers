@@ -1,5 +1,5 @@
 /*
-implemented for mapml-viewer; the OpenLayers port does not have a web-map/MAP element
+implemented for both <mapml-viewer> and <map is="web-map">
 */
 export class HTMLMapCaptionElement extends HTMLElement {
   constructor() {
@@ -8,7 +8,7 @@ export class HTMLMapCaptionElement extends HTMLElement {
 
   // called when element is inserted into DOM (setup code)
   connectedCallback() {
-    if (this.parentElement.nodeName === 'MAPML-VIEWER') {
+    if (this.parentElement?.matches('mapml-viewer,map[is="web-map"]')) {
       setTimeout(() => {
         // Only the first map-caption child should manage the aria-label
         const firstMapCaption = this.parentElement.querySelector('map-caption');

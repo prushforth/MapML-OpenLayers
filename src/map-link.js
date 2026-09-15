@@ -162,7 +162,7 @@ export class HTMLLinkElement extends HTMLElement {
       return;
     }
     this._hasConnected = true;
-    this._viewer = Util.getClosest(this, 'mapml-viewer');
+    this._viewer = Util.getClosest(this, 'mapml-viewer,map[is="web-map"]');
     this._extent = this.closest('map-extent');
     if (this._extent) {
       this._initTemplateVars();

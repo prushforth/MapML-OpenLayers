@@ -300,7 +300,7 @@ export class FeatureIndex {
   blurFeature(featureEl) {
     const entry = this._sorted.find((e) => e.featureEl === featureEl);
     if (!entry) return;
-    if (this._viewer.shadowRoot.activeElement === entry.proxy) {
+    if (this._viewer.renderRoot.activeElement === entry.proxy) {
       entry.proxy.blur();
       this._viewer.focus();
     }

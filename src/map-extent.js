@@ -158,7 +158,7 @@ export class HTMLExtentElement extends HTMLElement {
     ) {
       return;
     }
-    this._viewer = Util.getClosest(this, 'mapml-viewer');
+    this._viewer = Util.getClosest(this, 'mapml-viewer,map[is="web-map"]');
     if (!this._viewer) {
       return;
     }
@@ -406,7 +406,8 @@ export class HTMLExtentElement extends HTMLElement {
     if (this._extentGroup) {
       return this._extentGroup;
     }
-    this._viewer = this._viewer || Util.getClosest(this, 'mapml-viewer');
+    this._viewer =
+      this._viewer || Util.getClosest(this, 'mapml-viewer,map[is="web-map"]');
     const layerEl = Util.getClosest(this, 'map-layer');
     this._parentCollection = layerEl
       ? layerEl.getLayerGroup().getLayers()

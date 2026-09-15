@@ -87,1337 +87,1367 @@ const CONTROL_CORNER_ORDER = [
   'bottom-right'
 ];
 
-export class HTMLMapmlViewerElement extends HTMLElement {
-  static get observedAttributes() {
-    return [
-      'lat',
-      'lon',
-      'zoom',
-      'projection',
-      'width',
-      'height',
-      'controls',
-      'controlslist',
-      'featureindex',
-      'static'
-    ];
-  }
-
-  constructor() {
-    super();
-    // The original authored markup, captured before children mutate it, shown
-    // by the context menu's "View Source". Ported from MapML.js mapml-viewer.js.
-    this._source = this.outerHTML;
-    // Resolved once _createMap() has run, so children (which upgrade before
-    // the parent's connectedCallback) can await the map before adding layers.
-    this._ready = new Promise((resolve) => {
-      this._resolveReady = resolve;
-    });
-  }
-
-  get map() {
-    return this._map;
-  }
-
-  // UI strings for the viewer chrome (layer control, context menu, etc.),
-  // resolved from the element's `:lang()` by _setLocale(). Falls back to the
-  // browser-picked default before connection.
-  get locale() {
-    return this._locale || window.M.options.locale;
-  }
-
-  _setLocale() {
-    if (this.closest(':lang(fr)') === this) {
-      this._locale = window.M.options.localeFr;
-    } else if (this.closest(':lang(en)') === this) {
-      this._locale = window.M.options.localeEn;
-    } else {
-      // "browser" locale
-      this._locale = window.M.options.locale;
+// The viewer core is a class-factory mixin so it can be shared verbatim
+// between the autonomous `<mapml-viewer>` (extends HTMLElement) and the
+// customized built-in `<map is="web-map">` (extends HTMLMapElement). MapML.js
+// keeps these as two duplicated files; the OpenLayers port shares one core and
+// overrides only the handful of seams that differ (shadow-root host, size
+// style, `layers`/`areas`). See src/web-map.js.
+export const MapmlViewerMixin = (Base) =>
+  class extends Base {
+    static get observedAttributes() {
+      return [
+        'lat',
+        'lon',
+        'zoom',
+        'projection',
+        'width',
+        'height',
+        'controls',
+        'controlslist',
+        'featureindex',
+        'static'
+      ];
     }
-  }
 
-  // The direct-child <map-layer> elements, in DOM order.
-  get layers() {
-    return Array.from(this.querySelectorAll(':scope > map-layer'));
-  }
-
-  // The current view envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom
-  // min/max), ported from MapML.js mapml-viewer.js `get extent`. In OpenLayers
-  // the projected view extent IS the PCRS (unlike Leaflet, which converts pixel
-  // bounds via `pixelToPCRSBounds`), so read it straight off the view and feed
-  // it to `Util._convertAndFormatPCRS`.
-  get extent() {
-    const view = this._map?.getView();
-    const size = this._map?.getSize();
-    if (!view || !size) return null;
-    const viewExtent = view.calculateExtent(size);
-    const pcrsBounds = bounds(
-      [viewExtent[0], viewExtent[1]],
-      [viewExtent[2], viewExtent[3]]
-    );
-    const formattedExtent = Util._convertAndFormatPCRS(
-      pcrsBounds,
-      window.M[this.projection],
-      this.projection
-    );
-    // Widen to the min/max zoom across the current layers, falling back to the
-    // view's own limits when no layer advertises an extent.
-    let minZoom = Infinity,
-      maxZoom = -Infinity;
-    for (const layer of this.layers) {
-      const layerExtent = layer.extent;
-      if (layerExtent) {
-        if (layerExtent.zoom.minZoom < minZoom)
-          minZoom = layerExtent.zoom.minZoom;
-        if (layerExtent.zoom.maxZoom > maxZoom)
-          maxZoom = layerExtent.zoom.maxZoom;
-      }
+    constructor() {
+      super();
+      // The original authored markup, captured before children mutate it, shown
+      // by the context menu's "View Source". Ported from MapML.js mapml-viewer.js.
+      this._source = this.outerHTML;
+      // Resolved once _createMap() has run, so children (which upgrade before
+      // the parent's connectedCallback) can await the map before adding layers.
+      this._ready = new Promise((resolve) => {
+        this._resolveReady = resolve;
+      });
     }
-    formattedExtent.zoom = {
-      minZoom: minZoom !== Infinity ? minZoom : view.getMinZoom(),
-      maxZoom: maxZoom !== -Infinity ? maxZoom : view.getMaxZoom()
-    };
-    return formattedExtent;
-  }
 
-  whenReady() {
-    return this._ready;
-  }
-
-  // Viewer-level `matchMedia(query)` API (ported from MapML.js mapml-viewer.js).
-  // Returns a live MediaQueryList-shaped matcher that understands the
-  // map-scoped media features (`map-projection`, `map-zoom`, `map-*-easting` /
-  // `map-*-northing`) in addition to the standard `window.matchMedia` ones.
-  matchMedia(query) {
-    return matchMedia.call(this, query);
-  }
-
-  // Ported from MapML.js mapml-viewer.js: resolves once every child <map-layer>
-  // has settled (used by tests/authors before reading layer/feature state).
-  whenLayersReady() {
-    const layersReady = [];
-    for (const layer of this.layers) {
-      if (layer.whenReady) {
-        layersReady.push(layer.whenReady());
-      }
+    get map() {
+      return this._map;
     }
-    return Promise.allSettled(layersReady);
-  }
 
-  // Ported from MapML.js mapml-viewer.js: resolves once the named projection is
-  // registered on the global `M` (polls, since a custom projection may be
-  // defined asynchronously via defineCustomProjection). Rejects after 5s.
-  whenProjectionDefined(projection) {
-    return new Promise((resolve, reject) => {
-      let interval, failureTimer;
-      if (window.M[projection]) {
-        resolve();
+    // The ShadowRoot hosting the map chrome. For `<mapml-viewer>` this is the
+    // element's own shadow root; for `<map is="web-map">` (which can't host a
+    // shadow root) it's the shadow root on the `.mapml-web-map` child. Code that
+    // needs the map's shadow root must read this, not `.shadowRoot`.
+    get renderRoot() {
+      return this._renderRoot || this.shadowRoot;
+    }
+
+    // UI strings for the viewer chrome (layer control, context menu, etc.),
+    // resolved from the element's `:lang()` by _setLocale(). Falls back to the
+    // browser-picked default before connection.
+    get locale() {
+      return this._locale || window.M.options.locale;
+    }
+
+    _setLocale() {
+      if (this.closest(':lang(fr)') === this) {
+        this._locale = window.M.options.localeFr;
+      } else if (this.closest(':lang(en)') === this) {
+        this._locale = window.M.options.localeEn;
       } else {
-        interval = setInterval(testForProjection, 200, projection);
-        failureTimer = setTimeout(projectionNotDefined, 5000);
+        // "browser" locale
+        this._locale = window.M.options.locale;
       }
-      function testForProjection(p) {
-        if (window.M[p]) {
+    }
+
+    // The direct-child <map-layer> elements, in DOM order.
+    get layers() {
+      return Array.from(this.querySelectorAll(':scope > map-layer'));
+    }
+
+    // The current view envelope (pcrs/gcrs/tcrs/tilematrix corners + zoom
+    // min/max), ported from MapML.js mapml-viewer.js `get extent`. In OpenLayers
+    // the projected view extent IS the PCRS (unlike Leaflet, which converts pixel
+    // bounds via `pixelToPCRSBounds`), so read it straight off the view and feed
+    // it to `Util._convertAndFormatPCRS`.
+    get extent() {
+      const view = this._map?.getView();
+      const size = this._map?.getSize();
+      if (!view || !size) return null;
+      const viewExtent = view.calculateExtent(size);
+      const pcrsBounds = bounds(
+        [viewExtent[0], viewExtent[1]],
+        [viewExtent[2], viewExtent[3]]
+      );
+      const formattedExtent = Util._convertAndFormatPCRS(
+        pcrsBounds,
+        window.M[this.projection],
+        this.projection
+      );
+      // Widen to the min/max zoom across the current layers, falling back to the
+      // view's own limits when no layer advertises an extent.
+      let minZoom = Infinity,
+        maxZoom = -Infinity;
+      for (const layer of this.layers) {
+        const layerExtent = layer.extent;
+        if (layerExtent) {
+          if (layerExtent.zoom.minZoom < minZoom)
+            minZoom = layerExtent.zoom.minZoom;
+          if (layerExtent.zoom.maxZoom > maxZoom)
+            maxZoom = layerExtent.zoom.maxZoom;
+        }
+      }
+      formattedExtent.zoom = {
+        minZoom: minZoom !== Infinity ? minZoom : view.getMinZoom(),
+        maxZoom: maxZoom !== -Infinity ? maxZoom : view.getMaxZoom()
+      };
+      return formattedExtent;
+    }
+
+    whenReady() {
+      return this._ready;
+    }
+
+    // Viewer-level `matchMedia(query)` API (ported from MapML.js mapml-viewer.js).
+    // Returns a live MediaQueryList-shaped matcher that understands the
+    // map-scoped media features (`map-projection`, `map-zoom`, `map-*-easting` /
+    // `map-*-northing`) in addition to the standard `window.matchMedia` ones.
+    matchMedia(query) {
+      return matchMedia.call(this, query);
+    }
+
+    // Ported from MapML.js mapml-viewer.js: resolves once every child <map-layer>
+    // has settled (used by tests/authors before reading layer/feature state).
+    whenLayersReady() {
+      const layersReady = [];
+      for (const layer of this.layers) {
+        if (layer.whenReady) {
+          layersReady.push(layer.whenReady());
+        }
+      }
+      return Promise.allSettled(layersReady);
+    }
+
+    // Ported from MapML.js mapml-viewer.js: resolves once the named projection is
+    // registered on the global `M` (polls, since a custom projection may be
+    // defined asynchronously via defineCustomProjection). Rejects after 5s.
+    whenProjectionDefined(projection) {
+      return new Promise((resolve, reject) => {
+        let interval, failureTimer;
+        if (window.M[projection]) {
+          resolve();
+        } else {
+          interval = setInterval(testForProjection, 200, projection);
+          failureTimer = setTimeout(projectionNotDefined, 5000);
+        }
+        function testForProjection(p) {
+          if (window.M[p]) {
+            clearInterval(interval);
+            clearTimeout(failureTimer);
+            resolve();
+          }
+        }
+        function projectionNotDefined() {
           clearInterval(interval);
           clearTimeout(failureTimer);
-          resolve();
+          reject('Timeout reached waiting for projection to be defined');
         }
-      }
-      function projectionNotDefined() {
-        clearInterval(interval);
-        clearTimeout(failureTimer);
-        reject('Timeout reached waiting for projection to be defined');
-      }
-    });
-  }
+      });
+    }
 
-  // Ported from MapML.js mapml-viewer.js defineCustomProjection: registers a
-  // named TCRS from a JSON template. Builds `M[name]` with the same crs.* table
-  // shape as the built-ins (see GlobalM.js), then bridges it into ol/proj +
-  // ol/tilegrid (getProjection/getTileGrid) so the OL map can render in it.
-  defineCustomProjection(jsonTemplate) {
-    const M = window.M;
-    const t = JSON.parse(jsonTemplate);
-    if (
-      t === undefined ||
-      !t.proj4string ||
-      !t.projection ||
-      !t.resolutions ||
-      !t.origin ||
-      !t.bounds
-    )
-      throw new Error('Incomplete TCRS Definition');
-    if (t.projection.indexOf(':') >= 0)
-      throw new Error('":" is not permitted in projection name');
-    if (M[t.projection.toUpperCase()]) return t.projection.toUpperCase();
-    const tileSize = [256, 512, 1024, 2048, 4096].includes(t.tilesize)
-      ? t.tilesize
-      : M.TILE_SIZE;
+    // Ported from MapML.js mapml-viewer.js defineCustomProjection: registers a
+    // named TCRS from a JSON template. Builds `M[name]` with the same crs.* table
+    // shape as the built-ins (see GlobalM.js), then bridges it into ol/proj +
+    // ol/tilegrid (getProjection/getTileGrid) so the OL map can render in it.
+    defineCustomProjection(jsonTemplate) {
+      const M = window.M;
+      const t = JSON.parse(jsonTemplate);
+      if (
+        t === undefined ||
+        !t.proj4string ||
+        !t.projection ||
+        !t.resolutions ||
+        !t.origin ||
+        !t.bounds
+      )
+        throw new Error('Incomplete TCRS Definition');
+      if (t.projection.indexOf(':') >= 0)
+        throw new Error('":" is not permitted in projection name');
+      if (M[t.projection.toUpperCase()]) return t.projection.toUpperCase();
+      const tileSize = [256, 512, 1024, 2048, 4096].includes(t.tilesize)
+        ? t.tilesize
+        : M.TILE_SIZE;
 
-    M[t.projection] = new Proj.CRS(t.projection, t.proj4string, {
-      origin: t.origin,
-      resolutions: t.resolutions,
-      bounds: bounds(t.bounds),
-      crs: {
-        tcrs: {
-          horizontal: {
-            name: 'x',
-            min: 0,
-            max: (zoom) =>
-              Math.round(
-                M[t.projection].options.bounds.getSize().x /
-                  M[t.projection].options.resolutions[zoom]
+      M[t.projection] = new Proj.CRS(t.projection, t.proj4string, {
+        origin: t.origin,
+        resolutions: t.resolutions,
+        bounds: bounds(t.bounds),
+        crs: {
+          tcrs: {
+            horizontal: {
+              name: 'x',
+              min: 0,
+              max: (zoom) =>
+                Math.round(
+                  M[t.projection].options.bounds.getSize().x /
+                    M[t.projection].options.resolutions[zoom]
+                )
+            },
+            vertical: {
+              name: 'y',
+              min: 0,
+              max: (zoom) =>
+                Math.round(
+                  M[t.projection].options.bounds.getSize().y /
+                    M[t.projection].options.resolutions[zoom]
+                )
+            },
+            bounds: (zoom) =>
+              bounds(
+                [
+                  M[t.projection].options.crs.tcrs.horizontal.min,
+                  M[t.projection].options.crs.tcrs.vertical.min
+                ],
+                [
+                  M[t.projection].options.crs.tcrs.horizontal.max(zoom),
+                  M[t.projection].options.crs.tcrs.vertical.max(zoom)
+                ]
               )
           },
-          vertical: {
-            name: 'y',
-            min: 0,
-            max: (zoom) =>
-              Math.round(
-                M[t.projection].options.bounds.getSize().y /
-                  M[t.projection].options.resolutions[zoom]
+          pcrs: {
+            horizontal: {
+              name: 'easting',
+              get min() {
+                return M[t.projection].options.bounds.min.x;
+              },
+              get max() {
+                return M[t.projection].options.bounds.max.x;
+              }
+            },
+            vertical: {
+              name: 'northing',
+              get min() {
+                return M[t.projection].options.bounds.min.y;
+              },
+              get max() {
+                return M[t.projection].options.bounds.max.y;
+              }
+            },
+            get bounds() {
+              return M[t.projection].options.bounds;
+            }
+          },
+          gcrs: {
+            horizontal: {
+              name: 'longitude',
+              // Robustness deviation from MapML.js: derive the gcrs domain from
+              // the projection's OWN pcrs bounds, not the Web Mercator world
+              // extent (M.OSMTILE.options.bounds). Unprojecting the full mercator
+              // extent is NaN for any limited-domain custom projection (e.g. BNG),
+              // which collapses this range and corrupts gcrs->pcrs feature math.
+              get min() {
+                return M[t.projection].unproject(
+                  M[t.projection].options.bounds.min
+                ).lng;
+              },
+              get max() {
+                return M[t.projection].unproject(
+                  M[t.projection].options.bounds.max
+                ).lng;
+              }
+            },
+            vertical: {
+              name: 'latitude',
+              get min() {
+                return M[t.projection].unproject(
+                  M[t.projection].options.bounds.min
+                ).lat;
+              },
+              get max() {
+                return M[t.projection].unproject(
+                  M[t.projection].options.bounds.max
+                ).lat;
+              }
+            },
+            get bounds() {
+              return latLngBounds(
+                [
+                  M[t.projection].options.crs.gcrs.vertical.min,
+                  M[t.projection].options.crs.gcrs.horizontal.min
+                ],
+                [
+                  M[t.projection].options.crs.gcrs.vertical.max,
+                  M[t.projection].options.crs.gcrs.horizontal.max
+                ]
+              );
+            }
+          },
+          map: {
+            horizontal: {
+              name: 'i',
+              min: 0,
+              max: (map) => map.getSize().x
+            },
+            vertical: {
+              name: 'j',
+              min: 0,
+              max: (map) => map.getSize().y
+            },
+            bounds: (map) => bounds([0, 0], map.getSize())
+          },
+          tile: {
+            horizontal: {
+              name: 'i',
+              min: 0,
+              max: tileSize
+            },
+            vertical: {
+              name: 'j',
+              min: 0,
+              max: tileSize
+            },
+            get bounds() {
+              return bounds(
+                [
+                  M[t.projection].options.crs.tile.horizontal.min,
+                  M[t.projection].options.crs.tile.vertical.min
+                ],
+                [
+                  M[t.projection].options.crs.tile.horizontal.max,
+                  M[t.projection].options.crs.tile.vertical.max
+                ]
+              );
+            }
+          },
+          tilematrix: {
+            horizontal: {
+              name: 'column',
+              min: 0,
+              max: (zoom) =>
+                Math.round(
+                  M[t.projection].options.crs.tcrs.horizontal.max(zoom) /
+                    M[t.projection].options.crs.tile.bounds.getSize().x
+                )
+            },
+            vertical: {
+              name: 'row',
+              min: 0,
+              max: (zoom) =>
+                Math.round(
+                  M[t.projection].options.crs.tcrs.vertical.max(zoom) /
+                    M[t.projection].options.crs.tile.bounds.getSize().y
+                )
+            },
+            bounds: (zoom) =>
+              bounds(
+                [
+                  M[t.projection].options.crs.tilematrix.horizontal.min,
+                  M[t.projection].options.crs.tilematrix.vertical.min
+                ],
+                [
+                  M[t.projection].options.crs.tilematrix.horizontal.max(zoom),
+                  M[t.projection].options.crs.tilematrix.vertical.max(zoom)
+                ]
               )
-          },
-          bounds: (zoom) =>
-            bounds(
-              [
-                M[t.projection].options.crs.tcrs.horizontal.min,
-                M[t.projection].options.crs.tcrs.vertical.min
-              ],
-              [
-                M[t.projection].options.crs.tcrs.horizontal.max(zoom),
-                M[t.projection].options.crs.tcrs.vertical.max(zoom)
-              ]
-            )
-        },
-        pcrs: {
-          horizontal: {
-            name: 'easting',
-            get min() {
-              return M[t.projection].options.bounds.min.x;
-            },
-            get max() {
-              return M[t.projection].options.bounds.max.x;
-            }
-          },
-          vertical: {
-            name: 'northing',
-            get min() {
-              return M[t.projection].options.bounds.min.y;
-            },
-            get max() {
-              return M[t.projection].options.bounds.max.y;
-            }
-          },
-          get bounds() {
-            return M[t.projection].options.bounds;
           }
-        },
-        gcrs: {
-          horizontal: {
-            name: 'longitude',
-            // Robustness deviation from MapML.js: derive the gcrs domain from
-            // the projection's OWN pcrs bounds, not the Web Mercator world
-            // extent (M.OSMTILE.options.bounds). Unprojecting the full mercator
-            // extent is NaN for any limited-domain custom projection (e.g. BNG),
-            // which collapses this range and corrupts gcrs->pcrs feature math.
-            get min() {
-              return M[t.projection].unproject(
-                M[t.projection].options.bounds.min
-              ).lng;
-            },
-            get max() {
-              return M[t.projection].unproject(
-                M[t.projection].options.bounds.max
-              ).lng;
-            }
-          },
-          vertical: {
-            name: 'latitude',
-            get min() {
-              return M[t.projection].unproject(
-                M[t.projection].options.bounds.min
-              ).lat;
-            },
-            get max() {
-              return M[t.projection].unproject(
-                M[t.projection].options.bounds.max
-              ).lat;
-            }
-          },
-          get bounds() {
-            return latLngBounds(
-              [
-                M[t.projection].options.crs.gcrs.vertical.min,
-                M[t.projection].options.crs.gcrs.horizontal.min
-              ],
-              [
-                M[t.projection].options.crs.gcrs.vertical.max,
-                M[t.projection].options.crs.gcrs.horizontal.max
-              ]
-            );
-          }
-        },
-        map: {
-          horizontal: {
-            name: 'i',
-            min: 0,
-            max: (map) => map.getSize().x
-          },
-          vertical: {
-            name: 'j',
-            min: 0,
-            max: (map) => map.getSize().y
-          },
-          bounds: (map) => bounds([0, 0], map.getSize())
-        },
-        tile: {
-          horizontal: {
-            name: 'i',
-            min: 0,
-            max: tileSize
-          },
-          vertical: {
-            name: 'j',
-            min: 0,
-            max: tileSize
-          },
-          get bounds() {
-            return bounds(
-              [
-                M[t.projection].options.crs.tile.horizontal.min,
-                M[t.projection].options.crs.tile.vertical.min
-              ],
-              [
-                M[t.projection].options.crs.tile.horizontal.max,
-                M[t.projection].options.crs.tile.vertical.max
-              ]
-            );
-          }
-        },
-        tilematrix: {
-          horizontal: {
-            name: 'column',
-            min: 0,
-            max: (zoom) =>
-              Math.round(
-                M[t.projection].options.crs.tcrs.horizontal.max(zoom) /
-                  M[t.projection].options.crs.tile.bounds.getSize().x
-              )
-          },
-          vertical: {
-            name: 'row',
-            min: 0,
-            max: (zoom) =>
-              Math.round(
-                M[t.projection].options.crs.tcrs.vertical.max(zoom) /
-                  M[t.projection].options.crs.tile.bounds.getSize().y
-              )
-          },
-          bounds: (zoom) =>
-            bounds(
-              [
-                M[t.projection].options.crs.tilematrix.horizontal.min,
-                M[t.projection].options.crs.tilematrix.vertical.min
-              ],
-              [
-                M[t.projection].options.crs.tilematrix.horizontal.max(zoom),
-                M[t.projection].options.crs.tilematrix.vertical.max(zoom)
-              ]
-            )
         }
+      });
+      M[t.projection.toUpperCase()] = M[t.projection]; // adds the projection uppercase to global M
+      // OL-specific: bridge the new CRS into ol/proj + ol/tilegrid so the map can
+      // render in it (proj4 re-register happens inside getProjection).
+      getProjection(M[t.projection]);
+      getTileGrid(M[t.projection]);
+      return t.projection;
+    }
+
+    get projection() {
+      return this.getAttribute('projection') || DEFAULT_PROJECTION;
+    }
+    // Ported from MapML.js mapml-viewer.js: only reflect the attribute once the
+    // named projection is defined (a custom projection may be registered
+    // asynchronously via defineCustomProjection).
+    set projection(val) {
+      if (val) {
+        this.whenProjectionDefined(val)
+          .then(() => {
+            this.setAttribute('projection', val);
+          })
+          .catch(() => {
+            throw new Error('Undefined projection: ' + val);
+          });
       }
-    });
-    M[t.projection.toUpperCase()] = M[t.projection]; // adds the projection uppercase to global M
-    // OL-specific: bridge the new CRS into ol/proj + ol/tilegrid so the map can
-    // render in it (proj4 re-register happens inside getProjection).
-    getProjection(M[t.projection]);
-    getTileGrid(M[t.projection]);
-    return t.projection;
-  }
+    }
+    get lat() {
+      return +(this.getAttribute('lat') || 0);
+    }
+    // Ported from MapML.js: 0 is falsy on purpose (don't reflect a bare 0).
+    set lat(val) {
+      if (val) {
+        this.setAttribute('lat', val);
+      }
+    }
+    get lon() {
+      return +(this.getAttribute('lon') || 0);
+    }
+    set lon(val) {
+      if (val) {
+        this.setAttribute('lon', val);
+      }
+    }
+    get zoom() {
+      return +(this.getAttribute('zoom') || 0);
+    }
+    set zoom(val) {
+      const parsedVal = parseInt(val, 10);
+      if (!isNaN(parsedVal) && parsedVal >= 0 && parsedVal <= 25) {
+        this.setAttribute('zoom', parsedVal);
+      }
+    }
 
-  get projection() {
-    return this.getAttribute('projection') || DEFAULT_PROJECTION;
-  }
-  // Ported from MapML.js mapml-viewer.js: only reflect the attribute once the
-  // named projection is defined (a custom projection may be registered
-  // asynchronously via defineCustomProjection).
-  set projection(val) {
-    if (val) {
-      this.whenProjectionDefined(val)
-        .then(() => {
-          this.setAttribute('projection', val);
-        })
-        .catch(() => {
-          throw new Error('Undefined projection: ' + val);
-        });
+    // Width/height mirror the `<img>`-style presentation attributes (ported from
+    // MapML.js mapml-viewer.js): the getter reads the computed pixel size, the
+    // setter reflects to the attribute (which resizes via attributeChangedCallback).
+    get width() {
+      return parseInt(window.getComputedStyle(this).width, 10);
     }
-  }
-  get lat() {
-    return +(this.getAttribute('lat') || 0);
-  }
-  // Ported from MapML.js: 0 is falsy on purpose (don't reflect a bare 0).
-  set lat(val) {
-    if (val) {
-      this.setAttribute('lat', val);
+    set width(val) {
+      this.setAttribute('width', val);
     }
-  }
-  get lon() {
-    return +(this.getAttribute('lon') || 0);
-  }
-  set lon(val) {
-    if (val) {
-      this.setAttribute('lon', val);
+    get height() {
+      return parseInt(window.getComputedStyle(this).height, 10);
     }
-  }
-  get zoom() {
-    return +(this.getAttribute('zoom') || 0);
-  }
-  set zoom(val) {
-    const parsedVal = parseInt(val, 10);
-    if (!isNaN(parsedVal) && parsedVal >= 0 && parsedVal <= 25) {
-      this.setAttribute('zoom', parsedVal);
+    set height(val) {
+      this.setAttribute('height', val);
     }
-  }
 
-  // Width/height mirror the `<img>`-style presentation attributes (ported from
-  // MapML.js mapml-viewer.js): the getter reads the computed pixel size, the
-  // setter reflects to the attribute (which resizes via attributeChangedCallback).
-  get width() {
-    return parseInt(window.getComputedStyle(this).width, 10);
-  }
-  set width(val) {
-    this.setAttribute('width', val);
-  }
-  get height() {
-    return parseInt(window.getComputedStyle(this).height, 10);
-  }
-  set height(val) {
-    this.setAttribute('height', val);
-  }
+    connectedCallback() {
+      if (this._map) {
+        return;
+      }
+      // A custom projection may be registered (defineCustomProjection) after the
+      // element upgrades but before the map is built, so gate map creation on the
+      // projection being defined (ported from MapML.js connectedCallback). When
+      // the projection is already defined (every built-in: OSMTILE/CBMTILE/…),
+      // connect synchronously so existing timing is unchanged.
+      if (window.M[this.projection]) {
+        this._connect();
+      } else {
+        this.whenProjectionDefined(this.projection)
+          .then(() => this._connect())
+          .catch(() => {
+            throw new Error('Undefined projection: ' + this.projection);
+          });
+      }
+    }
 
-  connectedCallback() {
-    if (this._map) {
-      return;
+    _connect() {
+      if (this._map) {
+        return;
+      }
+      // Focusable so keyboard shortcuts (context menu, history) reach the viewer.
+      if (!this.hasAttribute('tabindex')) {
+        this.setAttribute('tabindex', '0');
+      }
+      // Expose the map as an ARIA application (mirrors MapML.js); its accessible
+      // name comes from <map-caption> via map-caption.js.
+      this.setAttribute('role', 'application');
+      this._setLocale();
+      this._initShadowRoot();
+      this._createMap();
+      // Apply the `<img>`-style width/height attributes over the default object
+      // size (ported from MapML.js mapml-viewer.js connectedCallback).
+      if (this.hasAttribute('width')) {
+        this._changeWidth(this.getAttribute('width'));
+      }
+      if (this.hasAttribute('height')) {
+        this._changeHeight(this.getAttribute('height'));
+      }
+      // Honour the initial `static` attribute now that the map + controls exist
+      // (ported from MapML.js mapml-viewer.js connectedCallback's trailing
+      // _toggleStatic()).
+      this._toggleStatic();
+      this._resolveReady(this._map);
     }
-    // A custom projection may be registered (defineCustomProjection) after the
-    // element upgrades but before the map is built, so gate map creation on the
-    // projection being defined (ported from MapML.js connectedCallback). When
-    // the projection is already defined (every built-in: OSMTILE/CBMTILE/…),
-    // connect synchronously so existing timing is unchanged.
-    if (window.M[this.projection]) {
-      this._connect();
-    } else {
-      this.whenProjectionDefined(this.projection)
-        .then(() => this._connect())
-        .catch(() => {
-          throw new Error('Undefined projection: ' + this.projection);
-        });
-    }
-  }
 
-  _connect() {
-    if (this._map) {
-      return;
+    disconnectedCallback() {
+      if (this._map) {
+        document.removeEventListener(
+          'fullscreenchange',
+          this._onFullscreenChange
+        );
+        this._contextMenu?.destroy();
+        this._contextMenu = null;
+        if (this._featureIndexControl) {
+          this._map.removeControl(this._featureIndexControl);
+          this._featureIndexControl.destroy();
+          this._featureIndexControl = null;
+        }
+        if (this._searchButton) {
+          this._map.removeControl(this._searchButton);
+          this._searchButton.destroy();
+          this._searchButton = null;
+        }
+        if (this._geolocationButton) {
+          this._map.removeControl(this._geolocationButton);
+          this._geolocationButton.destroy();
+          this._geolocationButton = null;
+        }
+        if (this._staticButton) {
+          this._map.removeControl(this._staticButton);
+          this._staticButton.destroy();
+          this._staticButton = null;
+        }
+        this._featureIndexOverlay?.destroy();
+        this._featureIndexOverlay = null;
+        this._featureIndex?.destroy();
+        this._featureIndex = null;
+        this._featureInteraction?.destroy();
+        this._featureInteraction = null;
+        this._queryHandler?.destroy();
+        this._queryHandler = null;
+        this._announceMovement?.disable();
+        this._announceMovement = null;
+        this._debug?.disable();
+        this._debug = null;
+        this._history?.disable();
+        this._history = null;
+        this._map.setTarget(null);
+        this._map = null;
+      }
     }
-    // Focusable so keyboard shortcuts (context menu, history) reach the viewer.
-    if (!this.hasAttribute('tabindex')) {
-      this.setAttribute('tabindex', '0');
-    }
-    // Expose the map as an ARIA application (mirrors MapML.js); its accessible
-    // name comes from <map-caption> via map-caption.js.
-    this.setAttribute('role', 'application');
-    this._setLocale();
-    this._initShadowRoot();
-    this._createMap();
-    // Apply the `<img>`-style width/height attributes over the default object
-    // size (ported from MapML.js mapml-viewer.js connectedCallback).
-    if (this.hasAttribute('width')) {
-      this._changeWidth(this.getAttribute('width'));
-    }
-    if (this.hasAttribute('height')) {
-      this._changeHeight(this.getAttribute('height'));
-    }
-    // Honour the initial `static` attribute now that the map + controls exist
-    // (ported from MapML.js mapml-viewer.js connectedCallback's trailing
-    // _toggleStatic()).
-    this._toggleStatic();
-    this._resolveReady(this._map);
-  }
 
-  disconnectedCallback() {
-    if (this._map) {
-      document.removeEventListener(
-        'fullscreenchange',
-        this._onFullscreenChange
+    // Seam: return the ShadowRoot the map chrome lives in. `<mapml-viewer>` is an
+    // autonomous element so it hosts its own shadow root; `<map is="web-map">`
+    // cannot (a `<map>` element can't attach a shadow root), so web-map.js
+    // overrides this to host the shadow on a child `<div class="mapml-web-map">`.
+    _attachShadowRoot() {
+      return this.shadowRoot || this.attachShadow({ mode: 'open' });
+    }
+
+    // Seam: install the default-object-size stylesheet and record it on
+    // `this._sizeStyle` for _changeWidth/_changeHeight to mutate. web-map.js
+    // overrides this (it sizes the `<map>` element itself, not the shadow host).
+    _createSizeStyle(shadow) {
+      const sizeStyle = document.createElement('style');
+      sizeStyle.textContent =
+        ':host { display: inline-block; contain: layout size; width: 300px; height: 150px; }';
+      this._sizeStyle = sizeStyle;
+      shadow.append(sizeStyle);
+    }
+
+    _initShadowRoot() {
+      const shadow = this._attachShadowRoot();
+      this._renderRoot = shadow;
+      this._createSizeStyle(shadow);
+      const style = document.createElement('style');
+      style.textContent = [
+        olCss,
+        layerControlCss,
+        attributionControlCss,
+        zoomControlCss,
+        reloadButtonCss,
+        fullscreenButtonCss,
+        scaleBarCss,
+        contextMenuCss,
+        announceMovementCss,
+        debugOverlayCss,
+        featureInteractionCss,
+        featureIndexOverlayCss,
+        featureIndexControlCss,
+        searchControlCss,
+        geolocationButtonCss,
+        staticControlCss,
+        // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
+        // author `display` rules like `.mapml-layer-item-settings > *`, which
+        // otherwise reveal an empty [hidden] sublayers fieldset.
+        '[hidden] { display: none !important; }',
+        // Single source of truth for the focus-ring colour, inherited by every
+        // control and the feature ring in this shadow root. Owned (not the UA's
+        // -webkit-focus-ring-color) so it's consistent cross-platform and needs no
+        // vendor prefix; forced-colors mode swaps to a system colour.
+        ':host { --mapml-focus-ring-color: #e59700; }',
+        '@media (forced-colors: active) { :host { --mapml-focus-ring-color: Highlight; } }',
+        // Frame the whole map whenever focus is anywhere inside the viewer (the
+        // map surface, a feature proxy, or a control). Unlike :host(:focus-visible),
+        // :focus-within fires when focus lands on an inner element (the normal case
+        // once features or controls exist), so the map's focus is actually visible.
+        // The ring is a ::after overlay on OpenLayers' top-most map child so it
+        // paints above the tile canvas (an inset outline on .mapml-container hides
+        // beneath the canvas), inset via outline-offset so no size containment is
+        // needed to clip it.
+        ':host(:focus) { outline: none; }',
+        ':host(:focus-within) .ol-viewport::after { content: ""; position: absolute; inset: 0; pointer-events: none; outline: 2px solid var(--mapml-focus-ring-color); outline-offset: -3px; }',
+        '.mapml-container { position: relative; width: 100%; height: 100%; }'
+      ].join('\n');
+      const container = document.createElement('div');
+      container.className = 'mapml-container';
+      shadow.append(style, container);
+      this._container = container;
+    }
+
+    _createMap() {
+      if (this._map) {
+        return;
+      }
+      const mProj = window.M[this.projection];
+      const projection = getProjection(mProj);
+      // View center is in the view projection's units; attributes are lon/lat.
+      const center = transform(
+        [this.lon, this.lat],
+        'EPSG:4326',
+        projection.getCode()
       );
-      this._contextMenu?.destroy();
-      this._contextMenu = null;
-      if (this._featureIndexControl) {
+      this._view = new View({
+        projection,
+        center,
+        zoom: this.zoom,
+        resolutions: mProj.options.resolutions
+      });
+      // The MapML projection name currently rendered by the View; the guard in
+      // the `projection` attributeChangedCallback compares against it so setting
+      // the attribute to the same value is a no-op.
+      this._currentProjection = this.projection;
+      this._attributionControl = new AttributionControl({ viewer: this });
+      this._attributionControl.element.dataset.mapmlCorner = 'bottom-right';
+      this._attributionControl.element.dataset.mapmlOrder = '0';
+      this._map = new Map({
+        target: this._container,
+        view: this._view,
+        // Attribution is always present (mirrors MapML.js); tile sources feed it
+        // via <map-link rel="license"> extracted in map-link. The circular
+        // info-outline disclosure widget starts collapsed.
+        controls: [this._attributionControl],
+        // Replace OpenLayers' split KeyboardPan/KeyboardZoom with a single
+        // MapML.js-style handler (Shift/Ctrl+Arrow pan modifiers, whole-level
+        // +/- zoom).
+        interactions: defaultInteractions({ keyboard: false }).extend([
+          new MapKeyboard()
+        ]),
+        layers: []
+      });
+      // OpenLayers, unlike Leaflet, doesn't move DOM focus into the map when the
+      // user drags/clicks the map surface, so keyboard features that need map
+      // focus (MapKeyboard pan/zoom, the feature-index number keys) go dead after
+      // a mouse pan. Mirror Leaflet: focus the viewport on pointerdown on the map
+      // surface, but let clicks on a control focus their own button.
+      const viewport = this._map.getViewport();
+      if (!viewport.hasAttribute('tabindex')) {
+        viewport.setAttribute('tabindex', '-1');
+      }
+      viewport.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.ol-control')) return;
+        viewport.focus({ preventScroll: true });
+      });
+      // Create and enable history BEFORE installing controls so its `moveend`
+      // listener is registered first. The ReloadButton reads `_history.getState()`
+      // on `moveend`; if the button's listener ran before MapHistory updated the
+      // index, it would react one move late (enabling only on the second move).
+      this._history = new MapHistory(this._map);
+      this._history.enable();
+      // Optional controls are gated on the `controls` attribute (mirrors
+      // MapML.js). Attribution is sacred and lives outside this path so authors
+      // cannot suppress the data-licensing UI.
+      if (this.controls) {
+        this._installControls();
+      }
+      // Reflect the map centre/zoom back onto the lat/lon/zoom attributes on every
+      // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
+      // public lat/lon/zoom getters and the locate() API report the live view.
+      // The `map-moveend` DOM event is dispatched afterwards (once the attributes
+      // are current) so viewer `matchMedia` matchers observing zoom / PCRS-corner
+      // features re-evaluate — ported from MapML.js's `map-moveend` dispatch. A
+      // zoom completes as part of an OL `moveend` (there is no OL `zoomend`), so
+      // re-dispatch MapML.js's `zoomend` DOM event when the integer zoom changes.
+      this._lastZoom = Math.round(this._view.getZoom());
+      this._map.on('moveend', () => {
+        this._updateMapCenter();
+        this.dispatchEvent(
+          new CustomEvent('map-moveend', { detail: { target: this } })
+        );
+        const zoom = Math.round(this._view.getZoom());
+        if (zoom !== this._lastZoom) {
+          this._lastZoom = zoom;
+          this.dispatchEvent(
+            new CustomEvent('zoomend', { detail: { target: this } })
+          );
+        }
+      });
+      // Screen-reader movement announcements, opt-in via M.options.announceMovement
+      // (set through a <map-options> element). Registered after MapHistory so the
+      // history array is already updated when it reads it on moveend.
+      if (window.M.options.announceMovement) {
+        this._announceMovement = new AnnounceMovement(this);
+        this._announceMovement.enable();
+      }
+      this._contextMenu = new ContextMenu(this);
+      this._featureInteraction = new FeatureInteraction(this);
+      this._queryHandler = new QueryHandler(this);
+      this._queryHandler.enable();
+      this._featureIndex = new FeatureIndex(this);
+      this._featureIndexOverlay = new FeatureIndexOverlay(this);
+      // controlslist DOMTokenList (mirrors MapML.js); `featureindex` is the token
+      // that installs the feature-index overlay control. The other tokens are
+      // kept in the domain for forward-compat as their controls land.
+      this._controlsList = new DOMTokenList(
+        this.getAttribute('controlslist'),
+        this,
+        'controlslist',
+        [
+          'noreload',
+          'nofullscreen',
+          'nozoom',
+          'nolayer',
+          'noscale',
+          'geolocation',
+          'search',
+          'static',
+          'featureindex'
+        ]
+      );
+      // Resolve the overlay's initial state first so the control (created by
+      // _applyControlsList) renders the correct aria-pressed on construction.
+      this._initFeatureIndexState();
+      this._applyControlsList();
+      // Keep the map sized to its container when entering/leaving fullscreen.
+      this._onFullscreenChange = () => this._map?.updateSize();
+      document.addEventListener('fullscreenchange', this._onFullscreenChange);
+    }
+
+    // Navigation history API (mirrors MapML.js's viewer back/forward/reload).
+    back() {
+      this._history?.back();
+    }
+
+    forward() {
+      this._history?.forward();
+    }
+
+    reload() {
+      this._history?.reload();
+    }
+
+    // Resize the host (and OL viewport) to an author-supplied pixel width/height,
+    // overriding the default object size. Ported from MapML.js mapml-viewer.js
+    // _changeWidth/_changeHeight (which poke the :host rule + container, then
+    // invalidateSize); OL's equivalent of Leaflet invalidateSize is updateSize.
+    _changeWidth(width) {
+      if (this._sizeStyle?.sheet) {
+        this._sizeStyle.sheet.cssRules[0].style.width = width + 'px';
+      }
+      if (this._container) {
+        this._container.style.width = width + 'px';
+      }
+      this._map?.updateSize();
+    }
+
+    _changeHeight(height) {
+      if (this._sizeStyle?.sheet) {
+        this._sizeStyle.sheet.cssRules[0].style.height = height + 'px';
+      }
+      if (this._container) {
+        this._container.style.height = height + 'px';
+      }
+      this._map?.updateSize();
+    }
+
+    // Whether the optional controls (currently the layer control) are shown.
+    // Presence of the `controls` attribute gates them, mirroring MapML.js.
+    get controls() {
+      return this.hasAttribute('controls');
+    }
+    set controls(value) {
+      if (value) {
+        this.setAttribute('controls', '');
+      } else {
+        this.removeAttribute('controls');
+      }
+    }
+
+    // Flip control visibility. Mirrors MapML.js's _toggleControls (which flips
+    // mapEl.controls); the attribute observer installs/uninstalls the controls.
+    toggleControls() {
+      this.controls = !this.controls;
+    }
+
+    // Toggle the developer debug overlay (coordinate panel + tile grid + bounds
+    // vectors). Ported from MapML.js mapml-viewer.js toggleDebug.
+    toggleDebug() {
+      if (this._debug) {
+        this._debug.disable();
+        this._debug = undefined;
+      } else {
+        this._debug = new DebugOverlay(this).enable();
+      }
+    }
+
+    // Open the map's original source markup in a new browser tab. Ported from
+    // MapML.js mapml-viewer.js viewSource.
+    viewSource() {
+      const blob = new Blob([this._source], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      window.open(url);
+      URL.revokeObjectURL(url);
+    }
+
+    // Boolean reflection of the `static` attribute. When present, map interaction
+    // is frozen (see _toggleStatic). Ported from MapML.js mapml-viewer.js.
+    get static() {
+      return this.hasAttribute('static');
+    }
+    set static(value) {
+      if (value) {
+        this.setAttribute('static', '');
+      } else {
+        this.removeAttribute('static');
+      }
+    }
+
+    // Freeze/thaw map interaction to match the `static` attribute. Ported from
+    // MapML.js mapml-viewer.js _toggleStatic, which disables the Leaflet drag/
+    // zoom/keyboard handlers and the zoom control. The OL analog deactivates
+    // every map interaction (DragPan, MouseWheelZoom, DoubleClickZoom, PinchZoom,
+    // DragZoom, the rotate handlers and our MapKeyboard) and disables the zoom
+    // control's buttons.
+    _toggleStatic() {
+      if (!this._map) return;
+      const active = !this.hasAttribute('static');
+      this._map.getInteractions().forEach((interaction) => {
+        interaction.setActive(active);
+      });
+      this._syncZoomControlStatic();
+    }
+
+    // Reflect the `static` state onto the (optional) zoom control's buttons. OL's
+    // ol/control/Zoom has no disable() (unlike Leaflet's zoom control), so we
+    // toggle the `disabled` property on its two buttons. Called from
+    // _toggleStatic and after (re)creating the zoom control, since it may be
+    // installed while the map is already static.
+    _syncZoomControlStatic() {
+      if (!this._zoomControl) return;
+      const isStatic = this.hasAttribute('static');
+      this._zoomControl.element.querySelectorAll('button').forEach((button) => {
+        button.disabled = isStatic;
+      });
+    }
+
+    // The controlslist DOMTokenList (mirrors MapML.js's `controlsList` property).
+    get controlsList() {
+      return this._controlsList;
+    }
+    set controlsList(value) {
+      this._controlsList.value = value;
+      this.setAttribute('controlslist', value);
+    }
+
+    // Whether the feature-index accessibility overlay (reticle + aria-live list)
+    // is active. A user/UA preference (M.options.featureIndexOverlayOption) wins
+    // over this setter, so it can't be toggled from the map UI when forced.
+    get featureIndex() {
+      return Boolean(this._featureIndexActive);
+    }
+    set featureIndex(value) {
+      if (featureIndexPreference() !== undefined) return;
+      const on = Boolean(value);
+      this._featureIndexActive = on;
+      if (on) this._featureIndexOverlay?.enable();
+      else this._featureIndexOverlay?.disable();
+      // Reflect to the attribute only when it is already present, so a control
+      // toggle doesn't churn author markup (matches MapML-MapLibre).
+      if (!on && this.hasAttribute('featureindex')) {
+        this.removeAttribute('featureindex');
+      }
+      this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
+    }
+
+    // Install/uninstall optional controls named by the controlslist tokens.
+    // The `featureindex` token opts a control IN; the `no*` tokens opt the
+    // standard controls (zoom/reload/fullscreen/layer) OUT — reconciled here.
+    _applyControlsList() {
+      if (!this._controlsList || !this._map) return;
+      const wantIndex = this._controlsList.contains('featureindex');
+      if (wantIndex && !this._featureIndexControl) {
+        this._featureIndexControl = new FeatureIndexControl(this);
+        this._map.addControl(this._featureIndexControl);
+        this._featureIndexControl.element.dataset.mapmlCorner = 'top-right';
+        // Order matches MapML-MapLibre's top-right stack (layer control 0,
+        // compass 10, view 20, static 30, feature-index 40) so the same tab/
+        // stacking order holds across ports for cross-port tests.
+        this._featureIndexControl.element.dataset.mapmlOrder = '40';
+        this._featureIndexControl.element.dataset.mapmlStackHeight = '40';
+        this._orderControls();
+      } else if (!wantIndex && this._featureIndexControl) {
         this._map.removeControl(this._featureIndexControl);
         this._featureIndexControl.destroy();
         this._featureIndexControl = null;
       }
-      if (this._searchButton) {
+      // `search` opts in a top-left magnifier; the control self-manages its
+      // enabled state from checked layers advertising map-link[rel=search].
+      const wantSearch = this._controlsList.contains('search');
+      if (wantSearch && !this._searchButton) {
+        this._searchButton = new SearchButton(this);
+        this._map.addControl(this._searchButton);
+        this._searchButton.element.dataset.mapmlCorner = 'top-left';
+        this._searchButton.element.dataset.mapmlOrder = '1';
+        this._searchButton.element.dataset.mapmlStackHeight = '40';
+        this._orderControls();
+      } else if (!wantSearch && this._searchButton) {
         this._map.removeControl(this._searchButton);
         this._searchButton.destroy();
         this._searchButton = null;
       }
-      if (this._geolocationButton) {
+      // `geolocation` opts in a bottom-right locate button that tracks the user's
+      // position (ported from MapML.js's leaflet.locatecontrol-based control).
+      const wantGeolocation = this._controlsList.contains('geolocation');
+      if (wantGeolocation && !this._geolocationButton) {
+        this._geolocationButton = new GeolocationButton(this);
+        this._map.addControl(this._geolocationButton);
+        this._geolocationButton.element.dataset.mapmlCorner = 'bottom-right';
+        this._geolocationButton.element.dataset.mapmlOrder = '1';
+        this._orderControls();
+      } else if (!wantGeolocation && this._geolocationButton) {
         this._map.removeControl(this._geolocationButton);
         this._geolocationButton.destroy();
         this._geolocationButton = null;
       }
-      if (this._staticButton) {
+      // `static` opts in a top-right lock button that toggles the `static`
+      // attribute (freezing/thawing map interaction).
+      const wantStatic = this._controlsList.contains('static');
+      if (wantStatic && !this._staticButton) {
+        this._staticButton = new StaticButton(this);
+        this._map.addControl(this._staticButton);
+        this._staticButton.element.dataset.mapmlCorner = 'top-right';
+        // Sits above the feature-index button, matching MapML-MapLibre's order.
+        this._staticButton.element.dataset.mapmlOrder = '30';
+        this._staticButton.element.dataset.mapmlStackHeight = '40';
+        this._orderControls();
+      } else if (!wantStatic && this._staticButton) {
         this._map.removeControl(this._staticButton);
         this._staticButton.destroy();
         this._staticButton = null;
       }
-      this._featureIndexOverlay?.destroy();
-      this._featureIndexOverlay = null;
-      this._featureIndex?.destroy();
-      this._featureIndex = null;
-      this._featureInteraction?.destroy();
-      this._featureInteraction = null;
-      this._queryHandler?.destroy();
-      this._queryHandler = null;
-      this._announceMovement?.disable();
-      this._announceMovement = null;
-      this._debug?.disable();
-      this._debug = null;
-      this._history?.disable();
-      this._history = null;
-      this._map.setTarget(null);
-      this._map = null;
+      this._reconcileStandardControls();
     }
-  }
 
-  _initShadowRoot() {
-    const shadow = this.shadowRoot || this.attachShadow({ mode: 'open' });
-    const style = document.createElement('style');
-    style.textContent = [
-      olCss,
-      layerControlCss,
-      attributionControlCss,
-      zoomControlCss,
-      reloadButtonCss,
-      fullscreenButtonCss,
-      scaleBarCss,
-      contextMenuCss,
-      announceMovementCss,
-      debugOverlayCss,
-      featureInteractionCss,
-      featureIndexOverlayCss,
-      featureIndexControlCss,
-      searchControlCss,
-      geolocationButtonCss,
-      staticControlCss,
-      // Global hidden rule (ported from MapML.js mapml.css): `!important` beats
-      // author `display` rules like `.mapml-layer-item-settings > *`, which
-      // otherwise reveal an empty [hidden] sublayers fieldset.
-      '[hidden] { display: none !important; }',
-      // Single source of truth for the focus-ring colour, inherited by every
-      // control and the feature ring in this shadow root. Owned (not the UA's
-      // -webkit-focus-ring-color) so it's consistent cross-platform and needs no
-      // vendor prefix; forced-colors mode swaps to a system colour.
-      ':host { --mapml-focus-ring-color: #e59700; }',
-      '@media (forced-colors: active) { :host { --mapml-focus-ring-color: Highlight; } }',
-      // Frame the whole map whenever focus is anywhere inside the viewer (the
-      // map surface, a feature proxy, or a control). Unlike :host(:focus-visible),
-      // :focus-within fires when focus lands on an inner element (the normal case
-      // once features or controls exist), so the map's focus is actually visible.
-      // The ring is a ::after overlay on OpenLayers' top-most map child so it
-      // paints above the tile canvas (an inset outline on .mapml-container hides
-      // beneath the canvas), inset via outline-offset so no size containment is
-      // needed to clip it.
-      ':host(:focus) { outline: none; }',
-      ':host(:focus-within) .ol-viewport::after { content: ""; position: absolute; inset: 0; pointer-events: none; outline: 2px solid var(--mapml-focus-ring-color); outline-offset: -3px; }',
-      '.mapml-container { position: relative; width: 100%; height: 100%; }'
-    ].join('\n');
-    // Default object size + size containment (ported from MapML.js
-    // mapml-viewer.js host CSS), kept as its own stylesheet whose single rule is
-    // mutated by _changeWidth/_changeHeight (the analog of MapML.js poking
-    // styleSheets[0].cssRules[0]). `contain: layout size` decouples the host's
-    // size from its contents and the 300x150 default gives it a definite box, so
-    // the map is never a 0-height container and author `min-height`/percentage
-    // children (.mapml-container) resolve. Author page CSS and the width/height
-    // attributes override this default.
-    const sizeStyle = document.createElement('style');
-    sizeStyle.textContent =
-      ':host { display: inline-block; contain: layout size; width: 300px; height: 150px; }';
-    this._sizeStyle = sizeStyle;
-    const container = document.createElement('div');
-    container.className = 'mapml-container';
-    shadow.append(sizeStyle, style, container);
-    this._container = container;
-  }
+    // Apply the initial feature-index overlay state: a user/UA preference forces
+    // it on/off, otherwise the `featureindex` boolean attribute opts in.
+    _initFeatureIndexState() {
+      const pref = featureIndexPreference();
+      const on =
+        pref === 'on' ||
+        (pref === undefined && this.hasAttribute('featureindex'));
+      this._featureIndexActive = on;
+      if (on) this._featureIndexOverlay?.enable();
+    }
 
-  _createMap() {
-    if (this._map) {
-      return;
-    }
-    const mProj = window.M[this.projection];
-    const projection = getProjection(mProj);
-    // View center is in the view projection's units; attributes are lon/lat.
-    const center = transform(
-      [this.lon, this.lat],
-      'EPSG:4326',
-      projection.getCode()
-    );
-    this._view = new View({
-      projection,
-      center,
-      zoom: this.zoom,
-      resolutions: mProj.options.resolutions
-    });
-    // The MapML projection name currently rendered by the View; the guard in
-    // the `projection` attributeChangedCallback compares against it so setting
-    // the attribute to the same value is a no-op.
-    this._currentProjection = this.projection;
-    this._attributionControl = new AttributionControl({ viewer: this });
-    this._attributionControl.element.dataset.mapmlCorner = 'bottom-right';
-    this._attributionControl.element.dataset.mapmlOrder = '0';
-    this._map = new Map({
-      target: this._container,
-      view: this._view,
-      // Attribution is always present (mirrors MapML.js); tile sources feed it
-      // via <map-link rel="license"> extracted in map-link. The circular
-      // info-outline disclosure widget starts collapsed.
-      controls: [this._attributionControl],
-      // Replace OpenLayers' split KeyboardPan/KeyboardZoom with a single
-      // MapML.js-style handler (Shift/Ctrl+Arrow pan modifiers, whole-level
-      // +/- zoom).
-      interactions: defaultInteractions({ keyboard: false }).extend([
-        new MapKeyboard()
-      ]),
-      layers: []
-    });
-    // OpenLayers, unlike Leaflet, doesn't move DOM focus into the map when the
-    // user drags/clicks the map surface, so keyboard features that need map
-    // focus (MapKeyboard pan/zoom, the feature-index number keys) go dead after
-    // a mouse pan. Mirror Leaflet: focus the viewport on pointerdown on the map
-    // surface, but let clicks on a control focus their own button.
-    const viewport = this._map.getViewport();
-    if (!viewport.hasAttribute('tabindex')) {
-      viewport.setAttribute('tabindex', '-1');
-    }
-    viewport.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.ol-control')) return;
-      viewport.focus({ preventScroll: true });
-    });
-    // Create and enable history BEFORE installing controls so its `moveend`
-    // listener is registered first. The ReloadButton reads `_history.getState()`
-    // on `moveend`; if the button's listener ran before MapHistory updated the
-    // index, it would react one move late (enabling only on the second move).
-    this._history = new MapHistory(this._map);
-    this._history.enable();
-    // Optional controls are gated on the `controls` attribute (mirrors
-    // MapML.js). Attribution is sacred and lives outside this path so authors
-    // cannot suppress the data-licensing UI.
-    if (this.controls) {
-      this._installControls();
-    }
-    // Reflect the map centre/zoom back onto the lat/lon/zoom attributes on every
-    // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
-    // public lat/lon/zoom getters and the locate() API report the live view.
-    // The `map-moveend` DOM event is dispatched afterwards (once the attributes
-    // are current) so viewer `matchMedia` matchers observing zoom / PCRS-corner
-    // features re-evaluate — ported from MapML.js's `map-moveend` dispatch. A
-    // zoom completes as part of an OL `moveend` (there is no OL `zoomend`), so
-    // re-dispatch MapML.js's `zoomend` DOM event when the integer zoom changes.
-    this._lastZoom = Math.round(this._view.getZoom());
-    this._map.on('moveend', () => {
-      this._updateMapCenter();
-      this.dispatchEvent(
-        new CustomEvent('map-moveend', { detail: { target: this } })
-      );
-      const zoom = Math.round(this._view.getZoom());
-      if (zoom !== this._lastZoom) {
-        this._lastZoom = zoom;
-        this.dispatchEvent(
-          new CustomEvent('zoomend', { detail: { target: this } })
-        );
+    attributeChangedCallback(name, oldValue, newValue) {
+      if (!this._map) {
+        return;
       }
-    });
-    // Screen-reader movement announcements, opt-in via M.options.announceMovement
-    // (set through a <map-options> element). Registered after MapHistory so the
-    // history array is already updated when it reads it on moveend.
-    if (window.M.options.announceMovement) {
-      this._announceMovement = new AnnounceMovement(this);
-      this._announceMovement.enable();
+      switch (name) {
+        case 'controls':
+          if (oldValue === null && newValue !== null) {
+            this._installControls();
+          } else if (oldValue !== null && newValue === null) {
+            this._uninstallControls();
+          }
+          break;
+        case 'width':
+          if (oldValue !== newValue) {
+            this._changeWidth(newValue);
+          }
+          break;
+        case 'height':
+          if (oldValue !== newValue) {
+            this._changeHeight(newValue);
+          }
+          break;
+        case 'controlslist':
+          if (this._controlsList && this._controlsList.valueSet === false) {
+            this._controlsList.value = newValue;
+          }
+          this._applyControlsList();
+          break;
+        case 'static':
+          this._toggleStatic();
+          break;
+        case 'projection':
+          // Live projection switch (Path B): rebuild the map in the new CRS.
+          // Guarded by whenProjectionDefined so a custom projection registered
+          // asynchronously (defineCustomProjection) is resolved first. Ported
+          // from MapML.js mapml-viewer.js attributeChangedCallback `case
+          // 'projection'`.
+          if (newValue && newValue !== this._currentProjection) {
+            this.whenProjectionDefined(newValue)
+              .then(() => this._changeProjection(newValue))
+              .catch(() => {
+                throw new Error('Undefined projection: ' + newValue);
+              });
+          }
+          break;
+        case 'featureindex': {
+          // Author toggled the boolean attribute; a forced preference wins.
+          if (featureIndexPreference() !== undefined) break;
+          const present = newValue !== null;
+          if (present && !this._featureIndexActive) {
+            this._featureIndexActive = true;
+            this._featureIndexOverlay?.enable();
+            this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
+          } else if (!present && this._featureIndexActive) {
+            this._featureIndexActive = false;
+            this._featureIndexOverlay?.disable();
+            this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
+          }
+          break;
+        }
+      }
     }
-    this._contextMenu = new ContextMenu(this);
-    this._featureInteraction = new FeatureInteraction(this);
-    this._queryHandler = new QueryHandler(this);
-    this._queryHandler.enable();
-    this._featureIndex = new FeatureIndex(this);
-    this._featureIndexOverlay = new FeatureIndexOverlay(this);
-    // controlslist DOMTokenList (mirrors MapML.js); `featureindex` is the token
-    // that installs the feature-index overlay control. The other tokens are
-    // kept in the domain for forward-compat as their controls land.
-    this._controlsList = new DOMTokenList(
-      this.getAttribute('controlslist'),
-      this,
-      'controlslist',
+
+    // Install/uninstall the optional controls. Attribution is untouched.
+    _installControls() {
+      this._reconcileStandardControls();
+    }
+
+    // The standard controls gated on the `controls` attribute and pruned by the
+    // controlslist `no*` tokens. Ported from MapML.js's _createControls order
+    // (zoom → reload → fullscreen top-left; layer control top-right).
+    _standardControlsSpec() {
+      return [
+        {
+          key: '_zoomControl',
+          token: 'nozoom',
+          corner: 'top-left',
+          order: '0',
+          stackHeight: 80,
+          make: () =>
+            new Zoom({
+              zoomInTipLabel: this.locale.btnZoomIn,
+              zoomOutTipLabel: this.locale.btnZoomOut,
+              zoomInLabel: '+',
+              zoomOutLabel: '\u2212'
+            })
+        },
+        {
+          key: '_reloadButton',
+          token: 'noreload',
+          corner: 'top-left',
+          order: '2',
+          stackHeight: 40,
+          make: () => new ReloadButton(this)
+        },
+        {
+          key: '_fullscreenButton',
+          token: 'nofullscreen',
+          corner: 'top-left',
+          order: '3',
+          stackHeight: 40,
+          make: () => new FullscreenButton(this)
+        },
+        {
+          key: '_layerControl',
+          token: 'nolayer',
+          corner: 'top-right',
+          order: '0',
+          stackHeight: 40,
+          make: () => new LayerControl(this)
+        },
+        {
+          key: '_scaleBar',
+          token: 'noscale',
+          corner: 'bottom-left',
+          order: '0',
+          make: () => new ScaleBar(this)
+        }
+      ];
+    }
+
+    // Reconcile the standard controls against the `controls` attribute and the
+    // controlslist tokens: create the ones that should be shown, remove the ones
+    // that shouldn't. Called on install, on `controls` toggle and on a
+    // controlslist change. Mirrors MapML.js's _showControls/_hideControls, which
+    // toggle the same set based on the attribute and `no*` tokens.
+    _reconcileStandardControls() {
+      if (!this._map) return;
+      const enabled = this.controls;
+      for (const spec of this._standardControlsSpec()) {
+        const suppressed = this._controlsList?.contains(spec.token) ?? false;
+        const want = enabled && !suppressed;
+        const have = Boolean(this[spec.key]);
+        if (want && !have) {
+          const ctrl = spec.make();
+          this._map.addControl(ctrl);
+          ctrl.element.dataset.mapmlCorner = spec.corner;
+          ctrl.element.dataset.mapmlOrder = spec.order;
+          if (spec.stackHeight) {
+            ctrl.element.dataset.mapmlStackHeight = String(spec.stackHeight);
+          }
+          this[spec.key] = ctrl;
+        } else if (!want && have) {
+          this._removeStandardControl(spec.key);
+        }
+      }
+      this._orderControls();
+      // The zoom control may have just been (re)created while the map is static;
+      // reflect the frozen state onto its buttons.
+      this._syncZoomControlStatic();
+    }
+
+    _removeStandardControl(key) {
+      const ctrl = this[key];
+      if (!ctrl) return;
+      this._map.removeControl(ctrl);
+      ctrl.destroy?.();
+      this[key] = null;
+    }
+
+    // Reorder the control elements in OpenLayers' single control container to the
+    // logical corner tab order (CONTROL_CORNER_ORDER), then by each corner's
+    // fixed anchor rank (dataset.mapmlOrder). Controls are absolutely positioned,
+    // so moving them in the DOM changes only tab order, not layout.
+    _orderControls() {
+      const stopEvent = this._map
+        ?.getViewport()
+        .querySelector('.ol-overlaycontainer-stopevent');
+      if (!stopEvent) return;
+      const corner = (el) => {
+        const i = CONTROL_CORNER_ORDER.indexOf(el.dataset.mapmlCorner);
+        return i === -1 ? CONTROL_CORNER_ORDER.length : i;
+      };
+      const order = (el) => Number(el.dataset.mapmlOrder) || 0;
+      [...stopEvent.querySelectorAll(':scope > [data-mapml-corner]')]
+        .sort((a, b) => corner(a) - corner(b) || order(a) - order(b))
+        .forEach((el) => stopEvent.appendChild(el));
+      this._layoutColumn(stopEvent, 'top-left');
+      this._layoutColumn(stopEvent, 'top-right');
+    }
+
+    // Stack the controls in a corner (top-left zoom/search/reload/fullscreen, or
+    // top-right layer control/static/feature-index, in mapmlOrder) as a single
+    // column by assigning each an accumulated `top`. Unlike fixed CSS offsets,
+    // this collapses the gap left by any excluded/absent control so the remaining
+    // controls keep their relative places and never overlap. Heights are the
+    // controls' nominal stack heights (zoom bar 80px, single buttons 40px) with
+    // an 8px gap between them.
+    _layoutColumn(stopEvent, corner) {
+      const gap = 8;
+      let offset = 0;
       [
-        'noreload',
-        'nofullscreen',
-        'nozoom',
-        'nolayer',
-        'noscale',
-        'geolocation',
-        'search',
-        'static',
-        'featureindex'
+        ...stopEvent.querySelectorAll(
+          `:scope > [data-mapml-corner="${corner}"]`
+        )
       ]
-    );
-    // Resolve the overlay's initial state first so the control (created by
-    // _applyControlsList) renders the correct aria-pressed on construction.
-    this._initFeatureIndexState();
-    this._applyControlsList();
-    // Keep the map sized to its container when entering/leaving fullscreen.
-    this._onFullscreenChange = () => this._map?.updateSize();
-    document.addEventListener('fullscreenchange', this._onFullscreenChange);
-  }
-
-  // Navigation history API (mirrors MapML.js's viewer back/forward/reload).
-  back() {
-    this._history?.back();
-  }
-
-  forward() {
-    this._history?.forward();
-  }
-
-  reload() {
-    this._history?.reload();
-  }
-
-  // Resize the host (and OL viewport) to an author-supplied pixel width/height,
-  // overriding the default object size. Ported from MapML.js mapml-viewer.js
-  // _changeWidth/_changeHeight (which poke the :host rule + container, then
-  // invalidateSize); OL's equivalent of Leaflet invalidateSize is updateSize.
-  _changeWidth(width) {
-    if (this._sizeStyle?.sheet) {
-      this._sizeStyle.sheet.cssRules[0].style.width = width + 'px';
+        .sort(
+          (a, b) =>
+            (Number(a.dataset.mapmlOrder) || 0) -
+            (Number(b.dataset.mapmlOrder) || 0)
+        )
+        .forEach((el) => {
+          el.style.top = `calc(.5em + ${offset}px)`;
+          const height =
+            Number(el.dataset.mapmlStackHeight) || el.offsetHeight || 40;
+          offset += height + gap;
+        });
     }
-    if (this._container) {
-      this._container.style.width = width + 'px';
-    }
-    this._map?.updateSize();
-  }
-
-  _changeHeight(height) {
-    if (this._sizeStyle?.sheet) {
-      this._sizeStyle.sheet.cssRules[0].style.height = height + 'px';
-    }
-    if (this._container) {
-      this._container.style.height = height + 'px';
-    }
-    this._map?.updateSize();
-  }
-
-  // Whether the optional controls (currently the layer control) are shown.
-  // Presence of the `controls` attribute gates them, mirroring MapML.js.
-  get controls() {
-    return this.hasAttribute('controls');
-  }
-  set controls(value) {
-    if (value) {
-      this.setAttribute('controls', '');
-    } else {
-      this.removeAttribute('controls');
-    }
-  }
-
-  // Flip control visibility. Mirrors MapML.js's _toggleControls (which flips
-  // mapEl.controls); the attribute observer installs/uninstalls the controls.
-  toggleControls() {
-    this.controls = !this.controls;
-  }
-
-  // Toggle the developer debug overlay (coordinate panel + tile grid + bounds
-  // vectors). Ported from MapML.js mapml-viewer.js toggleDebug.
-  toggleDebug() {
-    if (this._debug) {
-      this._debug.disable();
-      this._debug = undefined;
-    } else {
-      this._debug = new DebugOverlay(this).enable();
-    }
-  }
-
-  // Open the map's original source markup in a new browser tab. Ported from
-  // MapML.js mapml-viewer.js viewSource.
-  viewSource() {
-    const blob = new Blob([this._source], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    window.open(url);
-    URL.revokeObjectURL(url);
-  }
-
-  // Boolean reflection of the `static` attribute. When present, map interaction
-  // is frozen (see _toggleStatic). Ported from MapML.js mapml-viewer.js.
-  get static() {
-    return this.hasAttribute('static');
-  }
-  set static(value) {
-    if (value) {
-      this.setAttribute('static', '');
-    } else {
-      this.removeAttribute('static');
-    }
-  }
-
-  // Freeze/thaw map interaction to match the `static` attribute. Ported from
-  // MapML.js mapml-viewer.js _toggleStatic, which disables the Leaflet drag/
-  // zoom/keyboard handlers and the zoom control. The OL analog deactivates
-  // every map interaction (DragPan, MouseWheelZoom, DoubleClickZoom, PinchZoom,
-  // DragZoom, the rotate handlers and our MapKeyboard) and disables the zoom
-  // control's buttons.
-  _toggleStatic() {
-    if (!this._map) return;
-    const active = !this.hasAttribute('static');
-    this._map.getInteractions().forEach((interaction) => {
-      interaction.setActive(active);
-    });
-    this._syncZoomControlStatic();
-  }
-
-  // Reflect the `static` state onto the (optional) zoom control's buttons. OL's
-  // ol/control/Zoom has no disable() (unlike Leaflet's zoom control), so we
-  // toggle the `disabled` property on its two buttons. Called from
-  // _toggleStatic and after (re)creating the zoom control, since it may be
-  // installed while the map is already static.
-  _syncZoomControlStatic() {
-    if (!this._zoomControl) return;
-    const isStatic = this.hasAttribute('static');
-    this._zoomControl.element
-      .querySelectorAll('button')
-      .forEach((button) => {
-        button.disabled = isStatic;
-      });
-  }
-
-  // The controlslist DOMTokenList (mirrors MapML.js's `controlsList` property).
-  get controlsList() {
-    return this._controlsList;
-  }
-  set controlsList(value) {
-    this._controlsList.value = value;
-    this.setAttribute('controlslist', value);
-  }
-
-  // Whether the feature-index accessibility overlay (reticle + aria-live list)
-  // is active. A user/UA preference (M.options.featureIndexOverlayOption) wins
-  // over this setter, so it can't be toggled from the map UI when forced.
-  get featureIndex() {
-    return Boolean(this._featureIndexActive);
-  }
-  set featureIndex(value) {
-    if (featureIndexPreference() !== undefined) return;
-    const on = Boolean(value);
-    this._featureIndexActive = on;
-    if (on) this._featureIndexOverlay?.enable();
-    else this._featureIndexOverlay?.disable();
-    // Reflect to the attribute only when it is already present, so a control
-    // toggle doesn't churn author markup (matches MapML-MapLibre).
-    if (!on && this.hasAttribute('featureindex')) {
-      this.removeAttribute('featureindex');
-    }
-    this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
-  }
-
-  // Install/uninstall optional controls named by the controlslist tokens.
-  // The `featureindex` token opts a control IN; the `no*` tokens opt the
-  // standard controls (zoom/reload/fullscreen/layer) OUT — reconciled here.
-  _applyControlsList() {
-    if (!this._controlsList || !this._map) return;
-    const wantIndex = this._controlsList.contains('featureindex');
-    if (wantIndex && !this._featureIndexControl) {
-      this._featureIndexControl = new FeatureIndexControl(this);
-      this._map.addControl(this._featureIndexControl);
-      this._featureIndexControl.element.dataset.mapmlCorner = 'top-right';
-      // Order matches MapML-MapLibre's top-right stack (layer control 0,
-      // compass 10, view 20, static 30, feature-index 40) so the same tab/
-      // stacking order holds across ports for cross-port tests.
-      this._featureIndexControl.element.dataset.mapmlOrder = '40';
-      this._featureIndexControl.element.dataset.mapmlStackHeight = '40';
-      this._orderControls();
-    } else if (!wantIndex && this._featureIndexControl) {
-      this._map.removeControl(this._featureIndexControl);
-      this._featureIndexControl.destroy();
-      this._featureIndexControl = null;
-    }
-    // `search` opts in a top-left magnifier; the control self-manages its
-    // enabled state from checked layers advertising map-link[rel=search].
-    const wantSearch = this._controlsList.contains('search');
-    if (wantSearch && !this._searchButton) {
-      this._searchButton = new SearchButton(this);
-      this._map.addControl(this._searchButton);
-      this._searchButton.element.dataset.mapmlCorner = 'top-left';
-      this._searchButton.element.dataset.mapmlOrder = '1';
-      this._searchButton.element.dataset.mapmlStackHeight = '40';
-      this._orderControls();
-    } else if (!wantSearch && this._searchButton) {
-      this._map.removeControl(this._searchButton);
-      this._searchButton.destroy();
-      this._searchButton = null;
-    }
-    // `geolocation` opts in a bottom-right locate button that tracks the user's
-    // position (ported from MapML.js's leaflet.locatecontrol-based control).
-    const wantGeolocation = this._controlsList.contains('geolocation');
-    if (wantGeolocation && !this._geolocationButton) {
-      this._geolocationButton = new GeolocationButton(this);
-      this._map.addControl(this._geolocationButton);
-      this._geolocationButton.element.dataset.mapmlCorner = 'bottom-right';
-      this._geolocationButton.element.dataset.mapmlOrder = '1';
-      this._orderControls();
-    } else if (!wantGeolocation && this._geolocationButton) {
-      this._map.removeControl(this._geolocationButton);
-      this._geolocationButton.destroy();
-      this._geolocationButton = null;
-    }
-    // `static` opts in a top-right lock button that toggles the `static`
-    // attribute (freezing/thawing map interaction).
-    const wantStatic = this._controlsList.contains('static');
-    if (wantStatic && !this._staticButton) {
-      this._staticButton = new StaticButton(this);
-      this._map.addControl(this._staticButton);
-      this._staticButton.element.dataset.mapmlCorner = 'top-right';
-      // Sits above the feature-index button, matching MapML-MapLibre's order.
-      this._staticButton.element.dataset.mapmlOrder = '30';
-      this._staticButton.element.dataset.mapmlStackHeight = '40';
-      this._orderControls();
-    } else if (!wantStatic && this._staticButton) {
-      this._map.removeControl(this._staticButton);
-      this._staticButton.destroy();
-      this._staticButton = null;
-    }
-    this._reconcileStandardControls();
-  }
-
-  // Apply the initial feature-index overlay state: a user/UA preference forces
-  // it on/off, otherwise the `featureindex` boolean attribute opts in.
-  _initFeatureIndexState() {
-    const pref = featureIndexPreference();
-    const on = pref === 'on' || (pref === undefined && this.hasAttribute('featureindex'));
-    this._featureIndexActive = on;
-    if (on) this._featureIndexOverlay?.enable();
-  }
-
-  attributeChangedCallback(name, oldValue, newValue) {
-    if (!this._map) {
-      return;
-    }
-    switch (name) {
-      case 'controls':
-        if (oldValue === null && newValue !== null) {
-          this._installControls();
-        } else if (oldValue !== null && newValue === null) {
-          this._uninstallControls();
-        }
-        break;
-      case 'width':
-        if (oldValue !== newValue) {
-          this._changeWidth(newValue);
-        }
-        break;
-      case 'height':
-        if (oldValue !== newValue) {
-          this._changeHeight(newValue);
-        }
-        break;
-      case 'controlslist':
-        if (this._controlsList && this._controlsList.valueSet === false) {
-          this._controlsList.value = newValue;
-        }
-        this._applyControlsList();
-        break;
-      case 'static':
-        this._toggleStatic();
-        break;
-      case 'projection':
-        // Live projection switch (Path B): rebuild the map in the new CRS.
-        // Guarded by whenProjectionDefined so a custom projection registered
-        // asynchronously (defineCustomProjection) is resolved first. Ported
-        // from MapML.js mapml-viewer.js attributeChangedCallback `case
-        // 'projection'`.
-        if (newValue && newValue !== this._currentProjection) {
-          this.whenProjectionDefined(newValue)
-            .then(() => this._changeProjection(newValue))
-            .catch(() => {
-              throw new Error('Undefined projection: ' + newValue);
-            });
-        }
-        break;
-      case 'featureindex': {
-        // Author toggled the boolean attribute; a forced preference wins.
-        if (featureIndexPreference() !== undefined) break;
-        const present = newValue !== null;
-        if (present && !this._featureIndexActive) {
-          this._featureIndexActive = true;
-          this._featureIndexOverlay?.enable();
-          this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
-        } else if (!present && this._featureIndexActive) {
-          this._featureIndexActive = false;
-          this._featureIndexOverlay?.disable();
-          this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
-        }
-        break;
-      }
-    }
-  }
-
-  // Install/uninstall the optional controls. Attribution is untouched.
-  _installControls() {
-    this._reconcileStandardControls();
-  }
-
-  // The standard controls gated on the `controls` attribute and pruned by the
-  // controlslist `no*` tokens. Ported from MapML.js's _createControls order
-  // (zoom → reload → fullscreen top-left; layer control top-right).
-  _standardControlsSpec() {
-    return [
-      {
-        key: '_zoomControl',
-        token: 'nozoom',
-        corner: 'top-left',
-        order: '0',
-        stackHeight: 80,
-        make: () =>
-          new Zoom({
-            zoomInTipLabel: this.locale.btnZoomIn,
-            zoomOutTipLabel: this.locale.btnZoomOut,
-            zoomInLabel: '+',
-            zoomOutLabel: '\u2212'
-          })
-      },
-      {
-        key: '_reloadButton',
-        token: 'noreload',
-        corner: 'top-left',
-        order: '2',
-        stackHeight: 40,
-        make: () => new ReloadButton(this)
-      },
-      {
-        key: '_fullscreenButton',
-        token: 'nofullscreen',
-        corner: 'top-left',
-        order: '3',
-        stackHeight: 40,
-        make: () => new FullscreenButton(this)
-      },
-      {
-        key: '_layerControl',
-        token: 'nolayer',
-        corner: 'top-right',
-        order: '0',
-        stackHeight: 40,
-        make: () => new LayerControl(this)
-      },
-      {
-        key: '_scaleBar',
-        token: 'noscale',
-        corner: 'bottom-left',
-        order: '0',
-        make: () => new ScaleBar(this)
-      }
-    ];
-  }
-
-  // Reconcile the standard controls against the `controls` attribute and the
-  // controlslist tokens: create the ones that should be shown, remove the ones
-  // that shouldn't. Called on install, on `controls` toggle and on a
-  // controlslist change. Mirrors MapML.js's _showControls/_hideControls, which
-  // toggle the same set based on the attribute and `no*` tokens.
-  _reconcileStandardControls() {
-    if (!this._map) return;
-    const enabled = this.controls;
-    for (const spec of this._standardControlsSpec()) {
-      const suppressed = this._controlsList?.contains(spec.token) ?? false;
-      const want = enabled && !suppressed;
-      const have = Boolean(this[spec.key]);
-      if (want && !have) {
-        const ctrl = spec.make();
-        this._map.addControl(ctrl);
-        ctrl.element.dataset.mapmlCorner = spec.corner;
-        ctrl.element.dataset.mapmlOrder = spec.order;
-        if (spec.stackHeight) {
-          ctrl.element.dataset.mapmlStackHeight = String(spec.stackHeight);
-        }
-        this[spec.key] = ctrl;
-      } else if (!want && have) {
+    _uninstallControls() {
+      for (const spec of this._standardControlsSpec()) {
         this._removeStandardControl(spec.key);
       }
     }
-    this._orderControls();
-    // The zoom control may have just been (re)created while the map is static;
-    // reflect the frozen state onto its buttons.
-    this._syncZoomControlStatic();
-  }
 
-  _removeStandardControl(key) {
-    const ctrl = this[key];
-    if (!ctrl) return;
-    this._map.removeControl(ctrl);
-    ctrl.destroy?.();
-    this[key] = null;
-  }
-
-  // Reorder the control elements in OpenLayers' single control container to the
-  // logical corner tab order (CONTROL_CORNER_ORDER), then by each corner's
-  // fixed anchor rank (dataset.mapmlOrder). Controls are absolutely positioned,
-  // so moving them in the DOM changes only tab order, not layout.
-  _orderControls() {
-    const stopEvent = this._map
-      ?.getViewport()
-      .querySelector('.ol-overlaycontainer-stopevent');
-    if (!stopEvent) return;
-    const corner = (el) => {
-      const i = CONTROL_CORNER_ORDER.indexOf(el.dataset.mapmlCorner);
-      return i === -1 ? CONTROL_CORNER_ORDER.length : i;
-    };
-    const order = (el) => Number(el.dataset.mapmlOrder) || 0;
-    [...stopEvent.querySelectorAll(':scope > [data-mapml-corner]')]
-      .sort((a, b) => corner(a) - corner(b) || order(a) - order(b))
-      .forEach((el) => stopEvent.appendChild(el));
-    this._layoutColumn(stopEvent, 'top-left');
-    this._layoutColumn(stopEvent, 'top-right');
-  }
-
-  // Stack the controls in a corner (top-left zoom/search/reload/fullscreen, or
-  // top-right layer control/static/feature-index, in mapmlOrder) as a single
-  // column by assigning each an accumulated `top`. Unlike fixed CSS offsets,
-  // this collapses the gap left by any excluded/absent control so the remaining
-  // controls keep their relative places and never overlap. Heights are the
-  // controls' nominal stack heights (zoom bar 80px, single buttons 40px) with
-  // an 8px gap between them.
-  _layoutColumn(stopEvent, corner) {
-    const gap = 8;
-    let offset = 0;
-    [
-      ...stopEvent.querySelectorAll(
-        `:scope > [data-mapml-corner="${corner}"]`
-      )
-    ]
-      .sort(
-        (a, b) =>
-          (Number(a.dataset.mapmlOrder) || 0) -
-          (Number(b.dataset.mapmlOrder) || 0)
-      )
-      .forEach((el) => {
-        el.style.top = `calc(.5em + ${offset}px)`;
-        const height =
-          Number(el.dataset.mapmlStackHeight) || el.offsetHeight || 40;
-        offset += height + gap;
+    // Permute the map's layer collection so the `<map-layer>` groups follow the
+    // current DOM order of the `<map-layer>` elements. OpenLayers breaks z-index
+    // ties by collection order (a stable sort of the flattened states array), so
+    // this is what makes a drag-reordered layer stack actually re-render. Any
+    // non-`<map-layer>` layers (debug/query overlays) carry high explicit z-index
+    // and keep their collection slots so their relative order is untouched.
+    // Called by the layer-control drag-reorder commit after it rewrites the DOM.
+    _reorderLayerGroups() {
+      const collection = this._map?.getLayers();
+      if (!collection) return;
+      const arr = collection.getArray();
+      const domGroups = this.layers
+        .map((l) => l._layerGroup)
+        .filter((g) => g && arr.includes(g));
+      // Collection indices currently occupied by the map-layer groups, ascending.
+      const slots = [];
+      arr.forEach((layer, i) => {
+        if (domGroups.includes(layer)) slots.push(i);
       });
-  }
-  _uninstallControls() {
-    for (const spec of this._standardControlsSpec()) {
-      this._removeStandardControl(spec.key);
+      // Remove all groups, then re-insert them (in DOM order) at those same slots
+      // so the interleaving with any overlay layers is preserved.
+      for (const g of domGroups) collection.remove(g);
+      domGroups.forEach((g, k) => collection.insertAt(slots[k], g));
     }
-  }
 
-  // Permute the map's layer collection so the `<map-layer>` groups follow the
-  // current DOM order of the `<map-layer>` elements. OpenLayers breaks z-index
-  // ties by collection order (a stable sort of the flattened states array), so
-  // this is what makes a drag-reordered layer stack actually re-render. Any
-  // non-`<map-layer>` layers (debug/query overlays) carry high explicit z-index
-  // and keep their collection slots so their relative order is untouched.
-  // Called by the layer-control drag-reorder commit after it rewrites the DOM.
-  _reorderLayerGroups() {
-    const collection = this._map?.getLayers();
-    if (!collection) return;
-    const arr = collection.getArray();
-    const domGroups = this.layers
-      .map((l) => l._layerGroup)
-      .filter((g) => g && arr.includes(g));
-    // Collection indices currently occupied by the map-layer groups, ascending.
-    const slots = [];
-    arr.forEach((layer, i) => {
-      if (domGroups.includes(layer)) slots.push(i);
-    });
-    // Remove all groups, then re-insert them (in DOM order) at those same slots
-    // so the interleaving with any overlay layers is preserved.
-    for (const g of domGroups) collection.remove(g);
-    domGroups.forEach((g, k) => collection.insertAt(slots[k], g));
-  }
-
-  // Recentre + zoom the map on a lon/lat (EPSG:4326) location. Ported from
-  // MapML.js mapml-viewer.js `zoomTo`; used by feature link traversal
-  // (Util._handleLink) for hash "pan-to" links.
-  zoomTo(lat, lon, zoom) {
-    if (!this._view) return;
-    zoom = Number.isInteger(+zoom) ? +zoom : this.zoom;
-    const center = transform([+lon, +lat], 'EPSG:4326', this._view.getProjection());
-    this._view.setCenter(center);
-    this._view.setZoom(zoom);
-    this._updateMapCenter();
-  }
-
-  // Reflect the map centre/zoom onto the lat/lon/zoom attributes (ported from
-  // MapML.js mapml-viewer.js `_updateMapCenter`).
-  _updateMapCenter() {
-    if (!this._view) return;
-    const center = this._view.getCenter();
-    if (!center) return;
-    const [lon, lat] = transform(
-      center,
-      this._view.getProjection(),
-      'EPSG:4326'
-    );
-    this.lat = lat;
-    this.lon = lon;
-    this.zoom = this._view.getZoom();
-  }
-
-  // Live projection switch (Path B): rebuild the OpenLayers View in the target
-  // CRS and re-attach every <map-layer> so their tile pyramids rebuild for the
-  // new projection. Ported from MapML.js mapml-viewer.js attributeChangedCallback
-  // `case 'projection'`; because an OL View's projection is immutable we build a
-  // NEW View and `map.setView` it, rather than mutating `map.options.crs` in
-  // place as Leaflet does. This is less fragile than the Leaflet original, which
-  // fights the framework's per-zoom scale compensation (Leaflet #2553).
-  async _changeProjection(newValue) {
-    if (!this._map || newValue === this._currentProjection) return;
-    // Save the current geographic view: lat/lon (EPSG:4326) and the integer
-    // zoom level are projection-independent, so they carry across the change.
-    const lat = this.lat,
-      lon = this.lon,
-      zoom = this.zoom;
-    const mProj = window.M[newValue];
-    const projection = getProjection(mProj);
-    const center = transform([lon, lat], 'EPSG:4326', projection.getCode());
-    const view = new View({
-      projection,
-      center,
-      zoom,
-      resolutions: mProj.options.resolutions
-    });
-    this._map.setView(view);
-    this._view = view;
-    this._currentProjection = newValue;
-    this._lastZoom = Math.round(view.getZoom());
-    // Pause movement announcements while the layers churn through the rebuild.
-    const wasAnnouncing = !!this._announceMovement;
-    if (wasAnnouncing) this._announceMovement.disable();
-    // Re-attach every layer so its tile sources / tile grids rebuild in the new
-    // projection (mirrors MapML.js removeChild/appendChild). A fresh ready
-    // promise per layer lets us await each rebuild (the OL layer records its
-    // readiness in a promise rather than polling like MapML.js's whenReady).
-    const layersReady = [];
-    for (const layer of this.layers) {
-      layer.removeAttribute('disabled');
-      layer._createReadyPromise();
-      const reAttach = this.removeChild(layer);
-      this.appendChild(reAttach);
-      layersReady.push(reAttach.whenReady());
+    // Recentre + zoom the map on a lon/lat (EPSG:4326) location. Ported from
+    // MapML.js mapml-viewer.js `zoomTo`; used by feature link traversal
+    // (Util._handleLink) for hash "pan-to" links.
+    zoomTo(lat, lon, zoom) {
+      if (!this._view) return;
+      zoom = Number.isInteger(+zoom) ? +zoom : this.zoom;
+      const center = transform(
+        [+lon, +lat],
+        'EPSG:4326',
+        this._view.getProjection()
+      );
+      this._view.setCenter(center);
+      this._view.setZoom(zoom);
+      this._updateMapCenter();
     }
-    await Promise.allSettled(layersReady);
-    // Single-layer case (e.g. link traversal): adopt the layer's zoom
-    // constraints so zoomTo clamps correctly (matches MapML.js).
-    const layers = this.layers;
-    if (layers.length === 1 && layers[0].extent) {
-      view.setMinZoom(layers[0].extent.zoom.minZoom);
-      view.setMaxZoom(layers[0].extent.zoom.maxZoom);
-    }
-    // Restore the saved view once the layers have settled.
-    this.zoomTo(lat, lon, zoom);
-    if (wasAnnouncing) this._announceMovement.enable();
-    // Rebuild the debug overlay in the new projection (off then on).
-    if (this._debug) for (let i = 0; i < 2; i++) this.toggleDebug();
-    // Reset navigation history to the new projection's coordinate space.
-    this._history?.reset();
-    // Defer until map-extent.disabled has settled (map-layer._validateDisabled
-    // runs on a 0ms timer) so `matchMedia (map-projection: …)` matchers and
-    // Util link-traversal see the final state (ported from MapML.js).
-    setTimeout(() => {
-      this.dispatchEvent(new CustomEvent('map-projectionchange'));
-    }, 0);
-  }
-  _fireLocationFound(coords) {
-    this.dispatchEvent(
-      new CustomEvent('maplocationfound', {
-        detail: {
-          latlng: { lat: coords.latitude, lng: coords.longitude },
-          accuracy: coords.accuracy
-        }
-      })
-    );
-  }
 
-  // Dispatch the `locationerror` event (ported from MapML.js's re-dispatch of
-  // Leaflet's `locationerror`).
-  _fireLocationError(message) {
-    this.dispatchEvent(
-      new CustomEvent('locationerror', { detail: { error: message } })
-    );
-  }
-
-  // Public locate API (ported from MapML.js mapml-viewer.js `locate`). Leaflet's
-  // `map.locate` has no OpenLayers equivalent, so drive the browser Geolocation
-  // API directly: a one-shot fix that (optionally) recentres the view and always
-  // dispatches `maplocationfound` / `locationerror` on the viewer.
-  locate(options) {
-    // Stop the tracking button first, so its continuous watch doesn't fight the
-    // one-shot fix (matches MapML.js).
-    if (this._geolocationButton) {
-      this._geolocationButton.stop();
+    // Reflect the map centre/zoom onto the lat/lon/zoom attributes (ported from
+    // MapML.js mapml-viewer.js `_updateMapCenter`).
+    _updateMapCenter() {
+      if (!this._view) return;
+      const center = this._view.getCenter();
+      if (!center) return;
+      const [lon, lat] = transform(
+        center,
+        this._view.getProjection(),
+        'EPSG:4326'
+      );
+      this.lat = lat;
+      this.lon = lon;
+      this.zoom = this._view.getZoom();
     }
-    const opts = { setView: true, maxZoom: 16 };
-    if (options) {
-      Object.assign(opts, options);
-      // Leaflet-compatible alias used by some authors.
-      if (opts.zoomTo !== undefined) {
-        opts.setView = opts.zoomTo;
-        delete opts.zoomTo;
+
+    // Live projection switch (Path B): rebuild the OpenLayers View in the target
+    // CRS and re-attach every <map-layer> so their tile pyramids rebuild for the
+    // new projection. Ported from MapML.js mapml-viewer.js attributeChangedCallback
+    // `case 'projection'`; because an OL View's projection is immutable we build a
+    // NEW View and `map.setView` it, rather than mutating `map.options.crs` in
+    // place as Leaflet does. This is less fragile than the Leaflet original, which
+    // fights the framework's per-zoom scale compensation (Leaflet #2553).
+    async _changeProjection(newValue) {
+      if (!this._map || newValue === this._currentProjection) return;
+      // Save the current geographic view: lat/lon (EPSG:4326) and the integer
+      // zoom level are projection-independent, so they carry across the change.
+      const lat = this.lat,
+        lon = this.lon,
+        zoom = this.zoom;
+      const mProj = window.M[newValue];
+      const projection = getProjection(mProj);
+      const center = transform([lon, lat], 'EPSG:4326', projection.getCode());
+      const view = new View({
+        projection,
+        center,
+        zoom,
+        resolutions: mProj.options.resolutions
+      });
+      this._map.setView(view);
+      this._view = view;
+      this._currentProjection = newValue;
+      this._lastZoom = Math.round(view.getZoom());
+      // Pause movement announcements while the layers churn through the rebuild.
+      const wasAnnouncing = !!this._announceMovement;
+      if (wasAnnouncing) this._announceMovement.disable();
+      // Re-attach every layer so its tile sources / tile grids rebuild in the new
+      // projection (mirrors MapML.js removeChild/appendChild). A fresh ready
+      // promise per layer lets us await each rebuild (the OL layer records its
+      // readiness in a promise rather than polling like MapML.js's whenReady).
+      const layersReady = [];
+      for (const layer of this.layers) {
+        layer.removeAttribute('disabled');
+        layer._createReadyPromise();
+        const reAttach = this.removeChild(layer);
+        this.appendChild(reAttach);
+        layersReady.push(reAttach.whenReady());
       }
+      await Promise.allSettled(layersReady);
+      // Single-layer case (e.g. link traversal): adopt the layer's zoom
+      // constraints so zoomTo clamps correctly (matches MapML.js).
+      const layers = this.layers;
+      if (layers.length === 1 && layers[0].extent) {
+        view.setMinZoom(layers[0].extent.zoom.minZoom);
+        view.setMaxZoom(layers[0].extent.zoom.maxZoom);
+      }
+      // Restore the saved view once the layers have settled.
+      this.zoomTo(lat, lon, zoom);
+      if (wasAnnouncing) this._announceMovement.enable();
+      // Rebuild the debug overlay in the new projection (off then on).
+      if (this._debug) for (let i = 0; i < 2; i++) this.toggleDebug();
+      // Reset navigation history to the new projection's coordinate space.
+      this._history?.reset();
+      // Defer until map-extent.disabled has settled (map-layer._validateDisabled
+      // runs on a 0ms timer) so `matchMedia (map-projection: …)` matchers and
+      // Util link-traversal see the final state (ported from MapML.js).
+      setTimeout(() => {
+        this.dispatchEvent(new CustomEvent('map-projectionchange'));
+      }, 0);
     }
-    if (!navigator.geolocation) {
-      this._fireLocationError('Geolocation is not supported.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude, accuracy } = position.coords;
-        if (opts.setView && this._view) {
-          const center = transform(
-            [longitude, latitude],
-            'EPSG:4326',
-            this._view.getProjection()
-          );
-          this._view.setCenter(center);
-          if (opts.maxZoom !== undefined) {
-            this._view.setZoom(opts.maxZoom);
+    _fireLocationFound(coords) {
+      this.dispatchEvent(
+        new CustomEvent('maplocationfound', {
+          detail: {
+            latlng: { lat: coords.latitude, lng: coords.longitude },
+            accuracy: coords.accuracy
           }
-          this._updateMapCenter();
-        }
-        this._fireLocationFound({ latitude, longitude, accuracy });
-      },
-      (error) => this._fireLocationError(error.message),
-      {
-        enableHighAccuracy: !!opts.enableHighAccuracy,
-        maximumAge: opts.maximumAge ?? 0,
-        timeout: opts.timeout ?? Infinity
-      }
-    );
-  }
-
-  // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
-  // fullscreen plugin (`map.toggleFullscreen()`); OpenLayers ships no such
-  // helper, so drive the standard Fullscreen API on the host element. The
-  // top-left FullscreenButton and the context menu / keyboard all route here.
-  toggleFullScreen() {
-    if (document.fullscreenElement === this) {
-      document.exitFullscreen?.();
-    } else {
-      this.requestFullscreen?.();
+        })
+      );
     }
-  }
-}
+
+    // Dispatch the `locationerror` event (ported from MapML.js's re-dispatch of
+    // Leaflet's `locationerror`).
+    _fireLocationError(message) {
+      this.dispatchEvent(
+        new CustomEvent('locationerror', { detail: { error: message } })
+      );
+    }
+
+    // Public locate API (ported from MapML.js mapml-viewer.js `locate`). Leaflet's
+    // `map.locate` has no OpenLayers equivalent, so drive the browser Geolocation
+    // API directly: a one-shot fix that (optionally) recentres the view and always
+    // dispatches `maplocationfound` / `locationerror` on the viewer.
+    locate(options) {
+      // Stop the tracking button first, so its continuous watch doesn't fight the
+      // one-shot fix (matches MapML.js).
+      if (this._geolocationButton) {
+        this._geolocationButton.stop();
+      }
+      const opts = { setView: true, maxZoom: 16 };
+      if (options) {
+        Object.assign(opts, options);
+        // Leaflet-compatible alias used by some authors.
+        if (opts.zoomTo !== undefined) {
+          opts.setView = opts.zoomTo;
+          delete opts.zoomTo;
+        }
+      }
+      if (!navigator.geolocation) {
+        this._fireLocationError('Geolocation is not supported.');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude, accuracy } = position.coords;
+          if (opts.setView && this._view) {
+            const center = transform(
+              [longitude, latitude],
+              'EPSG:4326',
+              this._view.getProjection()
+            );
+            this._view.setCenter(center);
+            if (opts.maxZoom !== undefined) {
+              this._view.setZoom(opts.maxZoom);
+            }
+            this._updateMapCenter();
+          }
+          this._fireLocationFound({ latitude, longitude, accuracy });
+        },
+        (error) => this._fireLocationError(error.message),
+        {
+          enableHighAccuracy: !!opts.enableHighAccuracy,
+          maximumAge: opts.maximumAge ?? 0,
+          timeout: opts.timeout ?? Infinity
+        }
+      );
+    }
+
+    // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
+    // fullscreen plugin (`map.toggleFullscreen()`); OpenLayers ships no such
+    // helper, so drive the standard Fullscreen API on the host element. The
+    // top-left FullscreenButton and the context menu / keyboard all route here.
+    toggleFullScreen() {
+      if (document.fullscreenElement === this) {
+        document.exitFullscreen?.();
+      } else {
+        this.requestFullscreen?.();
+      }
+    }
+  };
+
+export class HTMLMapmlViewerElement extends MapmlViewerMixin(HTMLElement) {}
 
 if (!customElements.get('mapml-viewer')) {
   customElements.define('mapml-viewer', HTMLMapmlViewerElement);

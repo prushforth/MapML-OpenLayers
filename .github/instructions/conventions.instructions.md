@@ -412,6 +412,57 @@ still live in per-machine repo memory; this section is the committed state.
   test-triage (`tests-migration.md`, `TODO.md`), NOT its clean-room architecture.
   Plan of record: `.github/prompts/plan-portMapMlJsToOpenLayers.prompt.md`.
 
+### `<map is="web-map">` legacy viewer (Phase 2 backfill) — DONE
+- MapML.js ships web-map.js as a FULL DUPLICATE of mapml-viewer.js. The OL port
+  does NOT duplicate: mapml-viewer.js's class body is wrapped in a class-factory
+  `export const MapmlViewerMixin = (Base) => class extends Base { … }`, and both
+  `HTMLMapmlViewerElement extends MapmlViewerMixin(HTMLElement)` and (new)
+  `HTMLWebMapElement extends MapmlViewerMixin(HTMLMapElement)` share it. The
+  mixin nesting re-indents the whole file by 2 spaces (a one-time Prettier diff)
+  — expected, don't fight it. web-map.js overrides ONLY the seams that differ.
+- WHY a `<map>` can't just be the shadow host: an HTMLMapElement can't
+  `attachShadow`. So web-map hosts the map chrome on a child
+  `<div class="mapml-web-map">` (display:contents) and attaches the shadow to
+  THAT (ported from MapML.js web-map.js). Two mixin seams make this overridable:
+  `_attachShadowRoot()` (default `this.shadowRoot||this.attachShadow`; web-map
+  builds the div + returns its shadow) and `_createSizeStyle(shadow)` (default
+  `:host{…300x150}` in shadow; web-map injects one shared light-DOM
+  `#web-map-default-style` keyed to `[is="web-map"]`).
+- NEW SHARED ACCESSOR `viewer.renderRoot` (getter on the mixin, returns
+  `this._renderRoot` set in `_initShadowRoot`): code that needs the map's shadow
+  root MUST read `.renderRoot`, NOT `.shadowRoot` (which is null for web-map).
+  Retrofitted the 3 external readers of the VIEWER's shadow root:
+  layerControlUtils.js (drag hit-test), AnnounceMovement.js (`<output>` insert),
+  FeatureIndex.js (activeElement). `layer.shadowRoot` (remote-content graft on
+  `<map-layer>`/`<map-link>`) is a DIFFERENT shadow root — leave those alone.
+- web-map overrides: `get layers` (getElementsByTagName, not `:scope >` — the
+  shadow-host div sits between), `get areas`, `_changeWidth/_changeHeight`
+  (inline style on the `<map>` element itself + `_container`, ported from
+  web-map.js — NOT the `:host` size-rule poke the autonomous viewer uses),
+  `_initShadowRoot` (super + a light-DOM `<style>` hiding `[is="web-map"] >
+  :not(area):not(.mapml-web-map)`), and `disconnectedCallback` (super + tear
+  down the div). Everything else (controls, history, projection switch, feature
+  index, matchMedia, locate…) is inherited unchanged.
+- HOST RESOLUTION: children find their viewer via the selector
+  `'mapml-viewer,map[is="web-map"]'` — updated map-layer.js (closest ×3),
+  map-extent.js + map-link.js (Util.getClosest), and map-caption.js
+  (`parentElement.matches(...)`, was `nodeName==='MAPML-VIEWER'`). Any NEW
+  host-resolving code must use this combined selector.
+- Registration: web-map.js self-registers
+  `customElements.define('web-map', HTMLWebMapElement, { extends: 'map' })`
+  (customized built-in) and index.js imports it → same bundle as MapML.js.
+  Usage is `<map is="web-map">`; the element is Chromium-only (customized
+  built-ins are unsupported in WebKit — fine for the Playwright suite).
+- Tests: test/web-map.test.js (9) + fixture web-map.html, ported from MapML.js
+  test/e2e/api/domApi-web-map.test.js (+ test/e2e/web-map fixtures), asserting
+  native OL state. Playwright CSS locators pierce the OPEN shadow on the child
+  div, so the same `.ol-viewport` / `.mapml-layer-control` selectors as the
+  `<mapml-viewer>` specs work; in-page reads use `el.renderRoot` or
+  `el.querySelector('div.mapml-web-map').shadowRoot`.
+- DEFERRED: `<area>`/`usemap` poster-image integration (the client-side
+  image-map story) and web-map's extra Leaflet-event re-dispatch surface
+  (mouse*/move*/zoom* CustomEvents) — no upstream tests exercise them here.
+
 ### AnnounceMovement (a11y live-region movement announcements) — DONE
 - Port of MapML.js `handlers/AnnounceMovement.js` (a Leaflet `Handler`) to a
   plain enable/disable class `src/mapml/handlers/AnnounceMovement.js` (matching

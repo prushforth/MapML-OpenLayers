@@ -1,4 +1,5 @@
 import { HTMLMapmlViewerElement } from './mapml-viewer.js';
+import { HTMLWebMapElement } from './web-map.js';
 import { HTMLLayerElement } from './map-layer.js';
 import { HTMLExtentElement } from './map-extent.js';
 import { HTMLInputElement } from './map-input.js';
@@ -59,6 +60,7 @@ if (!customElements.get('map-tile')) {
 
 export {
   HTMLMapmlViewerElement,
+  HTMLWebMapElement,
   HTMLLayerElement,
   HTMLExtentElement,
   HTMLInputElement,
