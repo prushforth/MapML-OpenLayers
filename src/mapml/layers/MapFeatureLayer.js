@@ -29,6 +29,7 @@ import CircleStyle from 'ol/style/Circle.js';
 import { parseGeometry } from '../features/parseGeometry.js';
 import {
   resolveFeatureStyle,
+  resolveSpanFeatureStyle,
   geomKindFor
 } from '../features/resolveStyle.js';
 import { renderStyles } from '../elementSupport/layers/renderStyles.js';
@@ -153,15 +154,49 @@ export class MapFeatureLayer extends VectorLayer {
     const id = featureEl?.getAttribute('id');
     if (id) olFeature._probe.setAttribute('id', id);
     else olFeature._probe.removeAttribute('id');
+    // A span-split boundary (tile-clip runs) needs one probe per <map-span>
+    // run, carrying that span's class so `.bbox { display:none }` resolves.
+    if (olFeature._spanOutline) {
+      for (const seg of olFeature._spanOutline.segments) {
+        if (!seg._probe) {
+          const el = document.createElementNS(SVG_NS, 'path');
+          el.setAttribute('stroke', '#3388ff');
+          el.setAttribute('stroke-opacity', '1');
+          el.setAttribute('stroke-width', '3');
+          el.setAttribute('stroke-linecap', 'round');
+          el.setAttribute('stroke-linejoin', 'round');
+          el.setAttribute('fill', 'none');
+          seg._probe = el;
+          this._probeSvg.appendChild(el);
+        }
+        const scls = seg.className || cls;
+        if (scls) seg._probe.setAttribute('class', scls);
+        else seg._probe.removeAttribute('class');
+      }
+    }
+  }
+
+  // Resolve and apply a feature's ol/style from its probe(s): a style ARRAY for
+  // a span-split boundary (fill + outline + visible spans), else a single style.
+  _applyStyle(olFeature) {
+    this._ensureProbe(olFeature);
+    if (!olFeature._probe) return;
+    if (olFeature._spanOutline) {
+      olFeature.setStyle(
+        resolveSpanFeatureStyle(olFeature._probe, olFeature._spanOutline)
+      );
+    } else {
+      olFeature.setStyle(
+        resolveFeatureStyle(olFeature._probe, geomKindFor(olFeature.getGeometry()))
+      );
+    }
   }
 
   // Re-resolve every feature's ol/style from its probe's computed style.
   _restyleFeatures() {
     if (!this._hasAuthorStyles) return;
     for (const f of this._features) {
-      this._ensureProbe(f);
-      if (!f._probe) continue;
-      f.setStyle(resolveFeatureStyle(f._probe, geomKindFor(f.getGeometry())));
+      this._applyStyle(f);
     }
     this.changed();
   }
@@ -171,11 +206,14 @@ export class MapFeatureLayer extends VectorLayer {
   createGeometry(featureEl, fallbackCS) {
     const geomEl = featureEl.querySelector('map-geometry');
     if (!geomEl) return null;
-    const { geometry, bounds: pcrsBounds, link } = parseGeometry(geomEl, {
-      projection: this._projection,
-      zoom: featureEl.zoom,
-      fallbackCS
-    });
+    const { geometry, bounds: pcrsBounds, link, spanOutline } = parseGeometry(
+      geomEl,
+      {
+        projection: this._projection,
+        zoom: featureEl.zoom,
+        fallbackCS
+      }
+    );
     if (!geometry) return null;
     const olFeature = new Feature({ geometry });
     olFeature._featureEl = featureEl;
@@ -184,6 +222,7 @@ export class MapFeatureLayer extends VectorLayer {
     // A <map-a>-wrapped geometry is a hyperlink: stamp the link so
     // FeatureInteraction dispatches Util._handleLink on click instead of a popup.
     if (link) olFeature._featureLink = link;
+    if (spanOutline) olFeature._spanOutline = spanOutline;
     return olFeature;
   }
 
@@ -191,12 +230,7 @@ export class MapFeatureLayer extends VectorLayer {
     this.getSource().addFeature(olFeature);
     this._features.push(olFeature);
     if (this._hasAuthorStyles) {
-      this._ensureProbe(olFeature);
-      if (olFeature._probe) {
-        olFeature.setStyle(
-          resolveFeatureStyle(olFeature._probe, geomKindFor(olFeature.getGeometry()))
-        );
-      }
+      this._applyStyle(olFeature);
     }
     this._calculateLayerBounds();
     this._mapEl?._featureIndex?.scheduleRefresh();
@@ -208,6 +242,14 @@ export class MapFeatureLayer extends VectorLayer {
     if (olFeature._probe) {
       olFeature._probe.remove();
       delete olFeature._probe;
+    }
+    if (olFeature._spanOutline) {
+      for (const seg of olFeature._spanOutline.segments) {
+        if (seg._probe) {
+          seg._probe.remove();
+          delete seg._probe;
+        }
+      }
     }
     this._calculateLayerBounds();
     this._mapEl?._featureIndex?.scheduleRefresh();

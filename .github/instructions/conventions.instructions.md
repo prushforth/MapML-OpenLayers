@@ -832,84 +832,61 @@ still live in per-machine repo memory; this section is the committed state.
   DEFAULT blue. Now scans `shape.children` (direct element children) only. This
   is independent of, and a prerequisite for, the deferred map-span boundary work.
 
-## NEXT SLICE (start here): `<map-span>` sub-rings / tile-boundary hiding
-Everything below is what a fresh session needs to do this work; the fixtures and
-the prerequisite bug fix are already committed.
+## `<map-span>` sub-rings / tile-boundary hiding — DONE
+GeoServer `rel=tile type=text/mapml` docs clip features to the tile and mark the
+SYNTHETIC clip edges as `<map-span class="bbox">` runs INSIDE `<map-coordinates>`,
+relying on the layer stylesheet's `.bbox {display:none}` to hide them. The port
+now splits a span-bearing CLOSED shape's boundary so those edges can be hidden
+instead of painting a grid over the data. Live example:
+`test/fixtures/mapml-tiles/12/867/1482.mapml` (`restricted.3` span-first,
+`restricted.4` span-last).
 
-### The user-visible problem
-GeoServer's `rel=tile type=text/mapml` tile documents clip each feature to the
-tile and mark the SYNTHETIC clip edges as `<map-span class="bbox">` runs INSIDE
-`<map-coordinates>`, relying on the layer stylesheet's `.bbox {display:none}` to
-hide them. This port FLATTENS `<map-span>` when parsing geometry, so every tile
-edge paints as a real stroke and you see a grid over the data. Live example:
-`test/fixtures/mapml-tiles/12/867/1482.mapml` (features `restricted.3`, whose
-span is the FIRST run, and `restricted.4`, whose span is the LAST run).
-
-### How MapML.js does it (the model to port)
-`src/mapml/features/path.js` + `src/mapml/features/featureRenderer.js`:
-- `_coordinateToArrays(coords, main, subParts, isFirst, cls, parents)` recurses
-  into `coords.children` FIRST, so each `<map-span>` becomes its own entry in
-  `subParts` carrying that span's own `class`; the remaining text content becomes
-  the main ring. Result per part: `{ rings, subrings, cls }`.
-- `initialize` calls `_generateOutlinePoints()` when the markup contains a
-  `map-span` OR a `map-a`. It early-returns for MAP-POINT / MAP-MULTIPOINT /
-  MAP-LINESTRING / MAP-MULTILINESTRING — outlines are a CLOSED-shape concern.
-- `_generateOutlinePoints` walks `map-coordinates.childNodes` and, for each TEXT
-  node (the non-span runs), STITCHES ON the last coordinate pair of the previous
-  element node and the first pair of the next one, so adjacent retained segments
-  visually join the spans instead of leaving gaps. That stitching is the subtle
-  part — don't skip it.
-- featureRenderer: when `layer._outline` exists it creates ONE `outlinePath`
-  (`class="mapml-feature-outline"`, `fill:none`) carrying the STROKE, and sets
-  `stroke:none` on the main path (line ~56) so the main path only FILLS. Each
-  subring is drawn as its own path with its own class, which is what lets
-  `.bbox{display:none}` hide just the tile edges.
-
-Net effect to reproduce: **fill comes from the whole ring; stroke comes only from
-the retained (non-span) segments; each span is separately classed/hideable.**
-
-### The OL analog to build
-OL gives an `ol/Feature` ONE geometry, so split the render:
-1. A fill-only `Polygon` feature (resolved style with `stroke: null`).
-2. A `MultiLineString` of the RETAINED segments carrying the resolved stroke.
-3. Optionally one classed geometry per span so a span with a VISIBLE class still
-   paints (only `.bbox` is hidden in practice, but the model is per-span class).
-MapML-MapLibre solved it the same way in commit `db1a375`
-(`boundarySegmentsFromElement()` / `elementHasCoordinateSpans()` in
-`src/core/feature.ts`, plus a paint rule mapping `display:none` to zero
-line/fill/circle-stroke opacity) — mine it for the segment-splitting logic, not
-its architecture.
-
-### Where the OL code currently flattens spans
-- `src/mapml/features/parseGeometry.js` — `resolveGeometryRoot` descends through
-  MAP-A/MAP-SPAN wrappers, and the coordinate reader strips span tags
-  (`textContent` + tag strip). This is the main site to change; it must return
-  segment structure, not a flat ring.
-- `src/mapml/utils/Util.js` — strips `map-a`/`map-span` in the geojson paths
-  (~L1084 coordinate cleanup, ~L1113, ~L1327-1355 for geometrycollection).
-  mapml2geojson SHOULD keep flattening (GeoJSON has no sub-ring concept); just
-  don't regress `test/mapml2geojson.test.js`.
-- `src/mapml/layers/MapFeatureLayer.js` — `resolveStyle`/`_ensureProbe` resolve
-  ONE style per feature from ONE probe; per-span classes need a probe per span.
-
-### Prerequisite already done
-`featureStyleClass` no longer descends into `<map-coordinates>` for its multi-*
-class hoist, so a span-bearing polygon already resolves the FEATURE's class
-(`restricted-r1-s1`) instead of the span's (`bbox`). Don't undo that.
-
-### Fixtures already in the repo
-`test/fixtures/mapml-tiles/**` retains every span-bearing feature on purpose.
-`test/fixtures/text-mapml-tiles.html` (inline) and `-remote.html` +
-`spearfish-tiles.mapml` both carry `.bbox {display:none}` plus the real
-`restricted-r1-s1` / `simple_streams-r1-s1` rules, so a new spec can assert that
-a span-bearing polygon keeps its author fill/stroke while the boundary segment
-contributes no stroke. Upstream tests to port alongside:
-`../MapML.js/test/e2e/core/mapSpan.{html,test.js}`.
-
-### Don't forget
-`<map-a>` inside `<map-coordinates>` rides the SAME mechanism upstream (path.js
-triggers outline generation for map-span OR map-a) and is listed as deferred in
-the Phase 11 map-a notes — doing spans properly is the chance to close that too.
+- `parseGeometry.js` `computeSpanOutline(shapeEl, ctx)` = OL port of MapML.js
+  path.js `_generateOutlinePoints` + `_coordinateToArrays`. Returns null unless
+  the shape is MAP-POLYGON/MAP-MULTIPOLYGON AND contains a `<map-span>` (MapML.js
+  only outlines closed shapes; lines keep their whole-line stroke so line spans
+  aren't hidden — faithful). Otherwise `{ outlineGeom, segments }`:
+  `outlineGeom` = a `MultiLineString` of the non-span (text) runs, each STITCHED
+  to the first/last coord of the neighbouring `<map-span>` (the modulo-wrap
+  prev/next boundary-pair trick, ported verbatim) so retained runs join the
+  hidden span endpoints with no gap; `segments` = one `{ geometry: LineString,
+  className }` per span run. The FILL still comes from the whole polygon (the
+  span coords are part of the ring's textContent, so `shapeToGeom` already covers
+  them + bounds). `parseGeometry` returns `spanOutline` alongside geometry/bounds/
+  link. Refactored the pair parser into `parseCoordString(str, ctx, allPoints)`
+  (shared by `coordinatesToPCRS` + the outline/segment readers).
+- `resolveStyle.js` `resolveSpanFeatureStyle(featureProbe, spanOutline)` = OL
+  analog of featureRenderer's fill-only main path + `mapml-feature-outline` path
+  + per-span path. OL renders ONE geometry per ol/Feature, so the split becomes a
+  STYLE ARRAY on the feature: (1) whole-ring FILL from the feature/geometry class
+  probe, NO stroke; (2) `outlineGeom` stroke from the same probe; (3) each span
+  segment's stroke from ITS OWN probe, SKIPPED when the probe's computed
+  `display === 'none'` (so `.bbox{display:none}` drops the tile edges). Each
+  drawn style uses OL's `Style.geometry` to point at its own PCRS geometry.
+- `MapFeatureLayer.js`: `createGeometry` stamps `olFeature._spanOutline`;
+  `_ensureProbe` now also creates ONE `<path>` probe per span segment carrying
+  that span's class (falling back to the feature class); new `_applyStyle`
+  chooses `resolveSpanFeatureStyle` (array) vs `resolveFeatureStyle` (single) and
+  is used by both `addLayer` and `_restyleFeatures`; `removeLayer` cleans up the
+  per-segment probes. Span splitting only kicks in once `_hasAuthorStyles` is set
+  (until then DEFAULT_STYLE draws the whole ring — visually identical to
+  outline+all-spans-visible, zero regression on unstyled layers).
+- GOTCHA (test helpers): a span-split feature's `getStyle()` is now an ARRAY
+  whose FIRST style is fill-only (no stroke). The tiled-features stroke-probe
+  helper must `.find((s) => s.getStroke())` across the array, not read `style[0]`.
+- Tests: `test/text-mapml-tiles.test.js` gained "`<map-span>` tile boundaries are
+  hidden while the outline is stroked" — asserts the restricted feature's style
+  is an array with a fill-only layer, exactly ONE geometry-bearing stroked run
+  (the outline `MultiLineString`, `rgb(170,0,0)`), and NO LineString style for
+  the hidden `.bbox` span. Models upstream `mapSpan.test.js` (which checks the
+  main path is `stroke:none` and the hidden span's `d` isn't in the outline `d`).
+  Full text-mapml-tiles suite 10/10; feature/style/spearfish/templated regression
+  81/81; lint clean.
+- STILL DEFERRED: `<map-a>` INSIDE `<map-coordinates>` (per-coordinate sub-ring
+  links) — the outline machinery is now here, but MapML.js also triggers it for
+  map-a and attaches per-subring link handlers + tabindex; not wired in the OL
+  canvas path yet. Span splitting for GeometryCollection members also skipped
+  (single-shape path only).
 
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.

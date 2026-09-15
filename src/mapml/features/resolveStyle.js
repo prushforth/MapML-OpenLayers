@@ -84,6 +84,40 @@ export function resolveFeatureStyle(probeEl, geomKind) {
   return new Style({ stroke, fill: makeFill(cs) });
 }
 
+// Resolve the style ARRAY for a closed shape whose boundary was split at its
+// `<map-span>` tile-clip runs (see parseGeometry.js `computeSpanOutline`). OL
+// renders one geometry per ol/Feature, so the split is expressed as multiple
+// `ol/style/Style`s on the same feature, each drawing a different geometry.
+// This is the OL analog of MapML.js featureRenderer creating a fill-only main
+// path (`stroke:none`), a `mapml-feature-outline` path for the retained runs,
+// and one hideable path per `<map-span>`:
+//   1. the whole ring's FILL (main geometry, no stroke);
+//   2. the stitched non-span runs' STROKE (the feature/geometry class);
+//   3. each span run's stroke, skipped when its class resolves to
+//      `display:none` (so `.bbox { display:none }` hides the tile edges).
+// `featureProbe` carries the feature/geometry class; each `segment._probe`
+// carries that span's class.
+export function resolveSpanFeatureStyle(featureProbe, spanOutline) {
+  const csFeature = getComputedStyle(featureProbe);
+  const styles = [];
+  const fill = makeFill(csFeature);
+  if (fill) styles.push(new Style({ fill }));
+  const outlineStroke = makeStroke(csFeature);
+  if (outlineStroke && spanOutline.outlineGeom) {
+    styles.push(
+      new Style({ geometry: spanOutline.outlineGeom, stroke: outlineStroke })
+    );
+  }
+  for (const seg of spanOutline.segments) {
+    if (!seg._probe) continue;
+    const cs = getComputedStyle(seg._probe);
+    if (cs.getPropertyValue('display').trim() === 'none') continue;
+    const stroke = makeStroke(cs);
+    if (stroke) styles.push(new Style({ geometry: seg.geometry, stroke }));
+  }
+  return styles;
+}
+
 // Map an ol/geom type to the probe/style kind (which SVG element to probe and
 // which style branch to build).
 export function geomKindFor(geometry) {

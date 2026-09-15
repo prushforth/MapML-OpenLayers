@@ -32,7 +32,11 @@ const strokeOfClass = (page, className) =>
       for (const feature of sub.getSource().getFeatures()) {
         if (feature._featureEl?.classList.contains(cls)) {
           const style = feature.getStyle();
-          const s = Array.isArray(style) ? style[0] : style;
+          // A span-split boundary carries a STYLE ARRAY (fill-only + outline
+          // stroke + visible spans); find the style that actually strokes.
+          const s = Array.isArray(style)
+            ? style.find((st) => st?.getStroke())
+            : style;
           return s?.getStroke()?.getColor() ?? null;
         }
       }
@@ -179,6 +183,62 @@ test('the layer <map-style> styles the tiled features', async ({ page }) => {
     'simple_streams-r1-s1',
     'rgb(0, 62, 186)'
   );
+});
+
+// Inspect the resolved style of the first span-bearing (tile-clipped) feature.
+const spanFeatureStyle = (page) =>
+  page.evaluate(() => {
+    const layerEl = document.querySelector('map-layer');
+    const link =
+      layerEl.querySelector('map-link[rel=tile]') ??
+      layerEl.shadowRoot?.querySelector('map-link[rel=tile]');
+    for (const sub of link?._featuresLayer?.getLayer().getLayers().getArray() ??
+      []) {
+      if (!sub.getSource || !sub.getSource().getFeatures) continue;
+      for (const feature of sub.getSource().getFeatures()) {
+        if (!feature._spanOutline) continue;
+        const style = feature.getStyle();
+        if (!Array.isArray(style)) continue;
+        return {
+          isArray: true,
+          spanSegments: feature._spanOutline.segments.length,
+          // The whole-ring fill layer carries a fill but no stroke.
+          fillNoStroke: style.some((s) => s.getFill() && !s.getStroke()),
+          // Geometry-bearing styles are the drawn boundary runs; a hidden
+          // `.bbox` span contributes none.
+          strokedRuns: style
+            .filter((s) => s.getGeometry())
+            .map((s) => ({
+              type: s.getGeometry().getType(),
+              stroke: s.getStroke()?.getColor()
+            }))
+        };
+      }
+    }
+    return null;
+  });
+
+test('<map-span> tile boundaries are hidden while the outline is stroked', async ({
+  page
+}) => {
+  // The layer <map-style> hides `.bbox` (the synthetic tile-clip edges) and
+  // styles `.restricted-r1-s1` with a red fill + #AA0000 stroke. The span-split
+  // boundary must therefore render as: a fill-only layer, a stroked OUTLINE of
+  // the retained runs, and NO stroke for the hidden span.
+  const info = await expect
+    .poll(() => spanFeatureStyle(page))
+    .not.toBe(null)
+    .then(() => spanFeatureStyle(page));
+
+  expect(info.isArray).toBe(true);
+  // Each restricted tile feature carries at least one <map-span class="bbox">.
+  expect(info.spanSegments).toBeGreaterThanOrEqual(1);
+  expect(info.fillNoStroke).toBe(true);
+  // Exactly the outline (the retained non-span runs) is stroked; the hidden
+  // `.bbox` span adds no LineString style.
+  expect(info.strokedRuns.length).toBe(1);
+  expect(info.strokedRuns[0].type).toBe('MultiLineString');
+  expect(info.strokedRuns[0].stroke).toBe('rgb(170, 0, 0)');
 });
 
 test('panning away from the extent removes the tiled content', async ({

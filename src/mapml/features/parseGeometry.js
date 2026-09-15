@@ -8,8 +8,12 @@
  * rings. PCRS === the map view's projected coordinates (e.g. OSMTILE PCRS is
  * EPSG:3857 metres), so the geometry drops straight onto an `ol/source/Vector`.
  *
- * First slice: static inline geometry only. `<map-span>`/`<map-a>` subrings are
- * flattened (their per-coordinate styling/links land with feature interactivity).
+ * `<map-a>` wrappers supply a feature link; `<map-span class>` runs inside
+ * `<map-coordinates>` mark tile-clip boundaries: for closed shapes the boundary
+ * is split into stitched non-span runs (the feature outline) plus per-span
+ * segments so a `.bbox { display:none }` rule can hide the tile edges (see
+ * `computeSpanOutline`, the OL analog of MapML.js path.js
+ * `_generateOutlinePoints`/`_coordinateToArrays`).
  */
 import GeometryCollection from 'ol/geom/GeometryCollection.js';
 import Point from 'ol/geom/Point.js';
@@ -54,12 +58,12 @@ function resolveGeometryRoot(geomEl) {
 }
 
 
-// A single <map-coordinates> element's text -> array of PCRS [x, y] pairs.
-// Nested <map-span>/<map-a> markup is stripped (textContent + tag strip), as in
-// MapML.js path.js `_coordinateToArrays` (`noSpan`/`pairs` regexes).
-function coordinatesToPCRS(coordsEl, ctx, allPoints) {
-  const noSpan = coordsEl.textContent.replace(/(<([^>]+)>)/gi, '');
-  const pairs = noSpan.trim().match(/(\S+\s+\S+)/gim) || [];
+// A whitespace-separated coordinate string -> array of PCRS [x, y] pairs.
+// Mirrors MapML.js path.js `_coordinateToArrays` (`pairs` regex + per-pair
+// `Util.pointToPCRSPoint`). When `allPoints` is supplied each PCRS point is
+// pushed onto it for feature-bounds computation.
+function parseCoordString(str, ctx, allPoints) {
+  const pairs = str.trim().match(/(\S+\s+\S+)/gim) || [];
   const ring = [];
   for (const p of pairs) {
     const numPair = [];
@@ -72,9 +76,74 @@ function coordinatesToPCRS(coordsEl, ctx, allPoints) {
     );
     if (!pt) continue;
     ring.push([pt.x, pt.y]);
-    allPoints.push(pt);
+    if (allPoints) allPoints.push(pt);
   }
   return ring;
+}
+
+// A single <map-coordinates> element's text -> array of PCRS [x, y] pairs.
+// Nested <map-span>/<map-a> markup is stripped (textContent + tag strip), as in
+// MapML.js path.js `_coordinateToArrays` (`noSpan`/`pairs` regexes).
+function coordinatesToPCRS(coordsEl, ctx, allPoints) {
+  const noSpan = coordsEl.textContent.replace(/(<([^>]+)>)/gi, '');
+  return parseCoordString(noSpan, ctx, allPoints);
+}
+
+// Split a closed shape's boundary at its `<map-span>` runs, ported from
+// MapML.js path.js `_generateOutlinePoints` + `_coordinateToArrays`. Returns
+// `null` unless the shape is a polygon/multipolygon that actually contains a
+// `<map-span>` (MapML.js only generates outlines for closed shapes). Otherwise:
+//   - `outlineGeom`: a MultiLineString of the non-span (text) runs, each
+//     stitched to the first/last coordinate of the neighbouring span so the
+//     retained boundary joins the (hidden) span endpoints with no gap;
+//   - `segments`: one entry per `<map-span>` run, `{ geometry, className }`,
+//     so a `.bbox { display:none }` rule can hide just the tile-clip edges.
+function computeSpanOutline(shapeEl, ctx) {
+  const type = shapeEl.tagName.toUpperCase();
+  if (type !== 'MAP-POLYGON' && type !== 'MAP-MULTIPOLYGON') return null;
+  const outlineRings = [];
+  const segments = [];
+  for (const coords of shapeEl.querySelectorAll('map-coordinates')) {
+    // Drop whitespace-only text nodes so runs alternate text <-> element.
+    const nodes = Array.from(coords.childNodes).filter(
+      (n) => n.nodeType !== 3 || n.textContent.trim().length > 0
+    );
+    const len = nodes.length;
+    for (let cur = 0; cur < len; cur++) {
+      const n = nodes[cur];
+      if (n.nodeType === 1) {
+        // A <map-span> run: its own hideable segment.
+        const ring = parseCoordString(n.textContent, ctx, null);
+        if (ring.length >= 2) {
+          segments.push({
+            geometry: new LineString(ring),
+            className: n.getAttribute('class')
+          });
+        }
+      } else {
+        // A text run: stitch on the neighbouring spans' boundary pairs.
+        let c = '';
+        const prev = nodes[(((cur - 1) % len) + len) % len];
+        if (prev.nodeType === 1) {
+          const p = prev.textContent.trim().split(/\s+/);
+          c += `${p[p.length - 2]} ${p[p.length - 1]} `;
+        }
+        c += n.textContent;
+        const next = nodes[(((cur + 1) % len) + len) % len];
+        if (next.nodeType === 1) {
+          const nx = next.textContent.trim().split(/\s+/);
+          c += ` ${nx[0]} ${nx[1]} `;
+        }
+        const ring = parseCoordString(c, ctx, null);
+        if (ring.length >= 2) outlineRings.push(ring);
+      }
+    }
+  }
+  if (!segments.length) return null;
+  return {
+    outlineGeom: outlineRings.length ? new MultiLineString(outlineRings) : null,
+    segments
+  };
 }
 
 function shapeToGeom(shapeEl, ctx, allPoints) {
@@ -134,16 +203,18 @@ const SHAPE_SELECTOR =
  * @param {HTMLElement} geomEl - a `<map-geometry>` element
  * @param {Object} opts - { projection: String, zoom: Number, fallbackCS: String }
  * @returns {{ geometry: import('ol/geom/Geometry.js').default|null, bounds: Object,
- *   link: Object|null }}
+ *   link: Object|null, spanOutline: Object|null }}
  *   `geometry` is in PCRS/view-projection coordinates; `bounds` is a PCRS
  *   Bounds; `link` is a `<map-a>` link descriptor when the geometry is wrapped
- *   in one, else null.
+ *   in one, else null; `spanOutline` is `{ outlineGeom, segments }` when a
+ *   closed shape carries `<map-span>` tile-boundary runs, else null.
  */
 export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   const cs = geomEl.getAttribute('cs') || fallbackCS;
   const ctx = { projection, zoom, cs };
   const allPoints = [];
   let geometry = null;
+  let spanOutline = null;
 
   // A <map-a>/<map-span> may wrap the geometry; resolve the real container and
   // capture any hyperlink before selecting shapes relative to it.
@@ -160,11 +231,12 @@ export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   } else {
     const shapeEl = root.querySelector(SHAPE_SELECTOR);
     geometry = shapeEl ? shapeToGeom(shapeEl, ctx, allPoints) : null;
+    if (shapeEl) spanOutline = computeSpanOutline(shapeEl, ctx);
   }
 
   let bnds;
   for (const pt of allPoints) {
     bnds = bnds ? bnds.extend(pt) : bounds(pt, pt);
   }
-  return { geometry, bounds: bnds, link };
+  return { geometry, bounds: bnds, link, spanOutline };
 }
