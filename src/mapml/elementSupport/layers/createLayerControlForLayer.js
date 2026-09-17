@@ -13,8 +13,12 @@ import {
   settingsControlSvg,
   enableLayerControlReorder
 } from './layerControlUtils.js';
+import { contentRoot } from '../../utils/contentRoot.js';
 
 export function createLayerControlForLayer(layerEl, locale) {
+  // One root for every content lookup below, as in MapML.js.
+  const mapml = contentRoot(layerEl);
+
   const fieldset = document.createElement('fieldset');
   fieldset.className = 'mapml-layer-item';
   fieldset.setAttribute('aria-grabbed', 'false');
@@ -124,13 +128,11 @@ export function createLayerControlForLayer(layerEl, locale) {
 
   // Alternate-style radio group (rel=style / self style). Ported from MapML.js
   // layer.js `getAlternateStyles`: only emitted when a layer advertises two or
-  // more style links. For a remote layer they live in the shadow root.
-  const styleRoot = layerEl.src ? layerEl.shadowRoot : layerEl;
-  const styleLinks = styleRoot
-    ? styleRoot.querySelectorAll(
-        'map-link[rel=style],map-link[rel="self style"],map-link[rel="style self"]'
-      )
-    : [];
+  // more style links.
+  const styleLinks =
+    mapml?.querySelectorAll(
+      'map-link[rel=style],map-link[rel="self style"],map-link[rel="style self"]'
+    ) ?? [];
   if (styleLinks.length > 1) {
     const stylesControl = document.createElement('details');
     stylesControl.className = 'mapml-layer-item-style mapml-control-layers';
@@ -150,10 +152,7 @@ export function createLayerControlForLayer(layerEl, locale) {
   extentsFieldset.className = 'mapml-layer-grouped-extents';
   extentsFieldset.setAttribute('aria-label', 'Sublayers');
   let visibleExtentCount = 0;
-  for (const ext of layerEl.querySelectorAll(':scope > map-extent')) {
-    if (ext.hasAttribute('hidden')) {
-      continue;
-    }
+  for (const ext of mapml?.querySelectorAll('map-extent:not([hidden])') ?? []) {
     extentsFieldset.appendChild(ext.getLayerControlHTML(locale));
     visibleExtentCount += 1;
   }

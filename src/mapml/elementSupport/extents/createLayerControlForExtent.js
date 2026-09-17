@@ -12,6 +12,7 @@ import {
   enableLayerControlReorder
 } from '../layers/layerControlUtils.js';
 import { Util } from '../../utils/Util.js';
+import { contentRoot } from '../../utils/contentRoot.js';
 
 export function createLayerControlForExtent(extentEl, locale) {
   const fieldset = document.createElement('fieldset');
@@ -146,7 +147,7 @@ export function createLayerControlForExtent(extentEl, locale) {
     stopPropagation: true,
     commit: (controls) => {
       const layerEl = Util.getClosest(extentEl, 'map-layer');
-      const node = layerEl.src ? layerEl.shadowRoot : layerEl;
+      const node = contentRoot(layerEl);
       for (const row of controls.children) {
         const ext = row._layerControlElement;
         if (!ext) continue;

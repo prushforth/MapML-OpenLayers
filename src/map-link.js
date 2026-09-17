@@ -18,6 +18,7 @@ import { getHeight, getWidth } from 'ol/extent.js';
 
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
+import { contentRoot, contentChildren } from './mapml/utils/contentRoot.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
 import { TemplatedTileLayer } from './mapml/layers/TemplatedTileLayer.js';
 import { TemplatedPMTilesLayer } from './mapml/layers/TemplatedPMTilesLayer.js';
@@ -670,12 +671,11 @@ export class HTMLLinkElement extends HTMLElement {
     if (layerEl && layerEl.src) {
       // Remote layer: the stylesheet was grafted from the fetched document's
       // <map-head> into the layer's shadow root. Prefer one scoped to this
-      // extent, else the first in the shadow root. (`:host >` does not match in
-      // ShadowRoot.querySelector, so query the root directly.)
-      const root = this.getRootNode();
+      // extent, else the first in the shadow root.
       return (
         this.closest('map-extent')?.querySelector(s) ??
-        (root instanceof ShadowRoot ? root.querySelector(s) : null)
+        contentRoot(layerEl)?.querySelector(s) ??
+        null
       );
     }
     return Util.getClosest(
@@ -1002,13 +1002,7 @@ export class HTMLLinkElement extends HTMLElement {
       return undefined;
     }
     const parts = [];
-    for (const child of (layer.src ? layer.shadowRoot : layer).children) {
-      if (child.tagName.toLowerCase() !== 'map-link') {
-        continue;
-      }
-      if ((child.getAttribute('rel') || '').toLowerCase() !== 'license') {
-        continue;
-      }
+    for (const child of contentChildren(layer, 'map-link[rel=license i]')) {
       const title = child.getAttribute('title') || '';
       const href = child.getAttribute('href') || '';
       if (!title && !href) {

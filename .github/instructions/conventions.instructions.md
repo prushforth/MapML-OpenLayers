@@ -870,11 +870,9 @@ still live in per-machine repo memory; this section is the committed state.
   `_disconnect`, map-link `_disableLink`/`disconnectedCallback`).
 - THIRD BUG (only reachable via the REMOTE layer shape, which is what GeoServer
   actually serves): `_connectedStyleContributors` used `:scope > map-style`, and
-  `:scope` does NOT match a ShadowRoot's children any more than `:host` does
-  (same trap as `_findVectorStyleLink`). A remote layer therefore found ZERO
-  contributors and no sub-layer ever got a style container. Now iterates
-  `content.children` and filters by `localName` + `styleElement`/`link`. LESSON:
-  never use `:scope >` or `:host >` against a ShadowRoot in this codebase.
+  `:scope` does NOT match a ShadowRoot's children. A remote layer therefore found
+  ZERO contributors and no sub-layer ever got a style container. See "Content
+  root" below — this is now `contentChildren(this, …)`.
 - FOURTH BUG (surfaced by the same fixture): `featureStyleClass`'s "hoist a
   multi-* wrapper's child class" fallback was `shape.querySelector('[class]')` —
   a FULL DESCENDANT search, so a `<map-polygon>` whose `<map-coordinates>`
@@ -938,6 +936,29 @@ instead of painting a grid over the data. Live example:
   map-a and attaches per-subring link handlers + tabindex; not wired in the OL
   canvas path yet. Span splitting for GeometryCollection members also skipped
   (single-shape path only).
+
+## Content root (remote vs inline `<map-layer>`) — USE THE HELPER
+- `src/mapml/utils/contentRoot.js` is the ONE place that knows a remote
+  (`<map-layer src>`) layer keeps its fetched content in `shadowRoot` while an
+  inline one keeps it in the light DOM: `contentRoot(el)` (null until a remote
+  layer has loaded) and `contentChildren(el, selector)` (direct children,
+  identical behaviour on an element and a ShadowRoot). Never hand-roll
+  `el.src ? el.shadowRoot : el` again — every site in src/ now uses the helper.
+- MEASURED, all three engines (Chromium/Firefox/WebKit, via playwright):
+  `shadowRoot.querySelectorAll(':scope > x')` matches **0** — `:scope` is not an
+  element, so it can never match a ShadowRoot. `':host > x'` DOES match
+  correctly in all three (an earlier note in this file claimed otherwise — it was
+  wrong). Plain descendant selectors work on both kinds of root, so prefer them,
+  or `contentChildren` when depth matters; that way no caller needs to know which
+  kind of root it holds.
+- This trap shipped FOUR times (`_connectedStyleContributors`,
+  `_findVectorStyleLink`, `featureStyleClass`, and the layer control losing every
+  remote `<map-extent>` — which also hid their `<map-select>` time/style pickers).
+  Regression: `test/remote-extent-layer-control.test.js`.
+- Diffability corollary: MapML.js hoists ONE `let mapml = this.src ?
+  this.shadowRoot : this` per function and reuses it. The layer-control bug came
+  from the port scoping that root to one block and then re-deriving (and
+  "tightening" to `:scope >`) for the next. Keep upstream's single-binding shape.
 
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.

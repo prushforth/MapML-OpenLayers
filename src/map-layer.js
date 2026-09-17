@@ -19,6 +19,7 @@ import {
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
 import { Util } from './mapml/utils/Util.js';
+import { contentRoot, contentChildren } from './mapml/utils/contentRoot.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLLayerElement extends HTMLElement {
@@ -380,7 +381,7 @@ export class HTMLLayerElement extends HTMLElement {
   // the viewer now re-renders live. Ported from MapML.js layer.js
   // selectAlternateOrChangeProjection.
   selectAlternateOrChangeProjection() {
-    const mapml = this.src ? this.shadowRoot : this;
+    const mapml = contentRoot(this);
     const mapProjection = this.parentElement.projection;
     const selectedAlternate =
       this.getProjection() !== mapProjection &&
@@ -543,7 +544,7 @@ export class HTMLLayerElement extends HTMLElement {
   // OL layer (bounds/query templates/rendering ready). Ported from MapML.js
   // layer.js whenElemsReady.
   _whenElemsReady() {
-    const target = this.src ? this.shadowRoot : this;
+    const target = contentRoot(this);
     const elemsReady = [];
     for (const elem of [
       ...target.querySelectorAll('map-extent'),
@@ -667,7 +668,7 @@ export class HTMLLayerElement extends HTMLElement {
     // layer group so it interleaves correctly with sibling <map-extent> /
     // <map-tile> sublayers (painter's model, earlier document position
     // underneath). Position is recomputed live from the first <map-feature>.
-    const content = this.src ? this.shadowRoot : this;
+    const content = contentRoot(this);
     insertByPosition(
       this.getLayerGroup().getLayers(),
       this._mapmlvectors,
@@ -704,7 +705,7 @@ export class HTMLLayerElement extends HTMLElement {
   // The TemplatedFeaturesOrTilesLayer/TemplatedTileLayer controllers of every
   // templated <map-link> in this layer's content.
   _templatedControllers() {
-    const content = this.src ? this.shadowRoot : this;
+    const content = contentRoot(this);
     if (!content) return [];
     return [...content.querySelectorAll('map-extent map-link')]
       .map((link) => link._featuresLayer)
@@ -713,18 +714,10 @@ export class HTMLLayerElement extends HTMLElement {
 
   // Layer-scoped styles that have already rendered, in document order. A
   // templated <map-link> controller created AFTER them replays these so it does
-  // not miss the layer's CSS (see renderStyles). NB: iterate `children` rather
-  // than a `:scope >` selector — `:scope` does not match a ShadowRoot host's
-  // children, and a remote layer's styles live in its shadow root.
+  // not miss the layer's CSS (see renderStyles).
   _connectedStyleContributors() {
-    const content = this.src ? this.shadowRoot : this;
-    if (!content) return [];
-    return [...content.children].filter(
-      (el) =>
-        (el.localName === 'map-style' ||
-          (el.localName === 'map-link' &&
-            el.getAttribute('rel') === 'stylesheet')) &&
-        (el.styleElement || el.link)
+    return contentChildren(this, 'map-style, map-link[rel=stylesheet]').filter(
+      (el) => el.styleElement || el.link
     );
   }
 
@@ -733,7 +726,7 @@ export class HTMLLayerElement extends HTMLElement {
   // at least one enabled `<map-link rel=query>` in a checked extent. For a
   // remote `src` layer the extents live in the shadow root.
   queryable() {
-    const content = this.src ? this.shadowRoot : this;
+    const content = contentRoot(this);
     return Boolean(
       content?.querySelector(
         'map-extent[checked] > map-link[rel=query]:not([disabled])'
@@ -747,7 +740,7 @@ export class HTMLLayerElement extends HTMLElement {
   // The query templates whose bounds contain `location` (a PCRS Point) at the
   // given zoom. Ported from MapML.js MapLayer.js `getQueryTemplates`.
   getQueryTemplates(location, zoom) {
-    const content = this.src ? this.shadowRoot : this;
+    const content = contentRoot(this);
     const queryLinks = content.querySelectorAll(
       'map-extent[checked] map-link[rel=query]'
     );
@@ -797,10 +790,8 @@ export class HTMLLayerElement extends HTMLElement {
         return;
       }
       if (!this._layerGroup) return;
-      const content = this.src ? this.shadowRoot : this;
-      const mapExtents = content
-        ? content.querySelectorAll('map-extent')
-        : [];
+      const content = contentRoot(this);
+      const mapExtents = content ? content.querySelectorAll('map-extent') : [];
       const extentLinksReady = [];
       for (let i = 0; i < mapExtents.length; i++) {
         extentLinksReady.push(mapExtents[i].whenLinksReady());
@@ -878,24 +869,19 @@ export class HTMLLayerElement extends HTMLElement {
     delete this.bounds;
     delete this.zoomBounds;
     const projection = this.getProjection();
-    // Remote (<map-layer src>) content lives in the shadow root; query it with
-    // the `:host >` pseudo. Ported from MapML.js MapLayer.js `_calculateBounds`.
-    const content = this.src ? this.shadowRoot : this;
+    const content = contentRoot(this);
     // A remote layer's shadow root isn't attached until `_loadRemoteContent`
     // runs; `get extent` can be read before then (e.g. viewer.extent iterating
     // layers while a media-gated layer registers its matchMedia query), so bail
     // out with no bounds rather than dereferencing a null content root.
     if (!content) return;
-    const pseudo = this.src ? ':host' : ':scope';
-    let bnds = content.querySelector(`${pseudo} > map-meta[name=extent][content]`)
+    let bnds = contentChildren(this, 'map-meta[name=extent][content]').length
       ? Util.getBoundsFromMeta(content)
       : undefined;
-    let zoomBounds = content.querySelector(
-      `${pseudo} > map-meta[name=zoom][content]`
-    )
+    let zoomBounds = contentChildren(this, 'map-meta[name=zoom][content]').length
       ? Util.getZoomBoundsFromMeta(content)
       : undefined;
-    const mapExtents = content.querySelectorAll(`${pseudo} > map-extent`);
+    const mapExtents = contentChildren(this, 'map-extent');
     let zoomMax, zoomMin, minNativeZoom, maxNativeZoom;
     if (zoomBounds) {
       zoomMax = zoomBounds.maxZoom;
@@ -1004,7 +990,7 @@ export class HTMLLayerElement extends HTMLElement {
   // once when nothing declares one). Ported from MapML.js layer.js; remote
   // (<map-layer src>) content is read from the shadow root.
   getProjection() {
-    let mapml = this.src ? this.shadowRoot : this;
+    let mapml = contentRoot(this);
     let projection = this.parentElement?.projection ?? this._viewer?.projection;
     if (mapml?.querySelector('map-meta[name=projection][content]')) {
       projection =

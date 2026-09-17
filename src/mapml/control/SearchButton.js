@@ -23,6 +23,7 @@
 import Control from 'ol/control/Control.js';
 import { transform } from 'ol/proj.js';
 import { boundingExtent } from 'ol/extent.js';
+import { contentRoot } from '../utils/contentRoot.js';
 
 const SEARCH_ICON =
   '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" height="24" width="24" viewBox="0 0 15 15" fill="currentColor">' +
@@ -167,8 +168,9 @@ export class SearchButton extends Control {
     const results = [];
     const layers = this._viewer.querySelectorAll('map-layer[checked]');
     for (const layer of layers) {
-      const root = layer.src ? layer.shadowRoot : layer;
-      const link = root?.querySelector('map-link[rel=' + rel + ']');
+      const link = contentRoot(layer)?.querySelector(
+        'map-link[rel=' + rel + ']'
+      );
       if (link) results.push({ link, layer });
     }
     return results;

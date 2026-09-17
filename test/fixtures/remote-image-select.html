@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Remote map-layer[src] + map-select Test</title>
+    <style>
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <body>
+    <mapml-viewer
+      style="width: 500px; height: 500px"
+      projection="OSMTILE"
+      zoom="2"
+      lat="50"
+      lon="-95"
+      controls
+    >
+      <map-layer
+        label="Remote WMS with style selector"
+        src="/test/fixtures/remote-image-select.mapml"
+        checked
+      ></map-layer>
+    </mapml-viewer>
+  </body>
+</html>

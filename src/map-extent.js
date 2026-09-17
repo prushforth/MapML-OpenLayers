@@ -16,6 +16,7 @@ import {
 } from './mapml/elementSupport/layers/calculatePosition.js';
 import { createLayerControlForExtent } from './mapml/elementSupport/extents/createLayerControlForExtent.js';
 import { Util } from './mapml/utils/Util.js';
+import { contentChildren } from './mapml/utils/contentRoot.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLExtentElement extends HTMLElement {
@@ -204,19 +205,16 @@ export class HTMLExtentElement extends HTMLElement {
 
   // Resolve a <map-meta name=extent|zoom|cs> for this extent: its own child
   // first, then the containing <map-layer>'s. Ported from MapML.js
-  // map-extent.js getMeta (local-content branch; the map-layer[src] shadowRoot
-  // branch lands with remote layers).
+  // map-extent.js getMeta.
   getMeta(metaName) {
     let name = metaName.toLowerCase();
     if (name !== 'extent' && name !== 'zoom' && name !== 'cs') return;
     const layerEl = Util.getClosest(this, 'map-layer');
-    // Remote (<map-layer src>) meta live in the layer's shadow root; query it
-    // with the `:host >` pseudo. Ported from MapML.js map-extent.js getMeta.
-    return layerEl?.src
-      ? this.querySelector(`:scope > map-meta[name=${name}]`) ||
-          layerEl.shadowRoot.querySelector(`:host > map-meta[name=${name}]`)
-      : this.querySelector(`:scope > map-meta[name=${name}]`) ||
-          layerEl?.querySelector(`:scope > map-meta[name=${name}]`);
+    const selector = `map-meta[name=${name}]`;
+    return (
+      this.querySelector(`:scope > ${selector}`) ??
+      (layerEl ? contentChildren(layerEl, selector)[0] : undefined)
+    );
   }
 
   // Derive the extent's PCRS bounds + zoomBounds by unioning the child
