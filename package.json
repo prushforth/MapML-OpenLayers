@@ -63,5 +63,8 @@
     "vite": "^6.0.0",
     "vitest": "^4.1.11"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
 }
