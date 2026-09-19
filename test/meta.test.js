@@ -171,11 +171,14 @@ test('tile layer applies a finite, ordered extent from map-input bounds', async 
   expect(extent[3]).toBeGreaterThan(extent[1]);
 });
 
-test('tile layer without a zoom range still gets whole-projection extent', async ({
+test('a whole-projection global tile layer leaves its extent unset so it wraps', async ({
   page
 }) => {
   // #nometa-layer's zoom input is min=0,max=10 with no location bounds, so the
-  // extent falls back to the whole projection and stays renderable at zoom 1.
+  // extent falls back to the whole projection. On a wrapping (global) OSMTILE
+  // projection a full-world layer must NOT clip to one world (the OL layer
+  // `extent` is a hard, non-wrapping rectangle), so `extent` is left unset and
+  // the earth repeats like Leaflet; the tile grid still bounds tile requests.
   const info = await page.$eval('#nometa-layer map-link[rel=tile]', (link) => ({
     min: link._layer.getMinZoom(),
     max: link._layer.getMaxZoom(),
@@ -183,5 +186,5 @@ test('tile layer without a zoom range still gets whole-projection extent', async
   }));
   expect(info.min).toBe(-1);
   expect(info.max).toBe(10);
-  expect(info.extent.every((n) => Number.isFinite(n))).toBe(true);
+  expect(info.extent).toBeUndefined();
 });

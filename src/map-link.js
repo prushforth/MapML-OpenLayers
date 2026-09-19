@@ -542,12 +542,25 @@ export class HTMLLinkElement extends HTMLElement {
       const extentBounds = this.getBounds();
       layerOptions.minZoom = zoomBounds.minZoom - 1;
       layerOptions.maxZoom = zoomBounds.maxZoom;
-      layerOptions.extent = [
-        extentBounds.min.x,
-        extentBounds.min.y,
-        extentBounds.max.x,
-        extentBounds.max.y
-      ];
+      // A full-world layer on a wrapping (global) projection must NOT be clipped
+      // to one world, or the wrapped tiles can't repeat across worlds (the OL
+      // layer `extent` is a hard, non-wrapping rectangle). Leave `extent`
+      // unset in that case (the tile grid still bounds tiles) so the earth
+      // repeats like Leaflet; otherwise clip to the layer's own bounds.
+      const proj = getProjection(mProj);
+      const [wx0, , wx2] = proj.getExtent();
+      const worldWidth = wx2 - wx0;
+      const spansWorld =
+        extentBounds.min.x <= wx0 + worldWidth * 1e-6 &&
+        extentBounds.max.x >= wx2 - worldWidth * 1e-6;
+      if (!(proj.isGlobal() && spansWorld)) {
+        layerOptions.extent = [
+          extentBounds.min.x,
+          extentBounds.min.y,
+          extentBounds.max.x,
+          extentBounds.max.y
+        ];
+      }
     }
     this._layer = new TileLayer(layerOptions);
     // No explicit zIndex: renders in the extent group's collection order (see

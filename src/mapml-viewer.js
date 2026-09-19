@@ -693,7 +693,11 @@ export const MapmlViewerMixin = (Base) =>
         projection,
         center,
         zoom: this.zoom,
-        resolutions: mProj.options.resolutions
+        resolutions: mProj.options.resolutions,
+        // Render/pan across repeated worlds at the natural per-zoom scale like
+        // Leaflet (OL's default multiWorld:false constrains the resolution to a
+        // single world, which shifts the effective scale and blocks wrapping).
+        multiWorld: true
       });
       // The MapML projection name currently rendered by the View; the guard in
       // the `projection` attributeChangedCallback compares against it so setting
@@ -1323,7 +1327,8 @@ export const MapmlViewerMixin = (Base) =>
         projection,
         center,
         zoom,
-        resolutions: mProj.options.resolutions
+        resolutions: mProj.options.resolutions,
+        multiWorld: true
       });
       this._map.setView(view);
       this._view = view;
