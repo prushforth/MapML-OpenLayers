@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/test/fixtures/map-style.html', { waitUntil: 'load' });
   await page.waitForFunction(() => {
     const layer = document.querySelector('#styled-layer');
-    return layer?._mapmlvectors?.getSource().getFeatures().length === 4;
+    return layer?._mapmlvectors?.getSource().getFeatures().length === 6;
   });
 });
 
@@ -75,6 +75,20 @@ test('a <map-multipolygon> hoists its child <map-polygon> class', async ({
 }) => {
   // class lives on the child polygons, not the wrapper or <map-feature>.
   expect(await strokeColor(page, 'mpoly')).toBe('rgb(1, 2, 3)');
+});
+
+// The next two assert the SHAPE of the hidden probe DOM, which must stay
+// isomorphic to the SVG MapML.js renders — author CSS (e.g. MapML.js
+// test/e2e/data/tiles/vector-tile.css) is written against that shape.
+test('a g[data-fid] selector styles the feature', async ({ page }) => {
+  // Requires the per-feature `<g data-fid="{id}">` wrapper around the probe.
+  expect(await strokeColor(page, 'fid-poly')).toBe('rgb(4, 5, 6)');
+});
+
+test('a point is selectable as a path', async ({ page }) => {
+  // Leaflet draws circle markers as a <path> with an arc `d`, so upstream CSS
+  // uses `path` selectors for points too; a <circle> probe would not match.
+  expect(await strokeColor(page, 'fid-point')).toBe('rgb(7, 8, 9)');
 });
 
 test('editing the map-style textContent restyles the feature', async ({

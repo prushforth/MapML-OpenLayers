@@ -120,38 +120,44 @@ export class MapFeatureLayer extends VectorLayer {
 
   // Ensure a hidden probe element (carrying the feature's class/id) exists for
   // a feature, so its computed style can be read.
+  //
+  // The probe DOM mirrors the SVG MapML.js renders, because author CSS is
+  // written against THAT shape: one `<g data-fid="{map-feature id}">` per
+  // feature (MapML.js features/geometry.js) wrapping one `<path>` per geometry
+  // part — so selectors like `g[data-fid="fclass.2"] > path` resolve here too.
+  // Points are `<path>` as well; Leaflet's SVG renderer draws circle markers
+  // with an arc `d`, so `path` selectors must match them.
   _ensureProbe(olFeature) {
     this._ensureContainer();
     if (!this._probeSvg) return;
     const featureEl = olFeature._featureEl;
     const kind = geomKindFor(olFeature.getGeometry());
+    if (!olFeature._probeGroup) {
+      olFeature._probeGroup = document.createElementNS(SVG_NS, 'g');
+      this._probeSvg.appendChild(olFeature._probeGroup);
+    }
+    const id = featureEl?.getAttribute('id');
+    if (id) olFeature._probeGroup.setAttribute('data-fid', id);
+    else olFeature._probeGroup.removeAttribute('data-fid');
     if (!olFeature._probe) {
-      const el = document.createElementNS(
-        SVG_NS,
-        kind === 'point' ? 'circle' : 'path'
-      );
+      const el = document.createElementNS(SVG_NS, 'path');
       el.setAttribute('stroke', '#3388ff');
       el.setAttribute('stroke-opacity', '1');
       el.setAttribute('stroke-width', '3');
       el.setAttribute('stroke-linecap', 'round');
       el.setAttribute('stroke-linejoin', 'round');
-      if (kind === 'point') {
-        el.setAttribute('r', '6');
-        el.setAttribute('fill', '#3388ff');
-        el.setAttribute('fill-opacity', '0.2');
-      } else if (kind === 'polygon') {
+      if (kind === 'point' || kind === 'polygon') {
         el.setAttribute('fill', '#3388ff');
         el.setAttribute('fill-opacity', '0.2');
       } else {
         el.setAttribute('fill', 'none');
       }
       olFeature._probe = el;
-      this._probeSvg.appendChild(el);
+      olFeature._probeGroup.appendChild(el);
     }
     const cls = featureStyleClass(featureEl);
     if (cls) olFeature._probe.setAttribute('class', cls);
     else olFeature._probe.removeAttribute('class');
-    const id = featureEl?.getAttribute('id');
     if (id) olFeature._probe.setAttribute('id', id);
     else olFeature._probe.removeAttribute('id');
     // A span-split boundary (tile-clip runs) needs one probe per <map-span>
@@ -167,7 +173,7 @@ export class MapFeatureLayer extends VectorLayer {
           el.setAttribute('stroke-linejoin', 'round');
           el.setAttribute('fill', 'none');
           seg._probe = el;
-          this._probeSvg.appendChild(el);
+          olFeature._probeGroup.appendChild(el);
         }
         const scls = seg.className || cls;
         if (scls) seg._probe.setAttribute('class', scls);
@@ -239,16 +245,14 @@ export class MapFeatureLayer extends VectorLayer {
   removeLayer(olFeature) {
     this.getSource().removeFeature(olFeature);
     this._features = this._features.filter((f) => f !== olFeature);
-    if (olFeature._probe) {
-      olFeature._probe.remove();
+    if (olFeature._probeGroup) {
+      olFeature._probeGroup.remove();
+      delete olFeature._probeGroup;
       delete olFeature._probe;
     }
     if (olFeature._spanOutline) {
       for (const seg of olFeature._spanOutline.segments) {
-        if (seg._probe) {
-          seg._probe.remove();
-          delete seg._probe;
-        }
+        delete seg._probe;
       }
     }
     this._calculateLayerBounds();

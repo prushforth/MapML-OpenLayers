@@ -309,6 +309,17 @@ still live in per-machine repo memory; this section is the committed state.
   until the first `renderStyles()`, so unstyled layers are byte-for-byte
   unchanged (zero regression). Point stroke lives on the CircleStyle IMAGE, not
   top-level (test helpers must check `style.getImage().getStroke()`).
+- PROBE DOM MUST MIRROR MapML.js's SVG, because author CSS is written against
+  THAT shape, not against ours. Two fixes that made real-world stylesheets work
+  (e.g. `experiments/vector-tiles/mapml/vector-tile.css`): (1) one
+  `<g data-fid="{map-feature id}">` wrapper per feature (MapML.js
+  features/geometry.js) containing the `<path>`, so `g[data-fid="x"] > path`
+  resolves; (2) EVERY geometry kind probes as `<path>`, including points —
+  Leaflet's SVG renderer draws circle markers as an arc `d`, so upstream CSS
+  uses `path` selectors and a `<circle>` probe silently matched nothing. Probe
+  cleanup in `removeLayer` removes the `<g>` (children go with it). NOTE:
+  upstream has NO test for either (it renders real SVG, so it can't regress);
+  map-style.test.js owns the two port-specific probe-shape regressions.
 - `renderStyles.js` ported 1:1 (insert `<style>`/`<link>` into `_container` in
   light-DOM order among rendered styles; probe `<svg class=mapml-style-probe>`
   plays the "content" role styles insert before).

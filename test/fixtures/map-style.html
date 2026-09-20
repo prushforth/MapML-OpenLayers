@@ -26,7 +26,8 @@
         <map-style>
           .poly {stroke: black; fill: black} .childpoly {stroke: rgb(10, 20,
           30); fill: rgb(10, 20, 30)} .mp {stroke: rgb(1, 2, 3); fill: rgb(1, 2,
-          3)}
+          3)} g[data-fid="fid-poly"] > path {stroke: rgb(4, 5, 6); fill: rgb(4,
+          5, 6)} g[data-fid="fid-point"] > path {stroke: rgb(7, 8, 9)}
         </map-style>
         <map-feature id="poly" class="poly" zoom="3">
           <map-featurecaption>Styled Polygon</map-featurecaption>
@@ -59,6 +60,18 @@
                 <map-coordinates>-15 40 -15 50 -5 50 -5 40 -15 40</map-coordinates>
               </map-polygon>
             </map-multipolygon>
+          </map-geometry>
+        </map-feature>
+        <map-feature id="fid-poly" zoom="3">
+          <map-geometry cs="gcrs">
+            <map-polygon>
+              <map-coordinates>-100 20 -100 30 -80 30 -80 20 -100 20</map-coordinates>
+            </map-polygon>
+          </map-geometry>
+        </map-feature>
+        <map-feature id="fid-point" zoom="3">
+          <map-geometry cs="gcrs">
+            <map-point><map-coordinates>-60 25</map-coordinates></map-point>
           </map-geometry>
         </map-feature>
       </map-layer>
