@@ -744,6 +744,87 @@ still live in per-machine repo memory; this section is the committed state.
   Also test/templated-features.test.js gained a "layer disabled when panned out
   of bounds" case (port of templatedFeatures.test.js). Projection-mismatch
   branch already covered by custom-projection-disable.test.js.
+- RE-VERIFIED end-to-end (probe across every layer type): layer + extent
+  `disabled` reflection, label italic, checkbox/opacity-slider disabled,
+  `<map-select>` details italic+disabled (`_selectdetails`) and the alternate-
+  style radios (`_styles`) all work for inline AND remote (`map-layer src`)
+  layers, static features/tiles, templated image/features/tiles, text/mapml
+  tiles and MVT. `test/helpers/isVisible.js` is the port of MapML.js
+  `test/e2e/layers/general/isVisible.js` (its shared "label goes italic out of
+  zoom range" spec), invoked at the foot of feature/static-tiles/
+  templated-features/templated-image/templated-tiles .test.js — it reuses each
+  suite's own `beforeEach` navigation and takes `{layerSelector, lat, lon,
+  zoomOk, zoomIn, zoomOut}`. `zoomOk` must be a zoom INSIDE the layer's range
+  (the re-enable assertion); `zoomOut` is omitted where the fixture's min zoom
+  is 0 (OL's resolution constraint can't reach integer z0 at these viewport
+  sizes).
+- NOT A BUG: a template link with no location `<map-input>`s and no
+  `<map-meta name=extent>` (e.g. the pmtiles archive link, or a tile template
+  whose x/y inputs carry no min/max) falls back to the WHOLE projection bounds,
+  so it is never bounds-disabled — only zoom bounds and projection mismatch can
+  disable it. Same as MapML.js.
+- STILL NOT PORTED: upstream `map-link-disabled.test.js` (author-set `disabled`
+  on `rel=features`/`rel=stylesheet` links, and the extent bounds excluding a
+  disabled link). The `_disableLink`/`_enableLink` machinery itself IS ported.
+
+### Author-set `disabled` on `<map-link>` (upstream map-link-disabled) — DONE
+- PORT BUG FIXED: `map-link.connectedCallback` called `_initTemplateVars()`
+  UNCONDITIONALLY, so a link carrying an author `disabled` attribute at upgrade
+  still got `_templateVars` — hence a non-null `link.extent` and a bounds
+  contribution to its `<map-extent>`. MapML.js only runs `_initTemplateVars()`
+  inside the `if (!this.disabled)` branch. The template-var setup (plus the
+  query-link role map + shadow root, which MapML.js does in
+  `_createTemplatedLink`) is now factored into `map-link._setupTemplateVars()`,
+  called from BOTH connectedCallback (guarded by `!this.disabled`) and
+  `_enableLink()` — the latter is why the extraction was needed: re-enabling a
+  query link has to rebuild its query vars/shadow root, not just its template.
+- Tests: `test/map-link-disabled.test.js` (5) + fixture `map-link-disabled.html`
+  (upstream's four layers: inline tiles / inline templated+styled features /
+  inline image / remote queryable) + `restaurants/restaurants.{mapml,css}`,
+  `map-link-disabled.mapml` (remote queryable layer doc),
+  `map-link-disabled-query.mapml` (the query response). Upstream asserts with
+  SCREENSHOTS; the port asserts native OL state instead: `link._layer` /
+  `link._featuresLayer` presence, extent-group length, the resolved ol/style
+  colour (author `rgb(255,0,0)` vs MapML.js default `rgb(51,136,255)`), and the
+  query link's emptied shadow root + nulled `_templateVars`.
+- FIXTURE GOTCHA: a `.mapml` document is parsed with `DOMParser('text/xml')`, so
+  boolean attributes MUST be written `checked="checked" hidden="hidden"` — bare
+  `checked`/`hidden` is a fatal XML parse error and the layer silently logs
+  "Error fetching layer content". (Inline HTML fixtures are unaffected.)
+
+### Per-zoom feature RENDERING pruning (`_validateRendering`) — DONE
+- MISSING-PORT BUG: `disabled` (a layer-control STYLE) and `rendered` are two
+  DIFFERENT things. The port had the disabled cascade but no rendering pruning,
+  so a `<map-feature>` outside its zoom range went italic in the layer control
+  and KEPT DRAWING (reported on experiments/content-types/inline — "Dows Lake"
+  at `map-meta zoom min=14,max=22` still painted at z13).
+- Ported MapML.js `MapFeatureLayer._validateRendering` + `features/geometry.js
+  _checkRender` to `MapFeatureLayer._validateRendering()/_checkRender(f, zoom)`.
+  Leaflet detaches the feature's SVG `<g>`; the OL analog is REMOVING the
+  ol/Feature from the VectorSource (kept in `this._features`, so layerBounds /
+  zoomBounds / `_isVisible` / `<map-layer>.extent` are unchanged). Removal from
+  the source also drops the feature from hit-testing AND from FeatureIndex's tab
+  proxies (it reads `layer.getSource().getFeatures()`) — the OL equivalent of
+  upstream's `featureIndex.cleanIndex()`. Per-feature flag `olFeature._rendered`
+  tracks membership; `removeLayer` guards the source removal on it.
+- GATE: upstream only binds this for `_context === 'static'`, so the port takes
+  `new MapFeatureLayer({ static: true })` ONLY from `map-layer._getFeatureLayer()`
+  (the `_mapmlvectors` layer). Query results and templated/tiled runs are
+  added/removed wholesale and must NOT prune (a query layer's `isVisible` is
+  unconditionally true upstream).
+- TRIGGER: Leaflet binds `zoomend` per layer via `getEvents()`; OL has no
+  per-layer event binding, so the owning `<map-layer>` drives it from the
+  `moveend` handler it ALREADY registers for `_validateDisabled` (same
+  bound-handler var, so teardown in `_onRemove` is unchanged). `addLayer` also
+  calls `_validateRendering()` (matching upstream's addLayer), so a feature
+  added while out of range never paints.
+- The check is layer zoomBounds THEN the feature's own `_zoomBounds` (which
+  `map-feature`'s min/max getters already fold `map-meta name=zoom` into), so
+  per-feature granularity works: at z19 on the inline experiment only the
+  `max=22` lake renders while the `max=18` features drop out.
+- Test: feature.test.js "a feature out of its zoom range stops rendering"
+  (`#pcrs-layer`, `min=1 max=8`): at z10 `getSource().getFeatures().length === 0`
+  while `_features.length === 1`; restored at z4.
 
 ### Live Projection Switch (Path B) — DONE
 - Setting the viewer `projection` attribute now RE-RENDERS the OL map in the new

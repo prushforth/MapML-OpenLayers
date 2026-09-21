@@ -165,30 +165,34 @@ export class HTMLLinkElement extends HTMLElement {
     this._hasConnected = true;
     this._viewer = Util.getClosest(this, 'mapml-viewer,map[is="web-map"]');
     this._extent = this.closest('map-extent');
-    if (this._extent) {
-      this._initTemplateVars();
-      if (this.rel === 'query' && this._templateVars) {
-        // A query link renders no persistent layer; it is consulted by the
-        // map-level QueryHandler on click. Extend its template vars with the
-        // role -> input-name map and give it a shadow root to hold the queried
-        // <map-feature>s (mirrors MapML.js map-link.js `_processTemplate`).
-        Object.assign(this._templateVars, this._setupQueryVars(this._templateVars));
-        this._templateVars.linkEl = this;
-        if (!this.shadowRoot) {
-          this.attachShadow({ mode: 'open' });
-        }
-      }
-    }
-    // Respect an author `disabled` attribute set before upgrade (the
-    // attributeChangedCallback is skipped until _hasConnected). Ported from
-    // MapML.js map-link.js.
+    // The attributeChangedCallback is skipped until _hasConnected, so respect
+    // an author `disabled` attribute set before upgrade: a disabled link has no
+    // template vars, hence no `extent`, and contributes no bounds to its
+    // <map-extent>. Ported from MapML.js map-link.js connectedCallback.
     if (!this.disabled) {
+      this._setupTemplateVars();
       void this._apply();
     }
     // The media attribute uses/overrides `disabled` to enable or disable the
     // link; _hasConnected is already true so the disabled reflection takes
     // effect. Ported from MapML.js map-link.js.
     void this._registerMediaQuery(this.media);
+  }
+
+  // Associate this link's template variables; a query link additionally gets
+  // the query role map and a shadow root to hold its queried <map-feature>s
+  // (mirrors MapML.js map-link.js `_processTemplate`). Shared by
+  // connectedCallback and `_enableLink`.
+  _setupTemplateVars() {
+    if (!this._extent) return;
+    this._initTemplateVars();
+    if (this.rel === 'query' && this._templateVars) {
+      Object.assign(this._templateVars, this._setupQueryVars(this._templateVars));
+      this._templateVars.linkEl = this;
+      if (!this.shadowRoot) {
+        this.attachShadow({ mode: 'open' });
+      }
+    }
   }
 
   // Tear down the link's renderer artefact, leaving the element in the DOM so a
@@ -231,9 +235,7 @@ export class HTMLLinkElement extends HTMLElement {
   // Re-create the link's renderer artefact after a `disabled` removal. Ported
   // from MapML.js map-link.js `_enableLink`.
   async _enableLink() {
-    if (this._extent) {
-      this._initTemplateVars();
-    }
+    this._setupTemplateVars();
     await this._apply();
     this.getLayerEl()?._validateDisabled?.();
   }

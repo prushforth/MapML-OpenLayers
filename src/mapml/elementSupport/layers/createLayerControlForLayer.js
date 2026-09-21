@@ -4,9 +4,9 @@
  * its own module so the two implementations diff 1:1.
  *
  * Mirrors the DOM shape and event handling of the MapML.js original: checkbox
- * -> visibility, remove, settings toggle, opacity, and nested `<map-extent>`
- * sublayers. Legend links, alternate styles, disabled state and drag-reorder
- * are deferred.
+ * -> visibility, remove, settings toggle, opacity, alternate styles, nested
+ * `<map-extent>` sublayers, drag-reorder, and the disabled/italicized state.
+ * Legend links are deferred.
  */
 import {
   nextControlId,

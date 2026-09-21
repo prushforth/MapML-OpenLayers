@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { isVisibleTests } from './helpers/isVisible.js';
 
 /**
  * Phase 8 templated-image slice. Adapted from MapML.js
@@ -75,4 +76,15 @@ test('the request substitutes the view bounds + pixel size into the tref', async
   // Hidden, non-templated query params survive untouched.
   expect(params.get('CRS')).toBe('EPSG:3978');
   expect(params.get('m4h')).toBe('t');
+});
+
+// Ported from MapML.js `isVisible.test('templatedImageLayer.html', 2, 2)`: the
+// Toporama layer declares min=4,max=5, so it disables in both directions.
+isVisibleTests({
+  layerSelector: 'map-layer',
+  lat: 53.331,
+  lon: -91.667,
+  zoomOk: 4,
+  zoomIn: 7,
+  zoomOut: 3
 });

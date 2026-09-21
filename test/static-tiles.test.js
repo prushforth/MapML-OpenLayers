@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { isVisibleTests } from './helpers/isVisible.js';
 
 /**
  * Phase 11 `<map-tile>` — static inline content directly under `<map-layer>`.
@@ -171,4 +172,14 @@ test('mapml-viewer.extent reports the current view envelope', async ({
   expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
   expect(Number.isFinite(extent.topLeft.pcrs.horizontal)).toBe(true);
   expect(Number.isFinite(extent.bottomRight.pcrs.vertical)).toBe(true);
+});
+
+// Ported from MapML.js `isVisible.test('staticTileLayer.html', 3, 3)`: the
+// layer's <map-meta name="zoom" content="min=0,max=10"> bounds every run.
+isVisibleTests({
+  layerSelector: '#mix',
+  lat: 45.505204,
+  lon: -75.2202344,
+  zoomOk: 3,
+  zoomIn: 12
 });

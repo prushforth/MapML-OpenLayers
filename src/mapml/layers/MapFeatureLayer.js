@@ -79,6 +79,9 @@ export class MapFeatureLayer extends VectorLayer {
     super({ source: new VectorSource(), style: DEFAULT_STYLE });
     this._projection = options.projection;
     this._mapEl = options.mapEl;
+    // MapML.js's `_context === 'static'`: only the inline <map-feature> layer
+    // prunes its rendering by zoom (see _validateRendering).
+    this._static = options.static === true;
     // ol/Feature instances added via addLayer, for bounds recomputation.
     this._features = [];
     // Set true once an author `<map-style>`/`rel=stylesheet` is rendered; until
@@ -234,16 +237,20 @@ export class MapFeatureLayer extends VectorLayer {
 
   addLayer(olFeature) {
     this.getSource().addFeature(olFeature);
+    olFeature._rendered = true;
     this._features.push(olFeature);
     if (this._hasAuthorStyles) {
       this._applyStyle(olFeature);
     }
     this._calculateLayerBounds();
+    this._validateRendering();
     this._mapEl?._featureIndex?.scheduleRefresh();
   }
 
   removeLayer(olFeature) {
-    this.getSource().removeFeature(olFeature);
+    if (olFeature._rendered !== false) {
+      this.getSource().removeFeature(olFeature);
+    }
     this._features = this._features.filter((f) => f !== olFeature);
     if (olFeature._probeGroup) {
       olFeature._probeGroup.remove();
@@ -290,6 +297,44 @@ export class MapFeatureLayer extends VectorLayer {
     }
     this.layerBounds = bnds;
     this.zoomBounds = zoomBounds;
+  }
+
+  // Add or remove each feature's RENDERING (not the feature itself) as the map
+  // zoom enters/leaves the layer's zoom bounds and the feature's own min/max.
+  // Ported from MapML.js MapFeatureLayer._validateRendering, which is bound to
+  // Leaflet's `zoomend` for the static context only (a query or templated run
+  // is added/removed as a whole). OL has no per-feature DOM to detach, so "not
+  // rendered" means "not in the vector source" — which also takes the feature
+  // out of hit-testing and the feature index, as upstream's cleanIndex does.
+  _validateRendering() {
+    if (!this._static || !this.zoomBounds) return;
+    const zoom = this._mapEl?.map?.getView().getZoom();
+    if (zoom === undefined) return;
+    const mapZoom = Math.round(zoom);
+    const source = this.getSource();
+    let changed = false;
+    for (const f of this._features) {
+      const renderable = this._checkRender(f, mapZoom);
+      if (renderable === (f._rendered !== false)) continue;
+      f._rendered = renderable;
+      if (renderable) source.addFeature(f);
+      else source.removeFeature(f);
+      changed = true;
+    }
+    if (changed) this._mapEl?._featureIndex?.scheduleRefresh();
+  }
+
+  // Whether a feature should render at `mapZoom`. Ported from MapML.js
+  // features/geometry.js `_checkRender`: the layer's zoom bounds gate first,
+  // then the feature's own min/max (already folded into its `_zoomBounds` by
+  // map-feature's min/max getters).
+  _checkRender(olFeature, mapZoom) {
+    if (mapZoom < this.zoomBounds.minZoom || mapZoom > this.zoomBounds.maxZoom) {
+      return false;
+    }
+    const fb = olFeature._zoomBounds;
+    if (fb && (mapZoom < fb.minZoom || mapZoom > fb.maxZoom)) return false;
+    return true;
   }
 
   // Whether this feature run is within zoom range and overlaps the current

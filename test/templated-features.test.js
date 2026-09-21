@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { isVisibleTests } from './helpers/isVisible.js';
 
 /**
  * Phase 8 remote-content slice 2. Adapted from MapML.js
@@ -187,4 +188,13 @@ test('the layer is disabled when panned out of the extent bounds', async ({
   });
   expect(backInBounds.extentDisabled).toBe(false);
   expect(backInBounds.layerDisabled).toBe(false);
+});
+
+// Ported from MapML.js `isVisible.test('templatedFeatures.html', 3, 2)`.
+isVisibleTests({
+  layerSelector: 'map-layer',
+  lat: 45.505204,
+  lon: -75.2202344,
+  zoomOk: 3,
+  zoomIn: 12
 });

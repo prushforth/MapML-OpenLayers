@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { isVisibleTests } from './helpers/isVisible.js';
 
 /**
  * Phase 11 `<map-tile>` — a `<map-link rel="features">` response that
@@ -147,4 +148,13 @@ test('panning outside the extent clears the group; returning rebuilds it', async
         .getLength()
   );
   expect(restored).toBe(3);
+});
+
+// Ported from MapML.js `isVisible.test('templatedTileLayer.html', 2, 2)`.
+isVisibleTests({
+  layerSelector: 'map-layer',
+  lat: 45.505204,
+  lon: -75.2202344,
+  zoomOk: 3,
+  zoomIn: 12
 });

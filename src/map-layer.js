@@ -352,7 +352,13 @@ export class HTMLLayerElement extends HTMLElement {
       // and whenever a sublayer (e.g. a child <map-extent> group) is added or
       // removed (the analog of `_layer.on('add remove')`), plus once now.
       if (this._viewer?.map && !this._validateDisabledBound) {
-        this._validateDisabledBound = () => this._validateDisabled();
+        this._validateDisabledBound = () => {
+          // OL has no per-layer event binding (Leaflet's getEvents), so the
+          // owning <map-layer> drives the static feature layer's zoom-based
+          // rendering pruning, the analog of MapML.js's `zoomend` handler.
+          this._mapmlvectors?._validateRendering();
+          this._validateDisabled();
+        };
         this._viewer.map.on('moveend', this._validateDisabledBound);
         this._layerGroup
           ?.getLayers()
@@ -662,7 +668,8 @@ export class HTMLLayerElement extends HTMLElement {
     }
     this._mapmlvectors = new MapFeatureLayer({
       projection: this.getProjection(),
-      mapEl: this._viewer
+      mapEl: this._viewer,
+      static: true
     });
     // No explicit zIndex: insert the feature layer at its DOM-order slot in the
     // layer group so it interleaves correctly with sibling <map-extent> /

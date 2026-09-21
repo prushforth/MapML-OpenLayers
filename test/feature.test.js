@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { isVisibleTests } from './helpers/isVisible.js';
 
 /**
  * Phase 5 features slice. Verifies static inline `<map-feature>` rendering:
@@ -108,4 +109,43 @@ test('feature zoom bounds honour min/max attributes', async ({ page }) => {
   expect(zoom.maxZoom).toBe(8);
   expect(zoom.minNativeZoom).toBe(2);
   expect(zoom.maxNativeZoom).toBe(2);
+});
+
+// Ported from MapML.js MapFeatureLayer._validateRendering / geometry
+// _checkRender: a feature outside its own min/max is not rendered at all, it
+// is not merely disabled in the layer control.
+test('a feature out of its zoom range stops rendering', async ({ page }) => {
+  const state = () =>
+    page.evaluate(() => {
+      const layer = document.querySelector('#pcrs-layer');
+      return {
+        rendered: layer._mapmlvectors.getSource().getFeatures().length,
+        retained: layer._mapmlvectors._features.length
+      };
+    });
+  const zoomTo = (z) =>
+    page
+      .locator('mapml-viewer')
+      .evaluate((m, zoom) => m.zoomTo(45, -75, zoom), z);
+
+  await zoomTo(4);
+  await expect.poll(state).toEqual({ rendered: 1, retained: 1 });
+
+  // z10 is past the feature's max=8: the ol/Feature leaves the source (so it
+  // also leaves hit-testing and the feature index) but is retained for bounds.
+  await zoomTo(10);
+  await expect.poll(state).toEqual({ rendered: 0, retained: 1 });
+
+  await zoomTo(4);
+  await expect.poll(state).toEqual({ rendered: 1, retained: 1 });
+});
+
+// Ported from MapML.js `isVisible.test('featureLayer.html', 5, 2)`: the
+// <map-feature min=1 max=8> layer drops out of zoom range above z8.
+isVisibleTests({
+  layerSelector: '#pcrs-layer',
+  lat: 45,
+  lon: -75,
+  zoomOk: 4,
+  zoomIn: 10
 });
