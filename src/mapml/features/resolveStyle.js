@@ -84,32 +84,40 @@ export function resolveFeatureStyle(probeEl, geomKind) {
   return new Style({ stroke, fill: makeFill(cs) });
 }
 
-// Resolve the style ARRAY for a closed shape whose boundary was split at its
-// `<map-span>` tile-clip runs (see parseGeometry.js `computeSpanOutline`). OL
-// renders one geometry per ol/Feature, so the split is expressed as multiple
-// `ol/style/Style`s on the same feature, each drawing a different geometry.
-// This is the OL analog of MapML.js featureRenderer creating a fill-only main
-// path (`stroke:none`), a `mapml-feature-outline` path for the retained runs,
-// and one hideable path per `<map-span>`:
-//   1. the whole ring's FILL (main geometry, no stroke);
-//   2. the stitched non-span runs' STROKE (the feature/geometry class);
-//   3. each span run's stroke, skipped when its class resolves to
-//      `display:none` (so `.bbox { display:none }` hides the tile edges).
+// Resolve the style ARRAY for a shape whose boundary was split at its
+// `<map-span>`/`<map-a>` sub-ring runs (see parseGeometry.js
+// `computeSpanOutline`). OL renders one geometry per ol/Feature, so the split
+// is expressed as multiple `ol/style/Style`s on the same feature, each drawing
+// a different geometry. This is the OL analog of MapML.js featureRenderer
+// creating a fill-only main path (`stroke:none`), a `mapml-feature-outline`
+// path for the retained runs, and one hideable path per sub-ring:
+//   1. a closed shape's whole-ring FILL (main geometry, no stroke), or an open
+//      shape's whole-geometry stroke (upstream never splits an open shape);
+//   2. a closed shape's stitched non-run parts' STROKE (feature/geometry class);
+//   3. each run's stroke, skipped when its class resolves to `display:none`
+//      (so `.bbox { display:none }` hides the tile edges).
 // `featureProbe` carries the feature/geometry class; each `segment._probe`
-// carries that span's class.
+// carries that run's class.
 export function resolveSpanFeatureStyle(featureProbe, spanOutline) {
   const csFeature = getComputedStyle(featureProbe);
   const styles = [];
-  const fill = makeFill(csFeature);
-  if (fill) styles.push(new Style({ fill }));
-  const outlineStroke = makeStroke(csFeature);
-  if (outlineStroke && spanOutline.outlineGeom) {
-    styles.push(
-      new Style({ geometry: spanOutline.outlineGeom, stroke: outlineStroke })
-    );
+  const featureStroke = makeStroke(csFeature);
+  if (spanOutline.closed) {
+    const fill = makeFill(csFeature);
+    if (fill) styles.push(new Style({ fill }));
+    if (featureStroke && spanOutline.outlineGeom) {
+      styles.push(
+        new Style({ geometry: spanOutline.outlineGeom, stroke: featureStroke })
+      );
+    }
+  } else if (featureStroke) {
+    styles.push(new Style({ stroke: featureStroke }));
   }
   for (const seg of spanOutline.segments) {
     if (!seg._probe) continue;
+    // A single-coordinate sub-ring draws an empty path upstream; it exists
+    // here only as a hit-test/focus target.
+    if (seg.geometry.getType() === 'Point') continue;
     const cs = getComputedStyle(seg._probe);
     if (cs.getPropertyValue('display').trim() === 'none') continue;
     const stroke = makeStroke(cs);

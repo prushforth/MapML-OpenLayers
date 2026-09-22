@@ -8,12 +8,12 @@
  * rings. PCRS === the map view's projected coordinates (e.g. OSMTILE PCRS is
  * EPSG:3857 metres), so the geometry drops straight onto an `ol/source/Vector`.
  *
- * `<map-a>` wrappers supply a feature link; `<map-span class>` runs inside
- * `<map-coordinates>` mark tile-clip boundaries: for closed shapes the boundary
- * is split into stitched non-span runs (the feature outline) plus per-span
- * segments so a `.bbox { display:none }` rule can hide the tile edges (see
- * `computeSpanOutline`, the OL analog of MapML.js path.js
- * `_generateOutlinePoints`/`_coordinateToArrays`).
+ * `<map-a>` wrappers supply a feature link; `<map-span>`/`<map-a>` runs inside
+ * `<map-coordinates>` are sub-rings: tile-clip boundaries that a
+ * `.bbox { display:none }` rule can hide, and/or their own hyperlinks. For
+ * closed shapes the boundary is split into stitched non-run parts (the feature
+ * outline) plus per-run segments (see `computeSpanOutline`, the OL analog of
+ * MapML.js path.js `_generateOutlinePoints`/`_coordinateToArrays`).
  */
 import GeometryCollection from 'ol/geom/GeometryCollection.js';
 import Point from 'ol/geom/Point.js';
@@ -57,6 +57,22 @@ function resolveGeometryRoot(geomEl) {
   return { root, link };
 }
 
+// Describe a `<map-coordinates>` child wrapper (a `<map-span>` and/or
+// `<map-a>`, possibly nested) — the OL analog of MapML.js path.js
+// `_convertWrappers(parents)` plus the sub-part attribute map: the run's class,
+// its own hyperlink, and its accessible name.
+function describeSubRing(el) {
+  let link = null;
+  let className = null;
+  let label = null;
+  for (let node = el; node; node = node.firstElementChild) {
+    if (!link && node.nodeName === 'MAP-A') link = extractLink(node);
+    if (!className) className = node.getAttribute('class');
+    if (!label) label = node.getAttribute('aria-label');
+  }
+  return { link, className, label };
+}
+
 
 // A whitespace-separated coordinate string -> array of PCRS [x, y] pairs.
 // Mirrors MapML.js path.js `_coordinateToArrays` (`pairs` regex + per-pair
@@ -89,18 +105,22 @@ function coordinatesToPCRS(coordsEl, ctx, allPoints) {
   return parseCoordString(noSpan, ctx, allPoints);
 }
 
-// Split a closed shape's boundary at its `<map-span>` runs, ported from
-// MapML.js path.js `_generateOutlinePoints` + `_coordinateToArrays`. Returns
-// `null` unless the shape is a polygon/multipolygon that actually contains a
-// `<map-span>` (MapML.js only generates outlines for closed shapes). Otherwise:
-//   - `outlineGeom`: a MultiLineString of the non-span (text) runs, each
-//     stitched to the first/last coordinate of the neighbouring span so the
-//     retained boundary joins the (hidden) span endpoints with no gap;
-//   - `segments`: one entry per `<map-span>` run, `{ geometry, className }`,
-//     so a `.bbox { display:none }` rule can hide just the tile-clip edges.
+// Split a shape's boundary at the `<map-span>`/`<map-a>` runs inside its
+// `<map-coordinates>`, ported from MapML.js path.js `_generateOutlinePoints` +
+// `_coordinateToArrays`. Returns `null` for point shapes (MapML.js generates
+// neither an outline nor sub-paths for them) or when the shape carries no such
+// runs. Otherwise:
+//   - `segments`: one entry per run, `{ geometry, className, link, label }`, so
+//     a `.bbox { display:none }` rule can hide just the tile-clip edges and a
+//     `<map-a>` run becomes its own hyperlink;
+//   - `outlineGeom` (closed shapes only): a MultiLineString of the non-run
+//     (text) parts, each stitched to the first/last coordinate of the
+//     neighbouring run so the retained boundary joins its endpoints with no
+//     gap. Open shapes keep their whole-geometry stroke instead, as upstream.
 function computeSpanOutline(shapeEl, ctx) {
   const type = shapeEl.tagName.toUpperCase();
-  if (type !== 'MAP-POLYGON' && type !== 'MAP-MULTIPOLYGON') return null;
+  if (type === 'MAP-POINT' || type === 'MAP-MULTIPOINT') return null;
+  const closed = type === 'MAP-POLYGON' || type === 'MAP-MULTIPOLYGON';
   const outlineRings = [];
   const segments = [];
   for (const coords of shapeEl.querySelectorAll('map-coordinates')) {
@@ -112,16 +132,18 @@ function computeSpanOutline(shapeEl, ctx) {
     for (let cur = 0; cur < len; cur++) {
       const n = nodes[cur];
       if (n.nodeType === 1) {
-        // A <map-span> run: its own hideable segment.
+        // A <map-span>/<map-a> run: its own hideable, linkable segment. A
+        // single wrapped coordinate is a point sub-ring.
         const ring = parseCoordString(n.textContent, ctx, null);
-        if (ring.length >= 2) {
-          segments.push({
-            geometry: new LineString(ring),
-            className: n.getAttribute('class')
-          });
-        }
-      } else {
-        // A text run: stitch on the neighbouring spans' boundary pairs.
+        const geometry =
+          ring.length === 1
+            ? new Point(ring[0])
+            : ring.length > 1
+            ? new LineString(ring)
+            : null;
+        if (geometry) segments.push({ geometry, ...describeSubRing(n) });
+      } else if (closed) {
+        // A text run: stitch on the neighbouring runs' boundary pairs.
         let c = '';
         const prev = nodes[(((cur - 1) % len) + len) % len];
         if (prev.nodeType === 1) {
@@ -141,6 +163,7 @@ function computeSpanOutline(shapeEl, ctx) {
   }
   if (!segments.length) return null;
   return {
+    closed,
     outlineGeom: outlineRings.length ? new MultiLineString(outlineRings) : null,
     segments
   };
@@ -206,8 +229,8 @@ const SHAPE_SELECTOR =
  *   link: Object|null, spanOutline: Object|null }}
  *   `geometry` is in PCRS/view-projection coordinates; `bounds` is a PCRS
  *   Bounds; `link` is a `<map-a>` link descriptor when the geometry is wrapped
- *   in one, else null; `spanOutline` is `{ outlineGeom, segments }` when a
- *   closed shape carries `<map-span>` tile-boundary runs, else null.
+ *   in one, else null; `spanOutline` is `{ closed, outlineGeom, segments }`
+ *   when the shape carries `<map-span>`/`<map-a>` sub-ring runs, else null.
  */
 export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   const cs = geomEl.getAttribute('cs') || fallbackCS;

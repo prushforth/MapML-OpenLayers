@@ -28,6 +28,9 @@ import { Util } from '../utils/Util.js';
 // ol/Feature instead).
 const VISITED_COLOR = '#6c00a2';
 
+// Pixel radius within which a pointer counts as being on a sub-ring.
+const SUB_RING_TOLERANCE = 8;
+
 export class FeatureInteraction {
   constructor(viewer) {
     this._viewer = viewer;
@@ -102,18 +105,47 @@ export class FeatureInteraction {
       : this._viewer.locale.dfFeatureCaption;
   }
 
+  // The linked sub-ring (a `<map-a>` inside `<map-coordinates>`) under a pixel,
+  // or null. MapML.js draws each sub-ring as its own SVG path and attaches the
+  // link handler to it; OL hit-tests whole features, so the sub-ring under the
+  // pointer is resolved geometrically here.
+  _subRingAt(feature, pixel) {
+    const segments = feature._spanOutline?.segments;
+    if (!segments) return null;
+    const coordinate = this._map.getCoordinateFromPixel(pixel);
+    const resolution = this._map.getView().getResolution();
+    if (!coordinate || !resolution) return null;
+    const tolerance = SUB_RING_TOLERANCE * resolution;
+    let hit = null;
+    let best = Infinity;
+    for (const seg of segments) {
+      if (!seg.link) continue;
+      const [x, y] = seg.geometry.getClosestPoint(coordinate);
+      const dist = Math.hypot(x - coordinate[0], y - coordinate[1]);
+      if (dist <= tolerance && dist < best) {
+        best = dist;
+        hit = seg;
+      }
+    }
+    return hit;
+  }
+
   _onPointerMove(e) {
     if (e.dragging) return;
     const feature = this._featureAtPixel(e.pixel);
     const target = this._map.getTargetElement();
     if (feature) {
       if (target) target.style.cursor = 'pointer';
-      if (feature._featureLink) {
+      // A sub-ring link sits on top of the feature's own link, as its path
+      // does upstream.
+      const link =
+        this._subRingAt(feature, e.pixel)?.link ?? feature._featureLink;
+      if (link) {
         // A linked feature shows the resolved href toast instead of a caption
         // tooltip (matches MapML.js, which binds no tooltip on link features).
         this._tooltipEl.hidden = true;
         this._tooltip.setPosition(undefined);
-        this._showLinkPreview(feature._featureLink);
+        this._showLinkPreview(link);
       } else {
         this._hideLinkPreview();
         this._tooltipEl.textContent = this._featureCaption(feature._featureEl);
@@ -156,10 +188,12 @@ export class FeatureInteraction {
     clickEv.originalEvent = e.originalEvent;
     featureEl.dispatchEvent(clickEv);
     if (clickEv.defaultPrevented) return;
-    // A linked feature traverses instead of opening a popup (MapML.js gives
-    // link features role=link + attachLinkHandler, not the popup path).
-    if (feature._featureLink) {
-      this._activateLink(feature);
+    // A linked feature (or sub-ring) traverses instead of opening a popup
+    // (MapML.js gives link features role=link + attachLinkHandler, not the
+    // popup path).
+    const segment = this._subRingAt(feature, e.pixel);
+    if (segment || feature._featureLink) {
+      this.activateLink(feature, segment);
       return;
     }
     if (!featureEl.querySelector('map-properties')) return;
@@ -171,20 +205,40 @@ export class FeatureInteraction {
   }
 
   // Mark the link visited (recolour the feature) and dispatch the traversal.
-  _activateLink(feature) {
-    const link = feature._featureLink;
+  // `segment` is the linked sub-ring that was activated, if any.
+  activateLink(feature, segment = null) {
+    const link = segment ? segment.link : feature._featureLink;
+    if (!link) return;
     const featureEl = feature._featureEl;
     link.visited = true;
-    feature.setStyle(
-      new Style({
-        stroke: new Stroke({ color: VISITED_COLOR, width: 3 }),
-        image: new CircleStyle({
-          radius: 6,
-          stroke: new Stroke({ color: VISITED_COLOR, width: 3 })
+    if (segment) {
+      this._markSubRingVisited(feature, segment);
+    } else {
+      feature.setStyle(
+        new Style({
+          stroke: new Stroke({ color: VISITED_COLOR, width: 3 }),
+          image: new CircleStyle({
+            radius: 6,
+            stroke: new Stroke({ color: VISITED_COLOR, width: 3 })
+          })
         })
-      })
-    );
+      );
+    }
     Util._handleLink(link, this._viewer, featureEl.getLayerEl());
+  }
+
+  // MapML.js marks a visited sub-ring with stroke="#6c00a2" + class
+  // map-a-visited on its SVG path; the style probe IS that path here, so the
+  // same mutation re-resolves through the real cascade.
+  _markSubRingVisited(feature, segment) {
+    const layer = feature._featureEl?._featureLayer;
+    if (!layer?._ensureProbe) return;
+    layer._ensureProbe(feature);
+    if (!segment._probe) return;
+    segment._probe.setAttribute('stroke', VISITED_COLOR);
+    segment._probe.classList.add('map-a-visited');
+    layer._applyStyle(feature);
+    layer.changed();
   }
 
   isPopupOpenFor(featureEl) {

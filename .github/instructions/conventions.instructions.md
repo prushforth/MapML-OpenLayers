@@ -557,8 +557,9 @@ still live in per-machine repo memory; this section is the committed state.
 - Tests: map-a.test.js (5) + map-a.html fixture (OSMTILE gcrs: link-html
   [text/html _blank+props], link-pan [#6,-63,46 hash-pan], link-poly, plain).
   Full suite 188 passing, lint clean.
-- DEFERRED: inline sub-ring `<map-a>` INSIDE `<map-coordinates>`; tabindex on
-  nested-map-a features; `_parent` projection-change traversal (untested here).
+- DEFERRED: `_parent` projection-change traversal (untested here). Inline
+  sub-ring `<map-a>` INSIDE `<map-coordinates>` + tabindex is DONE — see the
+  `<map-a>` section further down.
 
 
 ### Phase 11 — pmtiles vector tiles (DONE; MVT XYZ deferred)
@@ -1023,11 +1024,56 @@ instead of painting a grid over the data. Live example:
   main path is `stroke:none` and the hidden span's `d` isn't in the outline `d`).
   Full text-mapml-tiles suite 10/10; feature/style/spearfish/templated regression
   81/81; lint clean.
-- STILL DEFERRED: `<map-a>` INSIDE `<map-coordinates>` (per-coordinate sub-ring
-  links) — the outline machinery is now here, but MapML.js also triggers it for
-  map-a and attaches per-subring link handlers + tabindex; not wired in the OL
-  canvas path yet. Span splitting for GeometryCollection members also skipped
-  (single-shape path only).
+- STILL DEFERRED: span splitting for GeometryCollection members (single-shape
+  path only).
+
+## `<map-a>` — feature links, remote/templated parity, sub-rings — DONE
+- `map-a-inline-or-remote-templated`: a `<map-a href>` wrapping a
+  `<map-geometry>` already rendered+linked in ALL FOUR content locations
+  (inline, remote `<map-layer src>`, inline templated `<map-link rel=features>`,
+  remote templated) — parseGeometry is location-agnostic. The gap the ported
+  test found was A11Y: a linked feature was not exposed as a LINK, so upstream's
+  `getByRole('link', {name})` found nothing. FIX: `FeatureIndex._applyProxyRole`
+  sets `role="link"` on a focus proxy whose entry has a link (== MapML.js
+  geometry.js `group.setAttribute('role','link')`); re-applied every `_refresh`
+  since proxies are reused. Tests: `test/map-a-inline-or-remote-templated.test.js`
+  (+ fixtures map-a-templated.html, map-a-remote-features.mapml,
+  map-a-remote-rel-features.mapml), ported from upstream
+  `test/e2e/elements/map-a/*` with `_groupEl` -> `featureEl._olFeature`.
+  HOVER GOTCHA: the proxy layer is `pointer-events:none`, so a locator `.hover()`
+  needs `{force:true}` (the mouse still lands on the feature pixel, which is what
+  the preview hit-tests).
+- `<map-a>` INSIDE `<map-coordinates>` (per-sub-ring links + tabindex): ported
+  from upstream `test/e2e/core/featureLinks.*` "Sub Part Link Tests".
+  `parseGeometry.computeSpanOutline` now (a) runs for every non-point shape, not
+  just polygons — `closed` says whether the main boundary was split, and OPEN
+  shapes keep their whole-geometry stroke (upstream never splits them); (b)
+  builds a `Point` geometry for a single wrapped coordinate (upstream's closing
+  `<map-a>11 11</map-a>` corner) and a `LineString` for a run; (c) records
+  `{ link, className, label }` per run via `describeSubRing` (descends the
+  `<map-a>`/`<map-span>` wrapper chain == MapML.js `_convertWrappers(parents)`
+  + the sub-part attribute map, so `aria-label` on the wrapper names the stop).
+- A Point sub-ring gets NO style (upstream's single-coordinate path draws
+  nothing); it exists only as a hit-test/focus target.
+- HIT TEST: OL hit-tests whole features, so `FeatureInteraction._subRingAt`
+  resolves the sub-ring geometrically — `geometry.getClosestPoint(coordinate)`
+  within `SUB_RING_TOLERANCE` (8px) * resolution, nearest wins. A sub-ring link
+  BEATS the feature's own link on hover and click (its path is on top upstream).
+- `_activateLink` renamed to the public `activateLink(feature, segment=null)`
+  (FeatureIndex calls it for Enter/Space on a sub-ring proxy). Visited recolour
+  for a sub-ring goes through the STYLE PROBE: MapML.js does
+  `elem.setAttribute('stroke','#6c00a2')` + `classList.add('map-a-visited')` on
+  the sub path, and the probe IS that path here, so the same mutation
+  re-resolves through the real cascade (`_markSubRingVisited`).
+- TABINDEX: `FeatureIndex._refresh` adds one entry per LINKED sub-ring
+  (`entry.segment`), keyed in `_proxies` by the segment object; entries carry
+  `entry.geometry` (used by `_reflowFocusRing`) so the ring frames the sub-ring,
+  not the whole feature. `getInboundEntries` (the reticle overlay) and
+  `focusFeature`/`blurFeature`/`previousFeature`/`nextFeature` filter
+  `!e.segment` — sub-rings are focus stops only, as upstream.
+- Tests: `test/map-a-subring.test.js` (5) + `test/fixtures/map-a-subring.html`
+  (a polygon closing with a `<map-a>` corner, and a whole-geometry-linked
+  polygon whose west edge is a `<map-a>` run — so link precedence is covered).
 
 ## `<map-link rel="legend">` — DONE
 - Upstream splits one function two ways: `MapLayer._initialize` →

@@ -121,13 +121,34 @@ export class FeatureIndex {
     return caption ? caption.textContent : this._viewer.locale.dfFeatureCaption;
   }
 
-  _createProxy(featureEl) {
+  _createProxy(featureEl, segment) {
     const proxy = document.createElement('button');
     proxy.type = 'button';
     proxy.className = 'mapml-feature-focus-proxy';
     proxy.tabIndex = -1;
     proxy._featureEl = featureEl;
+    proxy._segment = segment;
     return proxy;
+  }
+
+  // A <map-a>-wrapped feature or sub-ring is a hyperlink, not a button: expose
+  // it as such (MapML.js geometry.js sets role="link" on the feature's SVG
+  // group, and path.js adds the link handler to a linked sub-ring's path).
+  _applyProxyRole(proxy, entry) {
+    const link = entry.segment
+      ? entry.segment.link
+      : entry.olFeature._featureLink;
+    if (link) {
+      proxy.setAttribute('role', 'link');
+    } else {
+      proxy.removeAttribute('role');
+    }
+  }
+
+  // The accessible name of a focus stop: a sub-ring's own aria-label (MapML.js
+  // copies the sub-part's attributes onto its path), else the feature caption.
+  _entryLabel(entry) {
+    return entry.segment?.label ?? this._featureCaption(entry.featureEl);
   }
 
   // Recompute in-view membership, sort by distance to the map centre, and
@@ -150,30 +171,47 @@ export class FeatureIndex {
     const candidates = [];
     for (const { olFeature, featureEl } of this._collectFeatures()) {
       if (zoom < featureEl.min || zoom > featureEl.max) continue;
-      const center = getCenter(olFeature.getGeometry().getExtent());
-      if (!containsCoordinate(extent, center)) continue;
-      const dx = center[0] - cx;
-      const dy = center[1] - cy;
-      candidates.push({ featureEl, olFeature, center, _dist: dx * dx + dy * dy });
+      const add = (geometry, segment) => {
+        const center = getCenter(geometry.getExtent());
+        if (!containsCoordinate(extent, center)) return;
+        const dx = center[0] - cx;
+        const dy = center[1] - cy;
+        candidates.push({
+          featureEl,
+          olFeature,
+          segment,
+          geometry,
+          center,
+          _dist: dx * dx + dy * dy
+        });
+      };
+      add(olFeature.getGeometry(), null);
+      // Each linked sub-ring (<map-a> inside <map-coordinates>) is its own
+      // focus stop, as MapML.js gives its sub path tabindex="0".
+      for (const seg of olFeature._spanOutline?.segments ?? []) {
+        if (seg.link) add(seg.geometry, seg);
+      }
     }
     candidates.sort((a, b) => a._dist - b._dist);
 
     // Sync proxies: reuse existing, create new, drop gone.
     const seen = new Set();
     for (const entry of candidates) {
-      let proxy = this._proxies.get(entry.featureEl);
+      const key = entry.segment ?? entry.featureEl;
+      let proxy = this._proxies.get(key);
       if (!proxy) {
-        proxy = this._createProxy(entry.featureEl);
-        this._proxies.set(entry.featureEl, proxy);
+        proxy = this._createProxy(entry.featureEl, entry.segment);
+        this._proxies.set(key, proxy);
       }
-      proxy.setAttribute('aria-label', this._featureCaption(entry.featureEl));
+      proxy.setAttribute('aria-label', this._entryLabel(entry));
+      this._applyProxyRole(proxy, entry);
       entry.proxy = proxy;
-      seen.add(entry.featureEl);
+      seen.add(key);
     }
-    for (const [el, proxy] of this._proxies) {
-      if (!seen.has(el)) {
+    for (const [key, proxy] of this._proxies) {
+      if (!seen.has(key)) {
         proxy.remove();
-        this._proxies.delete(el);
+        this._proxies.delete(key);
       }
     }
 
@@ -209,12 +247,15 @@ export class FeatureIndex {
 
   // The in-view features, nearest-to-centre first, as { label, extent (view
   // projection coords), activate() } — the data the reticle overlay indexes.
+  // Sub-ring entries are focus stops only; upstream's overlay indexes features.
   getInboundEntries() {
-    return this._sorted.map((entry) => ({
-      label: this._featureCaption(entry.featureEl),
-      extent: entry.olFeature.getGeometry().getExtent(),
-      activate: () => this._activateFeature(entry.featureEl)
-    }));
+    return this._sorted
+      .filter((entry) => !entry.segment)
+      .map((entry) => ({
+        label: this._featureCaption(entry.featureEl),
+        extent: entry.olFeature.getGeometry().getExtent(),
+        activate: () => this._activateFeature(entry.featureEl)
+      }));
   }
 
   // Number-key activation from the overlay: open the feature's popup if it has
@@ -249,7 +290,7 @@ export class FeatureIndex {
   }
 
   _reflowFocusRing(entry) {
-    const [minX, minY, maxX, maxY] = entry.olFeature.getGeometry().getExtent();
+    const [minX, minY, maxX, maxY] = entry.geometry.getExtent();
     const tl = this._map.getPixelFromCoordinate([minX, maxY]);
     const br = this._map.getPixelFromCoordinate([maxX, minY]);
     if (!tl || !br) return;
@@ -289,7 +330,9 @@ export class FeatureIndex {
   // popup, and by map-feature.focus()). Returns false when the feature is no
   // longer indexed/in view.
   focusFeature(featureEl, options) {
-    const i = this._sorted.findIndex((e) => e.featureEl === featureEl);
+    const i = this._sorted.findIndex(
+      (e) => e.featureEl === featureEl && !e.segment
+    );
     if (i < 0) return false;
     this._focusEntry(i, options);
     return true;
@@ -298,7 +341,9 @@ export class FeatureIndex {
   // Blur a feature's proxy and return focus to the map, but only while that
   // proxy actually holds focus. Ported from MapML.js map-feature.js blur.
   blurFeature(featureEl) {
-    const entry = this._sorted.find((e) => e.featureEl === featureEl);
+    const entry = this._sorted.find(
+      (e) => e.featureEl === featureEl && !e.segment
+    );
     if (!entry) return;
     if (this._viewer.renderRoot.activeElement === entry.proxy) {
       entry.proxy.blur();
@@ -346,11 +391,23 @@ export class FeatureIndex {
         break;
       case 'Enter':
       case ' ':
-      case 'Spacebar':
+      case 'Spacebar': {
         e.preventDefault();
         e.stopPropagation();
-        this._sorted[this._currentIndex]?.featureEl.click();
+        const entry = this._sorted[this._currentIndex];
+        if (!entry) break;
+        // A linked sub-ring traverses its own link; the feature itself keeps
+        // the element-level click contract.
+        if (entry.segment) {
+          this._viewer._featureInteraction?.activateLink(
+            entry.olFeature,
+            entry.segment
+          );
+        } else {
+          entry.featureEl.click();
+        }
         break;
+      }
       case 'Escape':
         e.preventDefault();
         e.stopPropagation();
@@ -367,14 +424,18 @@ export class FeatureIndex {
   // Popup "‹" / "›": clamp to the previous/next feature (no wrap, matching
   // MapML.js _previousFeature/_nextFeature), close the popup, focus the target.
   previousFeature(featureEl) {
-    const i = this._sorted.findIndex((e) => e.featureEl === featureEl);
+    const i = this._sorted.findIndex(
+      (e) => e.featureEl === featureEl && !e.segment
+    );
     if (i < 0) return;
     this._viewer._featureInteraction?.closePopup();
     this._focusEntry(Math.max(i - 1, 0));
   }
 
   nextFeature(featureEl) {
-    const i = this._sorted.findIndex((e) => e.featureEl === featureEl);
+    const i = this._sorted.findIndex(
+      (e) => e.featureEl === featureEl && !e.segment
+    );
     if (i < 0) return;
     this._viewer._featureInteraction?.closePopup();
     this._focusEntry(Math.min(i + 1, this._sorted.length - 1));
