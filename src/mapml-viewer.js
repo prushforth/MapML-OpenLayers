@@ -546,6 +546,7 @@ export const MapmlViewerMixin = (Base) =>
       this._setLocale();
       this._initShadowRoot();
       this._createMap();
+      this._setUpEvents();
       // Apply the `<img>`-style width/height attributes over the default object
       // size (ported from MapML.js mapml-viewer.js connectedCallback).
       if (this.hasAttribute('width')) {
@@ -563,6 +564,7 @@ export const MapmlViewerMixin = (Base) =>
 
     disconnectedCallback() {
       if (this._map) {
+        this._removeEvents();
         document.removeEventListener(
           'fullscreenchange',
           this._onFullscreenChange
@@ -606,6 +608,49 @@ export const MapmlViewerMixin = (Base) =>
         this._map.setTarget(null);
         this._map = null;
       }
+    }
+
+    // Dropping a dragged link, selection or file text on the map adds it as a
+    // layer. Ported from MapML.js mapml-viewer.js _dropHandler/_dragoverHandler/
+    // _setUpEvents; `Util._pasteLayer` sorts out URL vs GeoJSON vs markup.
+    _dropHandler(event) {
+      event.preventDefault();
+      let text = event.dataTransfer.getData('text');
+      Util._pasteLayer(this, text);
+    }
+
+    _dragoverHandler(event) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+
+    _setUpEvents() {
+      this._boundDropHandler = this._dropHandler.bind(this);
+      this._boundDragoverHandler = this._dragoverHandler.bind(this);
+      this.addEventListener('drop', this._boundDropHandler, false);
+      this.addEventListener('dragover', this._boundDragoverHandler, false);
+    }
+
+    _removeEvents() {
+      if (this._boundDropHandler) {
+        this.removeEventListener('drop', this._boundDropHandler, false);
+        this._boundDropHandler = null;
+      }
+      if (this._boundDragoverHandler) {
+        this.removeEventListener('dragover', this._boundDragoverHandler, false);
+        this._boundDragoverHandler = null;
+      }
+    }
+
+    // Append a GeoJSON object as a <map-layer>. Ported from MapML.js
+    // mapml-viewer.js geojson2mapml.
+    geojson2mapml(json, options = {}) {
+      if (options.projection === undefined) {
+        options.projection = this.projection;
+      }
+      let geojsonLayer = Util.geojson2mapml(json, options);
+      this.appendChild(geojsonLayer);
+      return geojsonLayer;
     }
 
     // Seam: return the ShadowRoot the map chrome lives in. `<mapml-viewer>` is an

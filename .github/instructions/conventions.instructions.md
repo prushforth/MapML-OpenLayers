@@ -1076,6 +1076,28 @@ instead of painting a grid over the data. Live example:
   from the port scoping that root to one block and then re-deriving (and
   "tightening" to `:scope >`) for the next. Keep upstream's single-binding shape.
 
+## Drop-a-layer-on-the-map (drag & drop) — DONE
+- Ported MapML.js mapml-viewer.js `_dropHandler`/`_dragoverHandler`/
+  `_setUpEvents`/`_removeEvents` into the SHARED `MapmlViewerMixin`, so
+  `<mapml-viewer>` AND `<map is="web-map">` both get them (MapML.js duplicates
+  the pair in web-map.js; here `_connect()` calls `_setUpEvents()` and
+  `disconnectedCallback` calls `_removeEvents()`, and web-map inherits both —
+  the listeners bind to `this`, i.e. the `<map>` element itself).
+- `Util._pasteLayer` was already ported, but its GeoJSON branches call
+  `mapEl.geojson2mapml(json)`, a VIEWER method that was missing — now on the
+  mixin (ported 1:1: default `options.projection = this.projection`,
+  `Util.geojson2mapml`, `appendChild`). Before this, dropping/pasting GeoJSON
+  silently logged "Invalid Input!".
+- Tests: `test/drag-drop.test.js` (12 = 4 upstream scenarios × 2 hosts, + the
+  non-MapML-URL case from drag.test.js + a dragover-is-cancelled case), fixtures
+  `drag-drop.html` / `drag-drop-web-map.html`. Ported from MapML.js
+  dragDrop.test.js + dragDropMap.test.js; drops are delivered with
+  `page.dispatchEvent(selector,'drop',{dataTransfer})` where the DataTransfer
+  comes from `page.evaluateHandle`. drag.test.js's layer-control reorder cases
+  were already ported as `test/layer-reorder.test.js`.
+- NOT ported from MapML.js `_setUpEvents`: the `layerchange` CustomEvent
+  re-dispatch and the host `keyup` handler.
+
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.
   DIAGNOSTIC: `grep -c 'expect(received)' <log>` — if it is ZERO and every
