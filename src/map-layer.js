@@ -340,6 +340,7 @@ export class HTMLLayerElement extends HTMLElement {
         // Inline layer: read the accessible name from a child `<map-title>`.
         this._setLayerTitle(this);
       }
+      this._parseLegend();
       // Projection negotiation: if the layer's content is in a projection other
       // than the map's, either swap to a `rel=alternate` document in the map's
       // projection or (single-layer case) ask the map to change projection.
@@ -467,6 +468,8 @@ export class HTMLLayerElement extends HTMLElement {
     }
     this._title = undefined;
     this._titleIsReadOnly = false;
+    delete this._legendUrl;
+    delete this.legendLinks;
     delete this._fetchError;
   }
 
@@ -478,6 +481,35 @@ export class HTMLLayerElement extends HTMLElement {
     if (this.isConnected) {
       await this._onAdd();
     }
+  }
+
+  // Record the layer's legend link, which the layer control renders as an
+  // anchor around the layer name. The href is scheme-allowlisted because a
+  // `<map-layer src>` document is untrusted content and could otherwise
+  // smuggle a `javascript:` URL into that anchor. Ported from MapML.js
+  // MapLayer.js `parseLicenseAndLegend` (whose license half is handled by
+  // map-link.js `_attribution`).
+  _parseLegend() {
+    const legendLink = contentRoot(this)?.querySelector(
+      'map-link[rel=legend i]'
+    );
+    const safeLegendUrl = Util.sanitizeUrl(
+      legendLink?.getAttribute('href') || ''
+    );
+    if (!safeLegendUrl) return;
+    this._legendUrl = safeLegendUrl;
+    // A document can carry several rel=legend links differing by type/language;
+    // like MapML.js only a single link is supported for now.
+    this.legendLinks = [
+      {
+        type: 'application/octet-stream',
+        href: safeLegendUrl,
+        rel: 'legend',
+        lang: null,
+        hreflang: null,
+        sizes: null
+      }
+    ];
   }
 
   // Set the layer's accessible name from a `<map-title>` (inline child or
@@ -738,9 +770,9 @@ export class HTMLLayerElement extends HTMLElement {
       content?.querySelector(
         'map-extent[checked] > map-link[rel=query]:not([disabled])'
       ) &&
-        this.checked &&
-        this._layerGroup &&
-        !this.hidden
+      this.checked &&
+      this._layerGroup &&
+      !this.hidden
     );
   }
 
@@ -885,7 +917,8 @@ export class HTMLLayerElement extends HTMLElement {
     let bnds = contentChildren(this, 'map-meta[name=extent][content]').length
       ? Util.getBoundsFromMeta(content)
       : undefined;
-    let zoomBounds = contentChildren(this, 'map-meta[name=zoom][content]').length
+    let zoomBounds = contentChildren(this, 'map-meta[name=zoom][content]')
+      .length
       ? Util.getZoomBoundsFromMeta(content)
       : undefined;
     const mapExtents = contentChildren(this, 'map-extent');
@@ -960,8 +993,14 @@ export class HTMLLayerElement extends HTMLElement {
         } else {
           zoomMax = Math.max(zoomMax, layer.zoomBounds.maxZoom);
           zoomMin = Math.min(zoomMin, layer.zoomBounds.minZoom);
-          maxNativeZoom = Math.max(maxNativeZoom, layer.zoomBounds.maxNativeZoom);
-          minNativeZoom = Math.min(minNativeZoom, layer.zoomBounds.minNativeZoom);
+          maxNativeZoom = Math.max(
+            maxNativeZoom,
+            layer.zoomBounds.maxNativeZoom
+          );
+          minNativeZoom = Math.min(
+            minNativeZoom,
+            layer.zoomBounds.minNativeZoom
+          );
           zoomBounds.minZoom = zoomMin;
           zoomBounds.maxZoom = zoomMax;
           zoomBounds.minNativeZoom = minNativeZoom;

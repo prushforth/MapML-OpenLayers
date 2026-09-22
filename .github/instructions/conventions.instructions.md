@@ -1029,6 +1029,30 @@ instead of painting a grid over the data. Live example:
   canvas path yet. Span splitting for GeometryCollection members also skipped
   (single-shape path only).
 
+## `<map-link rel="legend">` — DONE
+- Upstream splits one function two ways: `MapLayer._initialize` →
+  `parseLicenseAndLegend()` stores `layer._legendUrl`, and
+  createLayerControlForLayer wraps the layer name in an `<a target=_blank
+  rel="noopener noreferrer" draggable=false>` pointing at it. The OL port keeps
+  the legend half on the ELEMENT (`map-layer._parseLegend()`, called from
+  `_onAdd` after the inline/remote content load, cleared in `_onRemove`); the
+  license half already lives in map-link.js `_attribution()`.
+- href MUST go through `Util.sanitizeUrl` (scheme allowlist) — a
+  `<map-layer src>` document is untrusted and a `javascript:` legend href would
+  otherwise land in the control's anchor. Upstream regression:
+  test/e2e/elements/map-link/map-link-security.test.js.
+- `layerEl.legendLinks` (array of one `{type:'application/octet-stream',href,
+  rel,lang,hreflang,sizes}`) is the element-level API, ported from layer.js.
+  Only ONE legend link is supported (same TODO as upstream).
+- `map-link` itself does nothing for `rel=legend` (upstream's
+  `_createLegendLink()` is commented out), so `_apply()` has no legend branch.
+- CSS was already in place: layerControl.css.js `.mapml-layer-item-name a
+  { color: revert }` (undoes the `color:#000` control-link rule).
+- Tests: test/legend.test.js (5) + fixtures legend.html / legend.mapml (inline
+  legend, no legend, `javascript:` legend, remote-doc legend). FIXTURE GOTCHA:
+  the fieldset locator uses `:has-text()` (substring, case-insensitive), so
+  layer labels in one fixture must not be substrings of each other.
+
 ## Content root (remote vs inline `<map-layer>`) — USE THE HELPER
 - `src/mapml/utils/contentRoot.js` is the ONE place that knows a remote
   (`<map-layer src>`) layer keeps its fetched content in `shadowRoot` while an

@@ -6,7 +6,6 @@
  * Mirrors the DOM shape and event handling of the MapML.js original: checkbox
  * -> visibility, remove, settings toggle, opacity, alternate styles, nested
  * `<map-extent>` sublayers, drag-reorder, and the disabled/italicized state.
- * Legend links are deferred.
  */
 import {
   nextControlId,
@@ -60,8 +59,22 @@ export function createLayerControlForLayer(layerEl, locale) {
   nameSpan.className = 'mapml-layer-item-name';
   const nameId = `mapml-layer-item-name-${nextControlId()}`;
   nameSpan.id = nameId;
-  // textContent (not innerHTML) so a malicious label can't inject markup.
-  nameSpan.textContent = layerEl.label;
+  if (layerEl._legendUrl) {
+    // `_legendUrl` is scheme-allowlisted by map-layer's `_parseLegend`, so it
+    // is safe to assign to `.href`; `noopener noreferrer` closes the
+    // reverse-tabnabbing and referrer-leak channels for the author-supplied
+    // cross-origin destination.
+    const legendLink = document.createElement('a');
+    legendLink.text = ' ' + layerEl.label;
+    legendLink.href = layerEl._legendUrl;
+    legendLink.target = '_blank';
+    legendLink.rel = 'noopener noreferrer';
+    legendLink.draggable = false;
+    nameSpan.appendChild(legendLink);
+  } else {
+    // textContent (not innerHTML) so a malicious label can't inject markup.
+    nameSpan.textContent = layerEl.label;
+  }
   fieldset.setAttribute('aria-labelledby', nameId);
   toggleLabel.appendChild(nameSpan);
   layerEl._layerControlLabel = nameSpan;
