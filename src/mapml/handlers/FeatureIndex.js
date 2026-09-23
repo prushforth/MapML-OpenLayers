@@ -186,10 +186,11 @@ export class FeatureIndex {
         });
       };
       add(olFeature.getGeometry(), null);
-      // Each linked sub-ring (<map-a> inside <map-coordinates>) is its own
-      // focus stop, as MapML.js gives its sub path tabindex="0".
+      // A sub-ring (<map-span>/<map-a> inside <map-coordinates>) is its own
+      // focus stop when it carries a tabindex, authored or synthesized for a
+      // link (MapML.js geometry.js `updateInteraction` indexes exactly those).
       for (const seg of olFeature._spanOutline?.segments ?? []) {
-        if (seg.link) add(seg.geometry, seg);
+        if (seg.attrs?.tabindex) add(seg.geometry, seg);
       }
     }
     candidates.sort((a, b) => a._dist - b._dist);

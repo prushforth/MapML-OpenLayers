@@ -181,6 +181,13 @@ export class MapFeatureLayer extends VectorLayer {
         const scls = seg.className || cls;
         if (scls) seg._probe.setAttribute('class', scls);
         else seg._probe.removeAttribute('class');
+        // The rest of the sub-part's attributes go on the probe as MapML.js
+        // puts them on the run's path (featureRenderer `_createPath`, which
+        // likewise skips `id`/`tabindex`), so an inline `style` cascades.
+        for (const [name, value] of Object.entries(seg.attrs ?? {})) {
+          if (name === 'tabindex') continue;
+          seg._probe.setAttribute(name, value);
+        }
       }
     }
   }
@@ -201,12 +208,21 @@ export class MapFeatureLayer extends VectorLayer {
     }
   }
 
-  // Re-resolve every feature's ol/style from its probe's computed style.
+  // Whether a feature's style has to be resolved from its probe(s): once the
+  // layer has author CSS, or when a sub-part carries an inline `style`.
+  _isStyled(olFeature) {
+    return this._hasAuthorStyles || olFeature._inlineStyled === true;
+  }
+
+  // Re-resolve every styled feature's ol/style from its probe's computed style.
   _restyleFeatures() {
-    if (!this._hasAuthorStyles) return;
+    let restyled = false;
     for (const f of this._features) {
+      if (!this._isStyled(f)) continue;
       this._applyStyle(f);
+      restyled = true;
     }
+    if (!restyled) return;
     this.changed();
   }
 
@@ -231,7 +247,12 @@ export class MapFeatureLayer extends VectorLayer {
     // A <map-a>-wrapped geometry is a hyperlink: stamp the link so
     // FeatureInteraction dispatches Util._handleLink on click instead of a popup.
     if (link) olFeature._featureLink = link;
-    if (spanOutline) olFeature._spanOutline = spanOutline;
+    if (spanOutline) {
+      olFeature._spanOutline = spanOutline;
+      // An inline `style` on a sub-part must render with no author stylesheet
+      // in the document at all — upstream copies it onto the run's path.
+      olFeature._inlineStyled = spanOutline.segments.some((s) => s.attrs?.style);
+    }
     return olFeature;
   }
 
@@ -239,7 +260,7 @@ export class MapFeatureLayer extends VectorLayer {
     this.getSource().addFeature(olFeature);
     olFeature._rendered = true;
     this._features.push(olFeature);
-    if (this._hasAuthorStyles) {
+    if (this._isStyled(olFeature)) {
       this._applyStyle(olFeature);
     }
     this._calculateLayerBounds();

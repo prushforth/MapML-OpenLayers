@@ -60,17 +60,25 @@ function resolveGeometryRoot(geomEl) {
 // Describe a `<map-coordinates>` child wrapper (a `<map-span>` and/or
 // `<map-a>`, possibly nested) — the OL analog of MapML.js path.js
 // `_convertWrappers(parents)` plus the sub-part attribute map: the run's class,
-// its own hyperlink, and its accessible name.
+// its own hyperlink, its accessible name, and the rest of its attributes
+// (`style`, `tabindex`, …), which MapML.js copies onto the run's SVG path.
 function describeSubRing(el) {
   let link = null;
   let className = null;
-  let label = null;
+  const attrs = {};
   for (let node = el; node; node = node.firstElementChild) {
     if (!link && node.nodeName === 'MAP-A') link = extractLink(node);
     if (!className) className = node.getAttribute('class');
-    if (!label) label = node.getAttribute('aria-label');
+    for (const { name, value } of node.attributes) {
+      // `class` is tracked separately; `id` must stay unique to the feature.
+      if (name === 'class' || name === 'id' || name in attrs) continue;
+      attrs[name] = value;
+    }
   }
-  return { link, className, label };
+  // A linked sub-part is a focus stop even without an authored tabindex
+  // (MapML.js path.js `if (wrapperAttr.link) attrMap.tabindex = '0'`).
+  if (link && !attrs.tabindex) attrs.tabindex = '0';
+  return { link, className, label: attrs['aria-label'] ?? null, attrs };
 }
 
 

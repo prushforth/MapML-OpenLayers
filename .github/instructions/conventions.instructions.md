@@ -1027,6 +1027,32 @@ instead of painting a grid over the data. Live example:
 - STILL DEFERRED: span splitting for GeometryCollection members (single-shape
   path only).
 
+### Sub-part ATTRIBUTES (inline `style`, `tabindex`) — DONE
+- Upstream copies a sub-part's whole attribute map onto the run's SVG path
+  (path.js `_coordinateToArrays` -> featureRenderer `_createPath`, which skips
+  only `id`/`tabindex`), and geometry.js `updateInteraction` indexes any
+  sub-part whose `attr.tabindex` is set. The port only carried class/link/
+  aria-label, so a `<map-span class tabindex aria-label style="stroke:yellow">`
+  (the styled office door in `experiments/linking/features/sportsplex.mapml`,
+  feature `sportsplex-rooms.53`) neither stroked yellow nor became a focus stop.
+- `describeSubRing` now returns `attrs` (every attribute of the wrapper chain
+  except `class`/`id`, first-seen wins) and synthesizes `tabindex:'0'` for a
+  linked run (upstream `if (wrapperAttr.link) attrMap.tabindex='0'`).
+  `_ensureProbe` copies `attrs` (minus `tabindex`) onto the run's `<path>`
+  probe, so an inline `style` reaches `getComputedStyle`. `FeatureIndex._refresh`
+  keys the focus stop off `seg.attrs?.tabindex` instead of `seg.link`.
+- GATE: an inline sub-part `style` must render with NO `<map-style>`/stylesheet
+  in the document, so the `_hasAuthorStyles` gate alone isn't enough —
+  `createGeometry` sets `olFeature._inlineStyled` when a segment carries a
+  `style` attribute and `_isStyled(f)` (used by `addLayer`/`_restyleFeatures`)
+  ORs the two. Features with neither keep the layer DEFAULT_STYLE untouched.
+- Enter/Space on an UNLINKED sub-ring proxy intentionally does nothing
+  (`activateLink` no-ops without a link) — upstream's non-link sub path is not
+  `leaflet-interactive` and its group's `_handleFocus` ignores keyCode 13.
+- No upstream test exists for this (upstream renders real SVG so it can't
+  regress); `test/map-span-subring.test.js` + fixture own it, and the fixture
+  reproduces the sportsplex door markup.
+
 ## `<map-a>` — feature links, remote/templated parity, sub-rings — DONE
 - `map-a-inline-or-remote-templated`: a `<map-a href>` wrapping a
   `<map-geometry>` already rendered+linked in ALL FOUR content locations
