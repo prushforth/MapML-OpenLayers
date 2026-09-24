@@ -46,7 +46,7 @@ export class FullscreenButton extends Control {
   }
 
   _update() {
-    const inFullscreen = document.fullscreenElement === this._viewer;
+    const inFullscreen = this._viewer.isFullScreen();
     const locale = this._viewer.locale;
     const title = inFullscreen ? locale.btnExitFullScreen : locale.btnFullScreen;
     this._button.title = title;

@@ -1484,12 +1484,20 @@ export const MapmlViewerMixin = (Base) =>
       );
     }
 
+    // `document.fullscreenElement` is RETARGETED to the outermost shadow host,
+    // so it is not `this` when the viewer is used inside another custom
+    // element's shadow root — the `:fullscreen` flag is set on the viewer
+    // itself, which is what MapML.js tests via `getClosest(el, ':fullscreen')`.
+    isFullScreen() {
+      return this.matches(':fullscreen');
+    }
+
     // Fullscreen the whole viewer. MapML.js exposes this via Leaflet's
     // fullscreen plugin (`map.toggleFullscreen()`); OpenLayers ships no such
     // helper, so drive the standard Fullscreen API on the host element. The
     // top-left FullscreenButton and the context menu / keyboard all route here.
     toggleFullScreen() {
-      if (document.fullscreenElement === this) {
+      if (this.isFullScreen()) {
         document.exitFullscreen?.();
       } else {
         this.requestFullscreen?.();

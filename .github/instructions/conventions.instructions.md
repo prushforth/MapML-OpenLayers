@@ -162,6 +162,29 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   popup; under the centred feature-index reticle this changes which features are
   listed. Kept 1:1; logged as DE-1 in `DESIGN-EXPERIMENTS.md` for evaluation.
 
+## Fullscreen state: use `:fullscreen`, NEVER `document.fullscreenElement`
+- When the viewer sits inside ANOTHER element's shadow root (e.g. an app shell
+  custom element), `document.fullscreenElement` is RETARGETED to the outermost
+  shadow HOST, so `document.fullscreenElement === viewer` is always FALSE.
+  Symptom: entering fullscreen works, exiting is impossible (button + context
+  menu both re-enter; only F11 escapes) and the button title never flips to
+  "Exit fullscreen". Measured: host `<main-app>` is `document.fullscreenElement`
+  while only the VIEWER matches `:fullscreen` (Chrome sets the flag on the
+  element, not its shadow-including ancestors).
+- FIX / upstream parity: `mapml-viewer.isFullScreen()` returns
+  `this.matches(':fullscreen')` — the OL analog of MapML.js
+  `Util.getClosest(map.getContainer(), ':fullscreen')` (FullscreenButton.js
+  `Map.include`), which walks shadow boundaries for the same reason. Every
+  consumer (`toggleFullScreen`, FullscreenButton `_update`, ContextMenu
+  `_syncFullscreenLabel`) MUST call `isFullScreen()`.
+- Tests: `test/fullscreen.test.js` + fixture `viewer-in-shadow-root.html`
+  (ported from MapML.js mapml-viewer-in-shadow-root.test.js/.html: two viewers
+  in a `<template shadowrootmode=open>` + one in the light DOM). VERIFIED the
+  shadow-root cases fail with the old check while the light-DOM case passes —
+  that asymmetry is exactly why the bug shipped. Real fullscreen DOES work in
+  this Playwright chromium; the transition is async, so `waitForFunction` on
+  `document.fullscreenElement` before reading it.
+
 ## Playwright gotcha (this environment)
 - Synthetic mouse COORDINATES (`page.mouse.click(x,y)`) are unreliable here
   (DPR/port-forwarding) — they may not reach the OL viewport. Prefer dispatching a

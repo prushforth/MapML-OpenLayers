@@ -215,7 +215,7 @@ export class ContextMenu {
   _syncFullscreenLabel() {
     const item = this._items?.find((it) => it.id === 'fullscreen');
     if (!item) return;
-    const inFs = document.fullscreenElement === this._viewer;
+    const inFs = this._viewer.isFullScreen();
     const label = inFs
       ? this._locale.btnExitFullScreen
       : this._locale.btnFullScreen;

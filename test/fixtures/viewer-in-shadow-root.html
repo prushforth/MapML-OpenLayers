@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>mapml-viewer in shadow root fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      map-layer {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/src/index.js"></script>
+  </head>
+  <!--
+    Ported from MapML.js test/e2e/elements/mapml-viewer/mapml-viewer-in-shadow-root.html.
+
+    When a mapml-viewer inside a shadow root calls requestFullscreen(), it is the
+    shadow HOST (<host-element>) that document.fullscreenElement reports, by design,
+    so that page authors can write host-element:fullscreen {}. The viewer itself is
+    what matches :fullscreen, which is how the viewer must detect its own state.
+  -->
+  <body>
+    <host-element>
+      <template shadowrootmode="open">
+        <style>
+          map-layer {
+            display: none;
+          }
+        </style>
+        <mapml-viewer data-testid="map1" id="map1" style="height: 300px; width: 300px" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>
+          <map-layer label="tiles" checked>
+            <map-extent units="OSMTILE" checked>
+              <map-input name="z" type="zoom" min="0" max="10"></map-input>
+              <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+              <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+              <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+            </map-extent>
+          </map-layer>
+        </mapml-viewer>
+        <mapml-viewer data-testid="map2" id="map2" style="height: 300px; width: 300px" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>
+          <map-layer label="tiles" checked>
+            <map-extent units="OSMTILE" checked>
+              <map-input name="z" type="zoom" min="0" max="10"></map-input>
+              <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+              <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+              <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+            </map-extent>
+          </map-layer>
+        </mapml-viewer>
+      </template>
+    </host-element>
+    <mapml-viewer data-testid="map3" id="map3" style="height: 300px; width: 300px" projection="OSMTILE" lat="0" lon="0" zoom="1" controls>
+      <map-layer label="tiles" checked>
+        <map-extent units="OSMTILE" checked>
+          <map-input name="z" type="zoom" min="0" max="10"></map-input>
+          <map-input name="x" type="location" axis="column" units="tilematrix"></map-input>
+          <map-input name="y" type="location" axis="row" units="tilematrix"></map-input>
+          <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
+        </map-extent>
+      </map-layer>
+    </mapml-viewer>
+  </body>
+</html>
