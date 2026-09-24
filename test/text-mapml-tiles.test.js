@@ -302,4 +302,47 @@ test.describe('remote <map-layer src>', () => {
   }) => {
     await expectStrokeOfClass(page, 'restricted-r1-s1', 'rgb(170, 0, 0)');
   });
+
+  /**
+   * A relative `tref` in a fetched layer document resolves against THAT
+   * document, not against the page naming it (MapML.js resolves the tref in
+   * `_initTemplateVars` with `getBase()`). The fixture document sits one folder
+   * below the page, so page-relative resolution would miss the tiles entirely.
+   */
+  test('a relative tref resolves against the layer document', async ({
+    page
+  }) => {
+    const requested = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.endsWith('.mapml')) requested.push(pathname);
+    });
+    await page.goto('/test/fixtures/text-mapml-tiles-remote-relative.html', {
+      waitUntil: 'load'
+    });
+    await page.waitForFunction(() => {
+      const link = document
+        .querySelector('map-layer')
+        .shadowRoot?.querySelector('map-link[rel=tile]');
+      return Boolean(link?.shadowRoot?.querySelectorAll('map-feature').length);
+    });
+    const template = await page.evaluate(
+      () =>
+        String(
+          document
+            .querySelector('map-layer')
+            .shadowRoot.querySelector('map-link[rel=tile]')._templateVars
+            .template
+        )
+    );
+    expect(template).toBe(
+      new URL(
+        '/test/fixtures/mapml-tiles/{z}/{x}/{y}.mapml',
+        page.url()
+      ).href.replaceAll('%7B', '{').replaceAll('%7D', '}')
+    );
+    expect(
+      requested.filter((p) => p.startsWith('/test/fixtures/mapml-tiles/')).length
+    ).toBeGreaterThan(0);
+  });
 });

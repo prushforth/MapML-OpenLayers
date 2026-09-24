@@ -1,0 +1,18 @@
+<mapml- xmlns="http://www.w3.org/1999/xhtml">
+  <map-head>
+    <map-title>Spearfish</map-title>
+    <map-meta charset="utf-8"></map-meta>
+    <map-meta content="text/mapml;projection=OSMTILE" http-equiv="Content-Type"></map-meta>
+    <map-style>.bbox {display:none}  .restricted-r1-s1{stroke-opacity:1.0; stroke-dashoffset:0; stroke-width:1.0; fill:#FF0000; fill-opacity:0.7; stroke:#AA0000; stroke-linecap:butt}</map-style>
+  </map-head>
+  <map-body>
+    <map-extent units="OSMTILE" checked="checked" hidden="hidden">
+      <map-input name="z" type="zoom" value="18" min="0" max="18"></map-input>
+      <map-input name="x" type="location" axis="column" units="tilematrix" min="55430" max="55616"></map-input>
+      <map-input name="y" type="location" axis="row" units="tilematrix" min="94810" max="94944"></map-input>
+      <!-- Relative to THIS document, not to the page that names it: one folder
+           up is test/fixtures/, where the tiles live. -->
+      <map-link tref="../mapml-tiles/{z}/{x}/{y}.mapml" rel="tile" type="text/mapml"></map-link>
+    </map-extent>
+  </map-body>
+</mapml->

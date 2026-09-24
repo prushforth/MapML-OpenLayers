@@ -1148,6 +1148,18 @@ instead of painting a grid over the data. Live example:
   the fieldset locator uses `:has-text()` (substring, case-insensitive), so
   layer labels in one fixture must not be substrings of each other.
 
+## Relative `tref` resolves against the LAYER DOCUMENT, not the page
+- A relative `tref` inside a fetched `<map-layer src>` document must resolve
+  against THAT document. MapML.js resolves it ONCE, in `_initTemplateVars`:
+  `template: decodeURI(new URL(template, this.getBase()))` — `decodeURI` is
+  load-bearing (the URL parser percent-encodes the `{var}` braces). The port now
+  matches; `_tileUrl`/`_imageUrl` read `this._templateVars?.template ?? this.tref`
+  and `_toOLTemplate` resolves its argument. NEVER substitute into raw `this.tref`.
+- Masked for a long time because every remote fixture used an absolute tref or
+  kept the doc in the page's own folder. Regression: text-mapml-tiles.test.js
+  "a relative tref resolves against the layer document" (fixture document lives
+  one folder BELOW the page, so page-relative resolution misses).
+
 ## Content root (remote vs inline `<map-layer>`) — USE THE HELPER
 - `src/mapml/utils/contentRoot.js` is the ONE place that knows a remote
   (`<map-layer src>`) layer keeps its fetched content in `shadowRoot` while an

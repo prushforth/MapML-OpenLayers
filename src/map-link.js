@@ -845,7 +845,8 @@ export class HTMLLinkElement extends HTMLElement {
         obj[v] = typeof ev[v] === 'function' ? ev[v]() : ev[v];
       }
     }
-    return this.tref.replace(/{(.*?)}/g, (match, name) =>
+    const template = this._templateVars?.template ?? this.tref;
+    return template.replace(/{(.*?)}/g, (match, name) =>
       obj[name] !== undefined ? obj[name] : match
     );
   }
@@ -914,7 +915,8 @@ export class HTMLLinkElement extends HTMLElement {
   // built-in inversion (`getFullTileRange(z).getHeight() - y - 1`) is identical
   // to MapML.js's `_globalTileRange.max.y - coords.y`.
   _toOLTemplate(tref, inputs) {
-    let url = tref;
+    // decodeURI restores the {var} braces the URL parser percent-encodes.
+    let url = decodeURI(new URL(tref, this.getBase()));
     const rowToken = this.tms ? '{-y}' : '{y}';
     for (const input of inputs) {
       const token = `{${input.name}}`;
@@ -1002,7 +1004,10 @@ export class HTMLLinkElement extends HTMLElement {
     for (const name in tileVars.extras) {
       obj[name] = tileVars.extras[name]();
     }
-    return this.tref.replace(/{(.*?)}/g, (match, name) =>
+    // `_templateVars.template` is the tref already resolved against the link's
+    // base, which for a remote layer is the fetched document, not the page.
+    const template = this._templateVars?.template ?? this.tref;
+    return template.replace(/{(.*?)}/g, (match, name) =>
       obj[name] !== undefined ? obj[name] : match
     );
   }
@@ -1067,7 +1072,9 @@ export class HTMLLinkElement extends HTMLElement {
         linkedZoomInput = zoomInput;
       }
       this._templateVars = {
-        template: template,
+        // Resolved here, so a relative tref in a remote layer document resolves
+        // against that document and not against the embedding page.
+        template: decodeURI(new URL(template, this.getBase())),
         values: inputs,
         zoom: linkedZoomInput,
         projection: this.parentElement.units
