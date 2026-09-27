@@ -96,6 +96,18 @@ export class HTMLWebMapElement extends MapmlViewerMixin(HTMLMapElement) {
     }
   }
 
+  // Adopt the client-side image map's poster (ported from MapML.js web-map.js
+  // _createMap): the `<img usemap="#name">` is the no-script fallback, so it is
+  // hidden once the map takes over, and `<area is="map-area">` children scale
+  // their pixel coords against its intrinsic size.
+  _connect() {
+    super._connect();
+    const name = this.getAttribute('name');
+    if (!name) return;
+    this.poster = document.querySelector(`img[usemap="#${CSS.escape(name)}"]`);
+    if (this.poster) this.poster.setAttribute('hidden', '');
+  }
+
   // Seam override: size the `<map>` element itself (ported from MapML.js
   // web-map.js _changeWidth/_changeHeight, which sets an inline style on the
   // element) plus the inner OpenLayers container, then updateSize.

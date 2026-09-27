@@ -816,6 +816,35 @@ still live in per-machine repo memory; this section is the committed state.
   `checked`/`hidden` is a fatal XML parse error and the layer silently logs
   "Error fetching layer content". (Inline HTML fixtures are unaffected.)
 
+### A lone `<map-point>` feature's extent is a TILE, not a dot — DONE
+- MapML.js `map-feature.js` `_memoizeExtent` ends with a special case: when a
+  feature's only shape is a `<map-point>`, the PCRS box is replaced by
+  `pixel ± tileCenter` at the feature's zoom, i.e. a 256px tile-sized box
+  centred on the point. Without it a point contributes an EMPTY box and the
+  owning layer's bounds collapse — visible as "no bounds rectangle for this
+  layer" in debug mode.
+- The OL port HAD the point branch in `map-feature._memoizeExtent`, but
+  `MapFeatureLayer.createGeometry` stamped `olFeature._pcrsBounds` from
+  `parseGeometry`'s raw geometry bounds, so `layerBounds` (and therefore
+  `<map-layer>.extent`) never saw it. Upstream takes the static/query layer's
+  per-feature bounds from `Util.extentToBounds(feature.extent,'PCRS')` — the
+  port now does the same, gated on `this._static || this._query` (QueryHandler
+  passes `query: true`). Templated/tiled runs keep the parsed bounds, as
+  upstream (their bounds come from the link's extent).
+- MapML-MapLibre had the gap one level lower: `MapFeature.pcrsBounds` returned
+  `shapesToPcrsBounds` unpadded. New `core/feature.ts pointBoundsToTileBounds`
+  (PCRS→TCRS ± half a tile→PCRS, the 1:1 port of upstream's arithmetic) is
+  applied in `pcrsBounds` when `shapes.length === 1 && kind === 'Point'`.
+  `MapFeature.zoomTo()`'s "degenerate box" branch had to switch to a shape
+  test, since a point's box is no longer zero-area.
+- VERIFIED against the reference: the inline point layer of
+  experiments/progressive-enhancement at z17 reports a 305.748 m box in all
+  three implementations (OL differs in the 10th significant digit because it
+  goes through the rounded resolutions table).
+- FIXTURE COROLLARY: any test asserting a layer's extent must account for the
+  padding of its point features (feature.test.js "layer.extent unions feature
+  bounds" moved from lon -100..40/lat -40..50 to -120..40 / -40..68.61).
+
 ### Per-zoom feature RENDERING pruning (`_validateRendering`) — DONE
 - MISSING-PORT BUG: `disabled` (a layer-control STYLE) and `rendered` are two
   DIFFERENT things. The port had the disabled cascade but no rendering pruning,
@@ -1205,6 +1234,48 @@ instead of painting a grid over the data. Live example:
 - NOT ported from MapML.js `_setUpEvents`: the `layerchange` CustomEvent
   re-dispatch and the host `keyup` handler.
 
+## `<area is="map-area">` + web-map poster — DONE
+- Port of MapML.js `src/map-area.js` (customized built-in on `area`,
+  self-registered in map-area.js like web-map.js, imported/exported by
+  index.js). Upstream's setters are broken (`set href(url){this.href=url}`
+  recurses, `set alt` writes `controls`) — the port reflects to the attribute
+  instead, same fix-the-stub treatment `<map-a>` got.
+- Leaflet adds one vector per area to the map; the OL analog is ONE shared
+  `ol/layer/Vector` per VIEWER (module-level `WeakMap` keyed by the viewer,
+  `zIndex 1000` like the query layer so areas draw above content layers) with
+  one `ol/Feature` per element (`feature._areaEl`). The layer owns the single
+  `pointermove`/`singleclick` pair and is removed when the last area
+  disconnects.
+- Pixel `coords` -> map coords via `map.getCoordinateFromPixel`, which needs a
+  RENDERED FRAME — `whenReady()` resolves before the first render, so `_render`
+  re-schedules itself on `map.once('postrender')` when
+  `getCoordinateFromPixel([0,0])` is null. `shape=circle` -> `ol/geom/Circle`
+  with radius `pixelRadius * view.getResolution()` (Leaflet uses metres via
+  `map.distance`); `rect`/`poly` -> Polygon; missing/`default` -> the whole
+  view extent (upstream's `shape` getter defaults to `'default'`, so a MISSING
+  shape is the whole map, not a rect).
+- Styling reuses `resolveFeatureStyle(this, 'polygon')` — the `<area>` element
+  IS the style probe (`getComputedStyle` on it resolves the SVG presentation
+  properties even though it isn't rendered), so upstream's
+  `_styleToPathOptions` is unnecessary and the author CSS surface is identical.
+- `alt` becomes a `title` on the map viewport on hover (the OL stand-in for
+  upstream's `<svg:title>` child of the path); activation goes through
+  `Util._handleLink` with defaults `_blank` + `text/html`, which reproduces
+  upstream's `window.open(this.href)` while sanitizing the URL. An area with no
+  `href` is inert, as upstream.
+- web-map gained the POSTER half (ported from MapML.js web-map.js `_createMap`):
+  `_connect()` override resolves `img[usemap="#name"]` into `this.poster` and
+  hides it. `poster.width/height` (INTRINSIC size = the image-map coordinate
+  space) vs the viewer's width/height drives the half-difference centring
+  adjustment in map-area `_geometry`. Fixture corollary: the poster must have
+  the map's dimensions or every area shifts — map-area.html uses a 600×400 SVG
+  data URI with matching `width`/`height` attributes.
+- Tests: test/map-area.test.js (8) + fixture map-area.html. Upstream ships NO
+  map-area test; scenarios follow MapML-MapLibre tests/map-area.spec.ts but
+  assert native OL state. The click test hit-tests with
+  `map.forEachFeatureAtPixel([125,100], …)` then calls `_activate()` (synthetic
+  mouse coords are unreliable here — see the Playwright gotcha above).
+
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.
   DIAGNOSTIC: `grep -c 'expect(received)' <log>` — if it is ZERO and every
@@ -1214,4 +1285,15 @@ instead of painting a grid over the data. Live example:
 - `reuseExistingServer` is on, so the suite shares the interactive `npm run dev`
   server. For a trustworthy signal: stop that terminal and/or use `--workers=1`,
   then re-run the failing files warm (they pass).
+- SAME TRAP, different cause: `reuseExistingServer` will happily reuse a SIBLING
+  project's vite server (MapML-MapLibre/experiments also default to :5173).
+  Symptom: EVERY spec fails in `beforeEach` because the fixture 404s and
+  `document.querySelector('mapml-viewer')` is null. DIAGNOSE with
+  `curl -s http://localhost:5173/demo/ | head`; if it isn't this repo's demo,
+  run against another port via a throwaway config that spreads
+  `playwright.config.js` and overrides `use.baseURL` + `webServer.command/url`
+  (`npm run dev -- --port=5199 --strictPort`). Don't kill the user's server.
+  CAVEAT: the two match-media.test.js `prefers-lang` specs launch their own
+  context with `baseURL: 'http://localhost:5173'` HARDCODED, so they are the
+  expected (only) failures of a throwaway-port run.
 
