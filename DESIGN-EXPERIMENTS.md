@@ -139,3 +139,90 @@ clicking it dismisses the panel.
 
 Option 1 was chosen for minimality and because it degrades gracefully.
 
+---
+
+## DE-4 — A `static` map entering fullscreen should unlock itself
+
+**Status:** deferred / needs design + a decision across all three ports.
+**Area:** `static` attribute, `StaticButton` control, fullscreen.
+
+### Current behaviour (as shipped)
+`static` is an author-set, user-togglable boolean attribute that freezes map
+interaction: `_toggleStatic()` in `src/mapml-viewer.js` deactivates every OL
+interaction and disables the zoom control's buttons, and the opt-in
+`controlslist="static"` button flips the attribute. Fullscreen is independent —
+`toggleFullScreen()` / `isFullScreen()` know nothing about `static`, so a map
+authored `static` enters fullscreen still frozen, with its zoom buttons
+disabled and nothing to do but leave. MapML.js and MapML-MapLibre behave the
+same way (`mapml.js/src/mapml/control/StaticButton.js`,
+`MapML-MapLibre/src/controls/StaticControl.ts`).
+
+### The idea to test
+`static` exists to stop a map embedded in prose from eating wheel/touch scroll
+and trapping the reader. **In fullscreen there is no surrounding document to
+scroll**, so the entire justification for the lock disappears — and the user has
+just performed a deliberate "I want to look at this map" gesture. Proposal: while
+the viewer matches `:fullscreen`, suppress `static` and let the map be
+interactive; restore the declared state on exit. The `<video>` precedent is
+close: UAs force controls visible in fullscreen regardless of what the author
+asked for, because the author's reason for hiding them was about the *page*, not
+the fullscreen presentation.
+
+### The constraint that makes this non-trivial
+It must be an override of **effective** interactivity, not a mutation of the
+attribute. If entering fullscreen did `removeAttribute('static')`, exiting would
+leave the map unlocked and disagreeing with its own markup, and any reload or
+re-render would flip it back — the "who owns this state" bug the `disabled`
+cascade already avoids by treating its attribute as read-only *output*. So the
+declared value stays in the attribute and fullscreen becomes a second input to
+`_toggleStatic()` / `_syncZoomControlStatic()`.
+
+That leaves the genuinely fiddly case: **what if the user presses the lock button
+while in fullscreen?** There are then three inputs — author value, fullscreen
+override, user toggle — and the rule has to be stated, not fallen into.
+
+### Variants to prototype
+1. **Match now (baseline):** fullscreen changes nothing; a static map is static
+   in fullscreen. (Current, and 1:1 with MapML.js.)
+2. **Suppress while fullscreen, always restore on exit:** simplest predictable
+   rule. A user who wants it locked in the page presses the button in the page.
+3. **Suppress while fullscreen, but a toggle made in fullscreen wins on exit:**
+   more "respects my last action", more state to explain and to test.
+4. **Suppress only when the map is small** (the DE-2 rationale): fullscreen
+   unlocks a map that was locked because it was an inline illustration, but a
+   deliberately non-interactive poster map stays frozen at any size.
+
+### Open questions
+- The static button must stay visible and live in fullscreen, rendering
+  *unpressed*. Hiding it would be a trap; leaving it `aria-pressed="true"` while
+  the map is actually interactive is a lie to AT.
+- Does any author genuinely mean "never interactive"? Their real answer is
+  `controlslist="nofullscreen"` — if fullscreen isn't offered, the question never
+  arises, so this probably needs no new opt-out attribute.
+- **Possible spec gap:** the tidy version of this is declarative — the author
+  gating `static` on a media query — but there is no media feature for *element*
+  fullscreen (`:fullscreen` is a pseudo-class; `display-mode: fullscreen` is the
+  web-app display mode, which is a different thing). That absence is what makes
+  UA behaviour the right default here rather than a missed opportunity, and it is
+  worth writing up separately.
+
+### How to evaluate
+Put variants 1–3 behind a flag on a page whose map is deliberately embedded in
+prose (the dark-mode and pmtiles experiments are already `static` at start), and
+check both pointer and keyboard entry into fullscreen: does the locked fullscreen
+map read as broken? Is the restore-on-exit rule noticed, or does anyone expect
+their fullscreen toggle to persist?
+
+### Pointers
+- OL: `src/mapml-viewer.js` (`get/set static`, `_toggleStatic`,
+  `_syncZoomControlStatic`, `toggleFullScreen`, `isFullScreen`) and
+  `src/mapml/control/StaticButton.js` (observes the `static` attribute).
+- Fullscreen state must be read with `isFullScreen()` (`this.matches(':fullscreen')`),
+  never `document.fullscreenElement` — see the shadow-root retargeting note in
+  `.github/instructions/conventions.instructions.md`.
+- MapML.js reference: `src/mapml-viewer.js` / `src/web-map.js` (`static` in
+  `observedAttributes`, `_toggleStatic`) and `src/mapml/control/StaticButton.js`.
+- MapML-MapLibre reference: `src/controls/StaticControl.ts` (drives the viewer's
+  `static` setter and listens for `mapml:staticchanged`).
+
+
