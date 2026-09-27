@@ -425,6 +425,7 @@ export class QueryHandler {
     }
     this._queryLayer = new MapFeatureLayer({
       projection,
+      query: true,
       mapEl: this._viewer
     });
     // Draw queried features above ordinary layers.

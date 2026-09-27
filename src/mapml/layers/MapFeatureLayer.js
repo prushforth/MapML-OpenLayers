@@ -34,6 +34,7 @@ import {
 } from '../features/resolveStyle.js';
 import { renderStyles } from '../elementSupport/layers/renderStyles.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
+import { Util } from '../utils/Util.js';
 import { toPoint as point } from '../geometry/Point.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -82,6 +83,7 @@ export class MapFeatureLayer extends VectorLayer {
     // MapML.js's `_context === 'static'`: only the inline <map-feature> layer
     // prunes its rendering by zoom (see _validateRendering).
     this._static = options.static === true;
+    this._query = options.query === true;
     // ol/Feature instances added via addLayer, for bounds recomputation.
     this._features = [];
     // Set true once an author `<map-style>`/`rel=stylesheet` is rendered; until
@@ -242,7 +244,13 @@ export class MapFeatureLayer extends VectorLayer {
     if (!geometry) return null;
     const olFeature = new Feature({ geometry });
     olFeature._featureEl = featureEl;
-    olFeature._pcrsBounds = pcrsBounds;
+    // Upstream takes a static/query feature's bounds from `feature.extent`,
+    // which pads a lone <map-point> out to a tile-sized box centred on the
+    // point; the parsed geometry's own bounds are empty for a point.
+    const elExtent = this._static || this._query ? featureEl.extent : null;
+    olFeature._pcrsBounds = elExtent
+      ? Util.extentToBounds(elExtent, 'pcrs')
+      : pcrsBounds;
     olFeature._zoomBounds = featureEl._getZoomBounds();
     // A <map-a>-wrapped geometry is a hyperlink: stamp the link so
     // FeatureInteraction dispatches Util._handleLink on click instead of a popup.
