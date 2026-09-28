@@ -48,4 +48,14 @@ export const zoomControlCss = /* css */ `
   outline: 2px solid var(--mapml-focus-ring-color);
   outline-offset: -2px;
 }
+
+/* Frozen map (static attribute): match Leaflet's .leaflet-disabled zoom buttons. */
+.ol-zoom button.ol-zoom-in:disabled,
+.ol-zoom button.ol-zoom-out:disabled,
+.ol-zoom button.ol-zoom-in[aria-disabled='true'],
+.ol-zoom button.ol-zoom-out[aria-disabled='true'] {
+  color: #bbb;
+  background-color: #f4f4f4;
+  cursor: default;
+}
 `;

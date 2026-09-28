@@ -960,14 +960,16 @@ export const MapmlViewerMixin = (Base) =>
 
     // Reflect the `static` state onto the (optional) zoom control's buttons. OL's
     // ol/control/Zoom has no disable() (unlike Leaflet's zoom control), so we
-    // toggle the `disabled` property on its two buttons. Called from
-    // _toggleStatic and after (re)creating the zoom control, since it may be
-    // installed while the map is already static.
+    // toggle the `disabled` property on its two buttons and mirror Leaflet's
+    // `leaflet-disabled` styling hook via `aria-disabled` (see zoomControl.css.js).
+    // Called from _toggleStatic and after (re)creating the zoom control, since it
+    // may be installed while the map is already static.
     _syncZoomControlStatic() {
       if (!this._zoomControl) return;
       const isStatic = this.hasAttribute('static');
       this._zoomControl.element.querySelectorAll('button').forEach((button) => {
         button.disabled = isStatic;
+        button.setAttribute('aria-disabled', String(isStatic));
       });
     }
 

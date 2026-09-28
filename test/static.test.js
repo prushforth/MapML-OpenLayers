@@ -29,7 +29,25 @@ function interactionsActive(page) {
 function zoomButtonsDisabled(page) {
   return page.evaluate(() => {
     const shadow = document.querySelector('mapml-viewer').shadowRoot;
-    return [...shadow.querySelectorAll('.ol-zoom button')].map((b) => b.disabled);
+    return [...shadow.querySelectorAll('.ol-zoom button')].map(
+      (b) => b.disabled
+    );
+  });
+}
+
+// The greyed-out look Leaflet gets from `.leaflet-disabled`; without it the
+// frozen zoom buttons are indistinguishable from live ones.
+function zoomButtonColors(page) {
+  return page.evaluate(() => {
+    const shadow = document.querySelector('mapml-viewer').shadowRoot;
+    return [...shadow.querySelectorAll('.ol-zoom button')].map((b) => {
+      const style = getComputedStyle(b);
+      return [
+        b.getAttribute('aria-disabled'),
+        style.color,
+        style.backgroundColor
+      ];
+    });
   });
 }
 
@@ -40,7 +58,9 @@ test.beforeEach(async ({ page }) => {
 test('setting the static attribute freezes interaction and disables zoom', async ({
   page
 }) => {
-  await page.evaluate(() => (document.querySelector('mapml-viewer').static = true));
+  await page.evaluate(
+    () => (document.querySelector('mapml-viewer').static = true)
+  );
 
   const isStatic = await page.evaluate(() =>
     document.querySelector('mapml-viewer').hasAttribute('static')
@@ -54,13 +74,22 @@ test('setting the static attribute freezes interaction and disables zoom', async
   const disabled = await zoomButtonsDisabled(page);
   expect(disabled.length).toBe(2);
   expect(disabled.every((d) => d === true)).toBe(true);
+
+  expect(await zoomButtonColors(page)).toEqual([
+    ['true', 'rgb(187, 187, 187)', 'rgb(244, 244, 244)'],
+    ['true', 'rgb(187, 187, 187)', 'rgb(244, 244, 244)']
+  ]);
 });
 
 test('removing the static attribute thaws interaction and enables zoom', async ({
   page
 }) => {
-  await page.evaluate(() => (document.querySelector('mapml-viewer').static = true));
-  await page.evaluate(() => (document.querySelector('mapml-viewer').static = false));
+  await page.evaluate(
+    () => (document.querySelector('mapml-viewer').static = true)
+  );
+  await page.evaluate(
+    () => (document.querySelector('mapml-viewer').static = false)
+  );
 
   const isStatic = await page.evaluate(() =>
     document.querySelector('mapml-viewer').hasAttribute('static')
@@ -72,6 +101,11 @@ test('removing the static attribute thaws interaction and enables zoom', async (
 
   const disabled = await zoomButtonsDisabled(page);
   expect(disabled.every((d) => d === false)).toBe(true);
+
+  expect(await zoomButtonColors(page)).toEqual([
+    ['false', 'rgb(51, 51, 51)', 'rgb(255, 255, 255)'],
+    ['false', 'rgb(51, 51, 51)', 'rgb(255, 255, 255)']
+  ]);
 });
 
 test('the static button installs with the token and is removed without it', async ({
@@ -140,10 +174,14 @@ test('the button pressed state reflects programmatic attribute changes', async (
     .locator('.mapml-static-button button');
   expect(await button.getAttribute('aria-pressed')).toBe('false');
 
-  await page.evaluate(() => (document.querySelector('mapml-viewer').static = true));
+  await page.evaluate(
+    () => (document.querySelector('mapml-viewer').static = true)
+  );
   expect(await button.getAttribute('aria-pressed')).toBe('true');
 
-  await page.evaluate(() => (document.querySelector('mapml-viewer').static = false));
+  await page.evaluate(
+    () => (document.querySelector('mapml-viewer').static = false)
+  );
   expect(await button.getAttribute('aria-pressed')).toBe('false');
 });
 
@@ -179,4 +217,3 @@ test('static stacks above feature-index without overlap when both are enabled', 
   expect(boxes.static.top).toBeGreaterThanOrEqual(boxes.layer.bottom - 0.5);
   expect(boxes.index.top).toBeGreaterThanOrEqual(boxes.static.bottom - 0.5);
 });
-
