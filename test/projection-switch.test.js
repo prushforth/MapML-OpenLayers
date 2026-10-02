@@ -70,19 +70,18 @@ test('switching to CBMTILE re-renders the View in the new CRS', async ({
   expect(code).toBe('EPSG:3978');
 });
 
-test('the geographic centre and zoom are preserved across the switch', async ({
+test('the geographic centre is preserved across the switch', async ({
   page
 }) => {
   const before = await page.evaluate(() => {
     const m = document.querySelector('mapml-viewer');
-    return { lat: m.lat, lon: m.lon, zoom: m.zoom };
+    return { lat: m.lat, lon: m.lon };
   });
   await switchProjection(page, 'CBMTILE');
   const after = await page.evaluate(() => {
     const m = document.querySelector('mapml-viewer');
-    return { lat: m.lat, lon: m.lon, zoom: m.zoom };
+    return { lat: m.lat, lon: m.lon };
   });
-  expect(after.zoom).toBe(before.zoom);
   expect(after.lat).toBeCloseTo(before.lat, 2);
   expect(after.lon).toBeCloseTo(before.lon, 2);
 });
@@ -157,3 +156,84 @@ test('re-attaching a styled layer during the switch raises no console error', as
   await switchProjection(page, 'OSMTILE');
   expect(errors).toEqual([]);
 });
+
+/**
+ * Holding the scale across a projection change.
+ *
+ * A zoom level number means a different ground resolution in every projection,
+ * so carrying the number across a projection change moves the map. OSMTILE z3
+ * is 19567.9 m/px; CBMTILE z3 is 7937.5 m/px — the same number is two and a
+ * half times closer in. The contract these tests encode is that the view
+ * instead lands on the level in the new projection whose resolution is nearest
+ * the one in use, so the map stays where the reader left it.
+ *
+ * "Nearest" is measured as a ratio (|ln(candidate / current)| smallest), since
+ * scale is multiplicative. The worst landing is half the gap between adjacent
+ * levels, which depends on the table: OSMTILE steps by exactly two, while
+ * CBMTILE's levels were chosen from the scales of the available source map data
+ * and step by about 1.7. Neither exceeds a factor of two, so sqrt(2) bounds the
+ * landing for this pair.
+ */
+
+// The level in `resolutions` whose scale is nearest `target`, by ratio.
+function nearestResolution(resolutions, target) {
+  return resolutions.reduce((best, r) =>
+    Math.abs(Math.log(r / target)) < Math.abs(Math.log(best / target)) ? r : best
+  );
+}
+
+async function viewState(page) {
+  return page.evaluate(() => {
+    const view = document.querySelector('mapml-viewer')._map.getView();
+    return { resolution: view.getResolution(), zoom: Math.round(view.getZoom()) };
+  });
+}
+
+async function zoomToLevel(page, zoom) {
+  await page.evaluate((z) => {
+    const m = document.querySelector('mapml-viewer');
+    m.zoomTo(m.lat, m.lon, z);
+  }, zoom);
+  await page.waitForTimeout(300);
+}
+
+test('a projection change lands on the nearest matching scale', async ({
+  page
+}) => {
+  await zoomToLevel(page, 3);
+  const before = await viewState(page);
+  await switchProjection(page, 'CBMTILE');
+  const after = await viewState(page);
+
+  const cbmtile = await page.evaluate(
+    () => window.M.CBMTILE.options.resolutions
+  );
+  expect(after.resolution).toBeCloseTo(
+    nearestResolution(cbmtile, before.resolution),
+    3
+  );
+});
+
+test('the scale is held to within half a level across the switch', async ({
+  page
+}) => {
+  for (const zoom of [3, 5, 8]) {
+    await zoomToLevel(page, zoom);
+    const before = await viewState(page);
+    await switchProjection(page, 'CBMTILE');
+    const after = await viewState(page);
+    expect(after.resolution / before.resolution).toBeLessThan(Math.SQRT2);
+    expect(after.resolution / before.resolution).toBeGreaterThan(1 / Math.SQRT2);
+    await switchProjection(page, 'OSMTILE');
+  }
+});
+
+test('the zoom number gives way to the scale when the two disagree', async ({
+  page
+}) => {
+  // OSMTILE z3 (19567.9 m/px) is nearest CBMTILE z1 (22489.6), not CBMTILE z3.
+  await zoomToLevel(page, 3);
+  await switchProjection(page, 'CBMTILE');
+  expect((await viewState(page)).zoom).toBe(1);
+});
+

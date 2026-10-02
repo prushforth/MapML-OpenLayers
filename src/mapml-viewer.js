@@ -87,6 +87,21 @@ const CONTROL_CORNER_ORDER = [
   'bottom-right'
 ];
 
+// The zoom level in `resolutions` whose scale is nearest `target`. Scale is
+// multiplicative, so nearness is a ratio rather than a difference. Tables are
+// not necessarily dyadic: CBMTILE's levels were chosen from the scales of the
+// available source map data and step by about 1.7.
+function nearestZoomTo(resolutions, target) {
+  let best = 0;
+  for (let i = 1; i < resolutions.length; i++) {
+    const closer =
+      Math.abs(Math.log(resolutions[i] / target)) <
+      Math.abs(Math.log(resolutions[best] / target));
+    if (closer) best = i;
+  }
+  return best;
+}
+
 // The viewer core is a class-factory mixin so it can be shared verbatim
 // between the autonomous `<mapml-viewer>` (extends HTMLElement) and the
 // customized built-in `<map is="web-map">` (extends HTMLMapElement). MapML.js
@@ -1360,16 +1375,24 @@ export const MapmlViewerMixin = (Base) =>
     // NEW View and `map.setView` it, rather than mutating `map.options.crs` in
     // place as Leaflet does. This is less fragile than the Leaflet original, which
     // fights the framework's per-zoom scale compensation (Leaflet #2553).
+    //
+    // The View takes the view state as a constructor input, so what the switch
+    // preserves is a stated decision rather than something restored afterwards:
+    // the SCALE is held, landing on the level of the new projection nearest the
+    // resolution in use. A zoom level number means a different ground resolution
+    // in every projection, so carrying the number across would move the map
+    // (OSMTILE z3 is 19568 m/px, CBMTILE z3 is 7938).
     async _changeProjection(newValue) {
       if (!this._map || newValue === this._currentProjection) return;
-      // Save the current geographic view: lat/lon (EPSG:4326) and the integer
-      // zoom level are projection-independent, so they carry across the change.
+      // lat/lon (EPSG:4326) and the resolution are projection-independent; the
+      // zoom number is not, so it is re-derived from the resolution below.
       const lat = this.lat,
         lon = this.lon,
-        zoom = this.zoom;
+        resolution = this._view.getResolution();
       const mProj = window.M[newValue];
       const projection = getProjection(mProj);
       const center = transform([lon, lat], 'EPSG:4326', projection.getCode());
+      const zoom = nearestZoomTo(mProj.options.resolutions, resolution);
       const view = new View({
         projection,
         center,
@@ -1404,7 +1427,9 @@ export const MapmlViewerMixin = (Base) =>
         view.setMinZoom(layers[0].extent.zoom.minZoom);
         view.setMaxZoom(layers[0].extent.zoom.maxZoom);
       }
-      // Restore the saved view once the layers have settled.
+      // Re-assert the view once the layers have settled, so any zoom
+      // constraints they brought with them clamp it and the lat/lon/zoom
+      // attributes reflect where it landed.
       this.zoomTo(lat, lon, zoom);
       if (wasAnnouncing) this._announceMovement.enable();
       // Rebuild the debug overlay in the new projection (off then on).
