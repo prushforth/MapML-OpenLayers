@@ -17,7 +17,9 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/test/fixtures/alternate-projection.html', {
     waitUntil: 'load'
   });
-  // Wait until the layer has settled on the OSMTILE alternate document.
+  // Wait until the layer has settled on the OSMTILE alternate document. The
+  // swap sets `src` before `_onAdd()` refetches, so gate on the grafted
+  // content's projection too, not just the attribute.
   await page.waitForFunction(async () => {
     const layer = document.querySelector('map-layer');
     if (!layer?.whenReady) return false;
@@ -26,7 +28,10 @@ test.beforeEach(async ({ page }) => {
     } catch {
       return false;
     }
-    return layer.getAttribute('src')?.endsWith('alternate-osmtile.mapml');
+    return (
+      layer.getAttribute('src')?.endsWith('alternate-osmtile.mapml') &&
+      layer.getProjection() === 'OSMTILE'
+    );
   });
 });
 

@@ -121,7 +121,10 @@ test('removing the controls attribute hides the map controls', async ({
   await page.evaluate(() =>
     document.querySelector('map[is="web-map"]').removeAttribute('controls')
   );
-  await expect(page.locator('.mapml-layer-control')).toHaveCount(0);
+  await expect(page.locator('.mapml-layer-control')).toHaveAttribute(
+    'hidden',
+    ''
+  );
 
   await page.evaluate(() =>
     document.querySelector('map[is="web-map"]').setAttribute('controls', '')

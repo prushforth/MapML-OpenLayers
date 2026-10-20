@@ -89,10 +89,10 @@ test('zooming re-announces a different distance', async ({ page }) => {
   expect(await scaleText(page)).toMatch(/centimeters to/);
 });
 
-test('controlslist="noscale" removes the scale bar', async ({ page }) => {
+test('controlslist="noscale" hides the scale bar', async ({ page }) => {
   await expect(
     page.locator('mapml-viewer').locator('.mapml-control-scale')
-  ).toHaveCount(1);
+  ).toBeVisible();
 
   await page
     .locator('mapml-viewer')
@@ -100,8 +100,10 @@ test('controlslist="noscale" removes the scale bar', async ({ page }) => {
 
   await expect(
     page.locator('mapml-viewer').locator('.mapml-control-scale')
-  ).toHaveCount(0);
+  ).toBeHidden();
+  // The live region lives in the map container rather than the control, so it
+  // stays put — same as MapML.js, whose ScaleBar inserts it into map._container.
   await expect(
     page.locator('mapml-viewer').locator('.mapml-screen-reader-output-scale')
-  ).toHaveCount(0);
+  ).toBeAttached();
 });

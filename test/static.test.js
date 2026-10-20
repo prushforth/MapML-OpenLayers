@@ -108,28 +108,22 @@ test('removing the static attribute thaws interaction and enables zoom', async (
   ]);
 });
 
-test('the static button installs with the token and is removed without it', async ({
+test('the static button shows with the token and hides without it', async ({
   page
 }) => {
-  const present = await page.evaluate(() =>
-    Boolean(
-      document
-        .querySelector('mapml-viewer')
-        .shadowRoot.querySelector('.mapml-static-button')
-    )
-  );
-  expect(present).toBe(true);
+  const hidden = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('mapml-viewer')
+          .shadowRoot.querySelector('.mapml-static-button')?.hidden
+    );
+  expect(await hidden()).toBe(false);
 
   await page.evaluate(
     () => (document.querySelector('mapml-viewer').controlsList = '')
   );
-  const gone = await page.evaluate(
-    () =>
-      !document
-        .querySelector('mapml-viewer')
-        .shadowRoot.querySelector('.mapml-static-button')
-  );
-  expect(gone).toBe(true);
+  expect(await hidden()).toBe(true);
 });
 
 test('clicking the button toggles the static attribute and interaction', async ({

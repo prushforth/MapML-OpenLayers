@@ -424,22 +424,54 @@ still live in per-machine repo memory; this section is the committed state.
   featureIndexControl.css.js; drop ol.css's gray hover/focus outline and draw the
   shared `--mapml-focus-ring-color` on `:focus-visible`.
 - Stacking is manual pixel math (OL positions each control independently, no
-  auto-stack): zoom bar 80px from `.5em`; reload `top:calc(.5em+88px)`; fullscreen
-  `top:calc(.5em+136px)` (40px control + 8px gap, same additive scheme as
-  featureIndexControl's `calc(.5em+48px)`).
-- controlslist wiring: `_reconcileStandardControls()` is the single reconciler
-  for zoom/reload/fullscreen/layer — creates the ones that should show, removes
-  the rest, based on the `controls` attribute AND the `no*` tokens (`nozoom`,
-  `noreload`, `nofullscreen`, `nolayer`). Config-driven via
-  `_standardControlsSpec()` (key/token/corner/order/make). `_installControls`/
-  `_uninstallControls`/`_applyControlsList` all delegate to it; `_applyControlsList`
-  still owns the opt-IN `featureindex` control. Mirrors MapML.js
-  `_showControls`/`_hideControls`.
+  auto-stack), but NOT fixed CSS offsets: `_layoutColumn()` walks each corner in
+  `mapmlOrder`, SKIPS hidden controls and assigns an accumulated `top`, so the
+  gap left by an excluded control collapses (zoom bar 80px, single buttons 40px,
+  8px gap).
 - Tab-order test: feature-index.test.js "the tab order is host -> one feature ->
-  controls in corner order" now expects 6 control elements
-  (top-left×3, top-right×2, bottom-right) and walks the real Tab sequence asserting
-  each stop's corner is non-decreasing in CONTROL_CORNER_ORDER (robust to
-  localized labels / native-zoom's 2 buttons).
+  controls in corner order" expects 10 control elements (top-left×4,
+  top-right×3, bottom-left, bottom-right×2 — EVERY control exists, see below)
+  and walks the real Tab sequence asserting each stop's corner is non-decreasing
+  in CONTROL_CORNER_ORDER (robust to localized labels / native-zoom's 2 buttons,
+  and to hidden controls, which are not focusable).
+
+## Controls: size budget decides EXISTENCE, `controls`/`controlslist` decide `hidden`
+- Ported 1:1 from MapML.js `_createControls` / `_toggleControls` /
+  `_showControls` / `_hideControls` / `_setControlsVisibility` /
+  `_deleteControls`. The port originally CONFLATED the two, add/removing controls
+  from the map in a `_reconcileStandardControls()`; that is gone. Do NOT
+  reintroduce it: upstream never detaches a control while the map lives, and ~11
+  cross-port specs read `[data-testid="x-control"].hidden`, which needs the
+  element to still be there.
+- `_createControls()` runs ONCE per map and creates every control, charging
+  upstream's vertical-space budget (zoom 93, reload 49, fullscreen 49) against
+  `map.getSize()[1]`. A control that doesn't fit is never created at all — that
+  is why a default-size (150px tall) viewer has zoom + reload but NO fullscreen.
+  Nothing else may gate existence.
+- `_standardControlsSpec()` is the single table: `hideToken` is a `no*` opt-OUT
+  (zoom/reload/fullscreen/layer/scale, shown by default), `showToken` is an
+  opt-IN (search/geolocation/static/featureindex, hidden by default). Add a new
+  control here, with `corner`/`order`/`stackHeight`/`testid`.
+- `_setControlsVisibility(key, hide)` toggles `hidden` on the control element
+  AND its children (upstream does the same; some control chrome is styled by
+  descendant selectors that ignore the container's `hidden`).
+- ORDERING TRAP: `width`/`height` MUST be applied BEFORE `_createMap()` (upstream
+  sizes in connectedCallback before building the map), else the budget measures
+  the 300x150 default object size and silently drops fullscreen on every viewer.
+- `_deleteControls()` (disconnectedCallback) nulls EVERY `this[spec.key]`.
+  Without it a re-attached viewer sees stale references, skips creation in
+  `_createControls()`, and comes back with no chrome.
+- `LayerControl.isEmpty()`: an empty layer control stays hidden even when
+  `controls` is on (upstream's trailing check in `_showControls`). `_rebuildList`
+  must NOT unhide itself — it records `_empty` and calls `viewer._toggleControls()`,
+  otherwise it would override `controls=off` on the next rebuild.
+- NOT a Leaflet-vs-OL necessity: `ol/control/Control` exposes `.element`, so a
+  control that stays added hides exactly like Leaflet's. `setMap(null)` exists
+  but nothing obliges you to use it for visibility.
+- PARITY DETAIL: ScaleBar's `.mapml-screen-reader-output-scale` live region goes
+  in the MAP container (OL: `map.getViewport()`), not the control's element —
+  upstream does `map._container.insertAdjacentHTML`. So `noscale` hides the
+  scale bar but leaves the live region attached, in BOTH ports.
 
 ### Reference discipline
 - MapML-MapLibre is REFERENCE-ONLY: mine its commit history for slice ORDER and
@@ -1275,6 +1307,77 @@ instead of painting a grid over the data. Live example:
   assert native OL state. The click test hit-tests with
   `map.forEachFeatureAtPixel([125,100], …)` then calls `_activate()` (synthetic
   mouse coords are unreliable here — see the Playwright gotcha above).
+
+## Cross-port suite (`cross-port-test/`) — renderer-agnostic render assertions
+- Upstream specs assert Leaflet internals (`.leaflet-tile-loaded:nth-child(1)`
+  has an `<img>` child) to mean "the layer rendered". That can't port: OL draws
+  to a canvas, and the two ports request different tiles at different scales.
+  `cross-port-test/helpers/render.js` replaces it with two renderer-agnostic
+  probes, which together say what the upstream assertion meant:
+  `trackRequests(page, match)` (records every layer resource response - tile
+  images AND `.mapml` documents - with `urls`/`failed`/`count(re)`/`clear()`)
+  and `mapPixels(page, selector, size)` (screenshot of the CENTRE `size`x`size`
+  of the map, clear of all four control corners, returned as a buffer to diff).
+  `settledMapPixels` polls until two consecutive captures match, so a baseline
+  is never grabbed mid-paint.
+- NOT a cross-port pixel comparison: the ports never agree pixel for pixel.
+  `mapPixels` is only ever diffed against ANOTHER capture from the SAME run
+  (differs-from-blank, or equals-what-was-painted-before).
+- Pick the right liveness resource per scenario. Adding a layer fetches tiles
+  (`count(/\.png$/)`); DETACHING AND RE-ATTACHING the viewer refetches only the
+  layer DOCUMENT (`count(/\.mapml$/)`) because the tiles are already in the
+  browser cache - MEASURED, zero tile requests on re-attach.
+- Tiles are the REAL ones under `cross-port-test/e2e/data/tiles/**` (never a
+  synthesized 1x1), so a failing run's screenshot still looks like a map and is
+  debuggable by eye.
+- FIXTURE BUG FIXED: `e2e/data/tiles/cbmt/cbmt.mapml` had
+  `tref="cbmt/{z}/c{x}_r{y}.png"`, which resolves against the DOCUMENT
+  (`/tiles/cbmt/`) to a doubled segment `/tiles/cbmt/cbmt/{z}/...` -> 404 on all
+  9 tiles, in BOTH ports. Upstream never noticed because MapML.js's
+  TemplatedTileLayer reports error tiles as loaded, so `.leaflet-tile-loaded`
+  counted 9 with nothing painted. Now `tref="{z}/c{x}_r{y}.png"`; verified safe
+  for both URLs that reach the doc (`/tiles/cbmt/cbmt.mapml` and, via the
+  `/data` mount, `/data/cbmt.mapml`). The same-looking tref in
+  `missing_min_max.mapml` is CORRECT - it is loaded through `/data`, where
+  `/data/cbmt/{z}/...` resolves. Still unfixed upstream.
+
+## `_initShadowRoot` must be matched by emptying the shadow root on disconnect
+- Removing a `<mapml-viewer>` from the DOM and re-appending it left a BLANK map
+  (no tiles, no controls). Cause: `_attachShadowRoot()` returns the EXISTING
+  shadow root, and `_initShadowRoot()` then unconditionally appends a second
+  size `<style>`, chrome `<style>` and `div.mapml-container`, pointing
+  `this._container` at the new one. `.mapml-container` is `height:100%`, so the
+  two are block siblings and the live map lands 600px BELOW the dead one;
+  `contain: layout size` is layout+size containment, NOT paint, so it isn't
+  clipped, it just spills down the page.
+- UPSTREAM PARITY is the fix: MapML.js mapml-viewer.js `disconnectedCallback`
+  does `while (this.shadowRoot.firstChild) removeChild(...)`, which is exactly
+  why its `_initShadowRoot` can be non-idempotent. The port copied
+  `_initShadowRoot` faithfully but dropped that loop when `disconnectedCallback`
+  was rewritten for the OL teardown. Now `this.renderRoot?.replaceChildren()`
+  (plus nulling `_container`/`_sizeStyle`, so `_changeWidth`/`_changeHeight`
+  can't poke a detached rule) at the end of the mixin's teardown. Use
+  `renderRoot`, NOT `shadowRoot` - the mixin is shared with web-map.
+- WHY ONLY `<mapml-viewer>` BROKE: upstream duplicates the viewer into
+  web-map.js, so the clearing loop exists twice upstream, and the port's
+  `web-map.js disconnectedCallback` DID port its copy. Any lifecycle method the
+  mixin reimplements for OL must be re-checked against BOTH upstream copies.
+- Regression: cross-port `domApi-mapml-viewer.test.js` "Remove mapml-viewer from
+  DOM, add it back in", which asserts the re-attached map is pixel-identical to
+  what it painted before.
+- RESIDUAL, not fixed: the rebuilt View round-trips the centre through
+  `transform()` and `_updateMapCenter` writes it back, so `lat="45"` becomes
+  `lat="44.99999999999983"` after a re-attach.
+
+## Alternate-projection Path A: `src` flips BEFORE the content loads
+- `_handleChangeProjection` does `setAttribute('src', href)` then `_onRemove()`
+  + `await _onAdd()`, so a test that waits on the `src` ATTRIBUTE can proceed
+  while the shadow root still holds the PREVIOUS document - `getProjection()`
+  then reads the old CRS. Observed as a 1-in-N full-suite failure of
+  alternate-projection.test.js "the resolved projection matches the map"
+  (expected OSMTILE, received CBMTILE); passes in isolation. `beforeEach` now
+  gates on `getProjection() === 'OSMTILE'` as well as the attribute. Wait on
+  the grafted CONTENT, never on `src` alone.
 
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.

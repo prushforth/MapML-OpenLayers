@@ -37,7 +37,9 @@ test('the search button installs with the token and enables for a rel=search lay
   expect(disabled).toBe('false');
 });
 
-// Top of each top-left control relative to the map, keyed by name.
+// Top of each top-left control relative to the map, keyed by name. A control
+// excluded by controlslist is hidden rather than removed, so a zero-sized box
+// means "not in the column".
 function columnTops(page) {
   return page.evaluate(() => {
     const shadow = document.querySelector('mapml-viewer').shadowRoot;
@@ -46,6 +48,7 @@ function columnTops(page) {
       const el = shadow.querySelector(sel);
       if (!el) return null;
       const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return null;
       return { top: r.top - map.top, bottom: r.bottom - map.top };
     };
     return {

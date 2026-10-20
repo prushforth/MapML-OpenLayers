@@ -2,9 +2,10 @@ import { expect, test } from '@playwright/test';
 
 /**
  * Toggle Controls context-menu item — flips the viewer's `controls`
- * attribute, installing/uninstalling the optional controls (currently the
- * layer control). Attribution is sacred and always remains. Mirrors
- * MapML.js's `_toggleControls`.
+ * attribute, which hides/shows the optional controls (currently the layer
+ * control). Attribution is sacred and always remains visible. Mirrors
+ * MapML.js's `_toggleControls`, where the attribute only ever decides
+ * `hidden`; the controls themselves are created once and stay in the DOM.
  */
 
 const TILE_PNG = Buffer.from(
@@ -44,25 +45,30 @@ test.beforeEach(async ({ page }) => {
 test('Toggle Controls hides then restores the layer control', async ({
   page
 }) => {
-  await expect(layerControl(page)).toBeAttached();
+  await expect(layerControl(page)).toBeVisible();
 
   await openMenu(page);
   await menu(page).locator('button[data-id="toggle-controls"]').click();
-  await expect(layerControl(page)).toHaveCount(0);
+  await expect(layerControl(page)).toBeHidden();
   // Attribution is sacred — it stays.
-  await expect(attribution(page)).toBeAttached();
+  await expect(attribution(page)).toBeVisible();
 
+  // The menu item is now disabled (MapML.js disables it while controls are
+  // off), so restoring goes through the T shortcut, which bypasses the button.
   await openMenu(page);
-  await menu(page).locator('button[data-id="toggle-controls"]').click();
-  await expect(layerControl(page)).toBeAttached();
+  await expect(
+    menu(page).locator('button[data-id="toggle-controls"]')
+  ).toBeDisabled();
+  await page.keyboard.press('t');
+  await expect(layerControl(page)).toBeVisible();
 });
 
 test('the T shortcut toggles controls when the menu is open', async ({
   page
 }) => {
-  await expect(layerControl(page)).toBeAttached();
+  await expect(layerControl(page)).toBeVisible();
   await openMenu(page);
   await page.keyboard.press('t');
   await expect(menu(page)).toBeHidden();
-  await expect(layerControl(page)).toHaveCount(0);
+  await expect(layerControl(page)).toBeHidden();
 });

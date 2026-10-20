@@ -136,7 +136,11 @@ export class ContextMenu {
         id: 'toggle-controls',
         label: L.cmToggleControls,
         kbd: 'T',
-        run: () => this._viewer.toggleControls()
+        run: () => this._viewer.toggleControls(),
+        // Disabled while the controls are off, so the menu can only switch them
+        // off; the T shortcut bypasses the button and still toggles both ways
+        // (ported from MapML.js _toggleControls -> toggleContextMenuItem).
+        isEnabled: () => this._viewer.controls
       },
       {
         id: 'debug',

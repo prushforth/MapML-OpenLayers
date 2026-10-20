@@ -1,5 +1,0 @@
-The <map-select> doesn't show up, nor the <map-extent> in this file http://localhost:5173/datacube/
-
-The minimum zoom level in say this file seems wrong http://localhost:5173/api/map-feature/
-
-Why doesn't the OSMTILE projection wrap?

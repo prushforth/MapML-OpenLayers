@@ -560,16 +560,18 @@ export const MapmlViewerMixin = (Base) =>
       this.setAttribute('role', 'application');
       this._setLocale();
       this._initShadowRoot();
-      this._createMap();
-      this._setUpEvents();
       // Apply the `<img>`-style width/height attributes over the default object
-      // size (ported from MapML.js mapml-viewer.js connectedCallback).
+      // size BEFORE the map exists, so _createControls() measures the real map
+      // height for its vertical-space budget. Ported from MapML.js
+      // mapml-viewer.js connectedCallback, which also sizes before _createMap.
       if (this.hasAttribute('width')) {
         this._changeWidth(this.getAttribute('width'));
       }
       if (this.hasAttribute('height')) {
         this._changeHeight(this.getAttribute('height'));
       }
+      this._createMap();
+      this._setUpEvents();
       // Honour the initial `static` attribute now that the map + controls exist
       // (ported from MapML.js mapml-viewer.js connectedCallback's trailing
       // _toggleStatic()).
@@ -586,26 +588,7 @@ export const MapmlViewerMixin = (Base) =>
         );
         this._contextMenu?.destroy();
         this._contextMenu = null;
-        if (this._featureIndexControl) {
-          this._map.removeControl(this._featureIndexControl);
-          this._featureIndexControl.destroy();
-          this._featureIndexControl = null;
-        }
-        if (this._searchButton) {
-          this._map.removeControl(this._searchButton);
-          this._searchButton.destroy();
-          this._searchButton = null;
-        }
-        if (this._geolocationButton) {
-          this._map.removeControl(this._geolocationButton);
-          this._geolocationButton.destroy();
-          this._geolocationButton = null;
-        }
-        if (this._staticButton) {
-          this._map.removeControl(this._staticButton);
-          this._staticButton.destroy();
-          this._staticButton = null;
-        }
+        this._deleteControls();
         this._featureIndexOverlay?.destroy();
         this._featureIndexOverlay = null;
         this._featureIndex?.destroy();
@@ -622,6 +605,12 @@ export const MapmlViewerMixin = (Base) =>
         this._history = null;
         this._map.setTarget(null);
         this._map = null;
+        // Ported from MapML.js mapml-viewer.js disconnectedCallback: emptying
+        // the shadow root is what lets _initShadowRoot() rebuild the chrome on
+        // a later reconnect instead of stacking a second copy of it.
+        this.renderRoot?.replaceChildren();
+        this._container = null;
+        this._sizeStyle = null;
       }
     }
 
@@ -765,6 +754,7 @@ export const MapmlViewerMixin = (Base) =>
       this._currentProjection = this.projection;
       this._attributionControl = new AttributionControl({ viewer: this });
       this._attributionControl.element.dataset.mapmlCorner = 'bottom-right';
+      this._attributionControl.element.dataset.testid = 'attribution-control';
       this._attributionControl.element.dataset.mapmlOrder = '0';
       this._map = new Map({
         target: this._container,
@@ -800,12 +790,6 @@ export const MapmlViewerMixin = (Base) =>
       // index, it would react one move late (enabling only on the second move).
       this._history = new MapHistory(this._map);
       this._history.enable();
-      // Optional controls are gated on the `controls` attribute (mirrors
-      // MapML.js). Attribution is sacred and lives outside this path so authors
-      // cannot suppress the data-licensing UI.
-      if (this.controls) {
-        this._installControls();
-      }
       // Reflect the map centre/zoom back onto the lat/lon/zoom attributes on every
       // moveend (ported from MapML.js mapml-viewer.js `_updateMapCenter`), so the
       // public lat/lon/zoom getters and the locate() API report the live view.
@@ -860,10 +844,15 @@ export const MapmlViewerMixin = (Base) =>
           'featureindex'
         ]
       );
-      // Resolve the overlay's initial state first so the control (created by
-      // _applyControlsList) renders the correct aria-pressed on construction.
+      // Resolve the overlay's initial state first so the feature-index control
+      // renders the correct aria-pressed on construction.
       this._initFeatureIndexState();
-      this._applyControlsList();
+      // Every control is created once, here; `controls` and `controlslist` only
+      // ever flip `hidden` from now on (ported from MapML.js's _createControls
+      // followed by _toggleControls). Attribution is sacred and lives outside
+      // this path so authors cannot suppress the data-licensing UI.
+      this._createControls();
+      this._toggleControls();
       // Keep the map sized to its container when entering/leaving fullscreen.
       this._onFullscreenChange = () => this._map?.updateSize();
       document.addEventListener('fullscreenchange', this._onFullscreenChange);
@@ -1017,73 +1006,53 @@ export const MapmlViewerMixin = (Base) =>
       this.dispatchEvent(new CustomEvent('mapml:featureindexchanged'));
     }
 
-    // Install/uninstall optional controls named by the controlslist tokens.
-    // The `featureindex` token opts a control IN; the `no*` tokens opt the
-    // standard controls (zoom/reload/fullscreen/layer) OUT — reconciled here.
-    _applyControlsList() {
-      if (!this._controlsList || !this._map) return;
-      const wantIndex = this._controlsList.contains('featureindex');
-      if (wantIndex && !this._featureIndexControl) {
-        this._featureIndexControl = new FeatureIndexControl(this);
-        this._map.addControl(this._featureIndexControl);
-        this._featureIndexControl.element.dataset.mapmlCorner = 'top-right';
-        // Order matches MapML-MapLibre's top-right stack (layer control 0,
-        // compass 10, view 20, static 30, feature-index 40) so the same tab/
-        // stacking order holds across ports for cross-port tests.
-        this._featureIndexControl.element.dataset.mapmlOrder = '40';
-        this._featureIndexControl.element.dataset.mapmlStackHeight = '40';
-        this._orderControls();
-      } else if (!wantIndex && this._featureIndexControl) {
-        this._map.removeControl(this._featureIndexControl);
-        this._featureIndexControl.destroy();
-        this._featureIndexControl = null;
+    // Apply the `controls` attribute and the controlslist tokens to the
+    // controls' `hidden` state. Ported from MapML.js mapml-viewer.js
+    // _toggleControls: visibility is the ONLY thing these attributes decide;
+    // whether a control exists at all is settled once, in _createControls.
+    _toggleControls() {
+      if (!this._map) return;
+      if (this.controls) {
+        this._showControls();
+      } else {
+        this._hideControls();
       }
-      // `search` opts in a top-left magnifier; the control self-manages its
-      // enabled state from checked layers advertising map-link[rel=search].
-      const wantSearch = this._controlsList.contains('search');
-      if (wantSearch && !this._searchButton) {
-        this._searchButton = new SearchButton(this);
-        this._map.addControl(this._searchButton);
-        this._searchButton.element.dataset.mapmlCorner = 'top-left';
-        this._searchButton.element.dataset.mapmlOrder = '1';
-        this._searchButton.element.dataset.mapmlStackHeight = '40';
-        this._orderControls();
-      } else if (!wantSearch && this._searchButton) {
-        this._map.removeControl(this._searchButton);
-        this._searchButton.destroy();
-        this._searchButton = null;
+      this._orderControls();
+    }
+
+    // Ported from MapML.js mapml-viewer.js _hideControls.
+    _hideControls() {
+      for (const spec of this._standardControlsSpec()) {
+        this._setControlsVisibility(spec.key, true);
       }
-      // `geolocation` opts in a bottom-right locate button that tracks the user's
-      // position (ported from MapML.js's leaflet.locatecontrol-based control).
-      const wantGeolocation = this._controlsList.contains('geolocation');
-      if (wantGeolocation && !this._geolocationButton) {
-        this._geolocationButton = new GeolocationButton(this);
-        this._map.addControl(this._geolocationButton);
-        this._geolocationButton.element.dataset.mapmlCorner = 'bottom-right';
-        this._geolocationButton.element.dataset.mapmlOrder = '1';
-        this._orderControls();
-      } else if (!wantGeolocation && this._geolocationButton) {
-        this._map.removeControl(this._geolocationButton);
-        this._geolocationButton.destroy();
-        this._geolocationButton = null;
+    }
+
+    // Ported from MapML.js mapml-viewer.js _showControls: the default-on
+    // controls show unless their `no*` token is present, the opt-in ones
+    // (search/geolocation/static/featureindex) stay hidden unless their own
+    // token is, and an empty layer control stays hidden regardless.
+    _showControls() {
+      for (const spec of this._standardControlsSpec()) {
+        const hide = spec.showToken
+          ? !this._controlsList?.contains(spec.showToken)
+          : Boolean(this._controlsList?.contains(spec.hideToken));
+        this._setControlsVisibility(spec.key, hide);
       }
-      // `static` opts in a top-right lock button that toggles the `static`
-      // attribute (freezing/thawing map interaction).
-      const wantStatic = this._controlsList.contains('static');
-      if (wantStatic && !this._staticButton) {
-        this._staticButton = new StaticButton(this);
-        this._map.addControl(this._staticButton);
-        this._staticButton.element.dataset.mapmlCorner = 'top-right';
-        // Sits above the feature-index button, matching MapML-MapLibre's order.
-        this._staticButton.element.dataset.mapmlOrder = '30';
-        this._staticButton.element.dataset.mapmlStackHeight = '40';
-        this._orderControls();
-      } else if (!wantStatic && this._staticButton) {
-        this._map.removeControl(this._staticButton);
-        this._staticButton.destroy();
-        this._staticButton = null;
+      if (this._layerControl?.isEmpty()) {
+        this._setControlsVisibility('_layerControl', true);
       }
-      this._reconcileStandardControls();
+    }
+
+    // Ported from MapML.js mapml-viewer.js _setControlsVisibility, children
+    // included: some control chrome is styled by descendant selectors that
+    // would otherwise ignore the container's `hidden`.
+    _setControlsVisibility(key, hide) {
+      const container = this[key]?.element;
+      if (!container) return;
+      for (const child of container.children) {
+        child.toggleAttribute('hidden', hide);
+      }
+      container.toggleAttribute('hidden', hide);
     }
 
     // Apply the initial feature-index overlay state: a user/UA preference forces
@@ -1103,11 +1072,7 @@ export const MapmlViewerMixin = (Base) =>
       }
       switch (name) {
         case 'controls':
-          if (oldValue === null && newValue !== null) {
-            this._installControls();
-          } else if (oldValue !== null && newValue === null) {
-            this._uninstallControls();
-          }
+          this._toggleControls();
           break;
         case 'width':
           if (oldValue !== newValue) {
@@ -1123,7 +1088,7 @@ export const MapmlViewerMixin = (Base) =>
           if (this._controlsList && this._controlsList.valueSet === false) {
             this._controlsList.value = newValue;
           }
-          this._applyControlsList();
+          this._toggleControls();
           break;
         case 'static':
           this._toggleStatic();
@@ -1160,22 +1125,34 @@ export const MapmlViewerMixin = (Base) =>
       }
     }
 
-    // Install/uninstall the optional controls. Attribution is untouched.
-    _installControls() {
-      this._reconcileStandardControls();
-    }
-
-    // The standard controls gated on the `controls` attribute and pruned by the
-    // controlslist `no*` tokens. Ported from MapML.js's _createControls order
-    // (zoom → reload → fullscreen top-left; layer control top-right).
+    // Every control the viewer can show, in creation order. Ported from
+    // MapML.js's _createControls (zoom → search → reload → fullscreen top-left;
+    // layer control top-right) and its _showControls token mapping: `hideToken`
+    // is a `no*` opt-OUT for a control that shows by default, `showToken` is an
+    // opt-IN for one that doesn't. `budget` is the vertical space the control
+    // claims in the top-left stack; a control that doesn't fit the map height is
+    // never created (upstream charges only zoom/reload/fullscreen).
+    //
+    // `testid` is the cross-implementation selector contract: the same value is
+    // set by MapML.js and MapML-MapLibre, so a shared test can locate a control
+    // by `getByTestId(...)` instead of a renderer-specific class, and assert
+    // placement via `data-mapml-corner`.
     _standardControlsSpec() {
       return [
         {
           key: '_zoomControl',
-          token: 'nozoom',
+          testid: 'zoom-control',
+          // Sub-parts tests drive individually; the selector is renderer-specific
+          // but the resulting testid is the same across implementations.
+          parts: {
+            '.ol-zoom-in': 'zoom-in-button',
+            '.ol-zoom-out': 'zoom-out-button'
+          },
+          hideToken: 'nozoom',
           corner: 'top-left',
           order: '0',
           stackHeight: 80,
+          budget: 93,
           make: () =>
             new Zoom({
               zoomInTipLabel: this.locale.btnZoomIn,
@@ -1185,76 +1162,125 @@ export const MapmlViewerMixin = (Base) =>
             })
         },
         {
+          key: '_searchButton',
+          testid: 'search-control',
+          showToken: 'search',
+          corner: 'top-left',
+          order: '1',
+          stackHeight: 40,
+          make: () => new SearchButton(this)
+        },
+        {
           key: '_reloadButton',
-          token: 'noreload',
+          testid: 'reload-control',
+          hideToken: 'noreload',
           corner: 'top-left',
           order: '2',
           stackHeight: 40,
+          budget: 49,
           make: () => new ReloadButton(this)
         },
         {
           key: '_fullscreenButton',
-          token: 'nofullscreen',
+          testid: 'fullscreen-control',
+          hideToken: 'nofullscreen',
           corner: 'top-left',
           order: '3',
           stackHeight: 40,
+          budget: 49,
           make: () => new FullscreenButton(this)
         },
         {
           key: '_layerControl',
-          token: 'nolayer',
+          testid: 'layer-control',
+          hideToken: 'nolayer',
           corner: 'top-right',
           order: '0',
           stackHeight: 40,
           make: () => new LayerControl(this)
         },
         {
+          key: '_staticButton',
+          testid: 'static-control',
+          showToken: 'static',
+          corner: 'top-right',
+          // Sits above the feature-index button, matching MapML-MapLibre's order.
+          order: '30',
+          stackHeight: 40,
+          make: () => new StaticButton(this)
+        },
+        {
+          key: '_featureIndexControl',
+          testid: 'feature-index-control',
+          showToken: 'featureindex',
+          corner: 'top-right',
+          // Order matches MapML-MapLibre's top-right stack (layer control 0,
+          // compass 10, view 20, static 30, feature-index 40) so the same tab/
+          // stacking order holds across ports for cross-port tests.
+          order: '40',
+          stackHeight: 40,
+          make: () => new FeatureIndexControl(this)
+        },
+        {
           key: '_scaleBar',
-          token: 'noscale',
+          testid: 'scale-control',
+          hideToken: 'noscale',
           corner: 'bottom-left',
           order: '0',
           make: () => new ScaleBar(this)
+        },
+        {
+          key: '_geolocationButton',
+          testid: 'locate-control',
+          showToken: 'geolocation',
+          corner: 'bottom-right',
+          order: '1',
+          make: () => new GeolocationButton(this)
         }
       ];
     }
 
-    // Reconcile the standard controls against the `controls` attribute and the
-    // controlslist tokens: create the ones that should be shown, remove the ones
-    // that shouldn't. Called on install, on `controls` toggle and on a
-    // controlslist change. Mirrors MapML.js's _showControls/_hideControls, which
-    // toggle the same set based on the attribute and `no*` tokens.
-    _reconcileStandardControls() {
+    // Create every control once and add it to the map. Ported from MapML.js
+    // mapml-viewer.js _createControls: existence is decided here and only here
+    // (by the vertical-space budget), never by `controls`/`controlslist`, which
+    // own `hidden` instead. _toggleControls settles visibility straight after.
+    _createControls() {
       if (!this._map) return;
-      const enabled = this.controls;
+      const mapHeight = this._map.getSize()?.[1] ?? 0;
+      let totalSize = 0;
       for (const spec of this._standardControlsSpec()) {
-        const suppressed = this._controlsList?.contains(spec.token) ?? false;
-        const want = enabled && !suppressed;
-        const have = Boolean(this[spec.key]);
-        if (want && !have) {
-          const ctrl = spec.make();
-          this._map.addControl(ctrl);
-          ctrl.element.dataset.mapmlCorner = spec.corner;
-          ctrl.element.dataset.mapmlOrder = spec.order;
-          if (spec.stackHeight) {
-            ctrl.element.dataset.mapmlStackHeight = String(spec.stackHeight);
-          }
-          this[spec.key] = ctrl;
-        } else if (!want && have) {
-          this._removeStandardControl(spec.key);
+        if (this[spec.key]) continue;
+        if (spec.budget) {
+          if (totalSize + spec.budget > mapHeight) continue;
+          totalSize += spec.budget;
         }
+        const ctrl = spec.make();
+        this._map.addControl(ctrl);
+        const el = ctrl.element;
+        el.dataset.mapmlCorner = spec.corner;
+        el.dataset.mapmlOrder = spec.order;
+        el.dataset.testid = spec.testid;
+        if (spec.stackHeight) {
+          el.dataset.mapmlStackHeight = String(spec.stackHeight);
+        }
+        for (const [selector, testid] of Object.entries(spec.parts ?? {})) {
+          const part = el.querySelector(selector);
+          if (part) part.dataset.testid = testid;
+        }
+        this[spec.key] = ctrl;
       }
       this._orderControls();
-      // The zoom control may have just been (re)created while the map is static;
-      // reflect the frozen state onto its buttons.
+      // A control may have just been created while the map is already static.
       this._syncZoomControlStatic();
     }
 
-    _removeStandardControl(key) {
-      const ctrl = this[key];
-      if (!ctrl) return;
-      this._map.removeControl(ctrl);
-      ctrl.destroy?.();
-      this[key] = null;
+    // Drop the control references so a reconnect recreates them; the elements
+    // themselves go with the map. Ported from MapML.js's _deleteControls.
+    _deleteControls() {
+      for (const spec of this._standardControlsSpec()) {
+        this[spec.key]?.destroy?.();
+        this[spec.key] = null;
+      }
     }
 
     // Reorder the control elements in OpenLayers' single control container to the
@@ -1281,10 +1307,10 @@ export const MapmlViewerMixin = (Base) =>
     // Stack the controls in a corner (top-left zoom/search/reload/fullscreen, or
     // top-right layer control/static/feature-index, in mapmlOrder) as a single
     // column by assigning each an accumulated `top`. Unlike fixed CSS offsets,
-    // this collapses the gap left by any excluded/absent control so the remaining
-    // controls keep their relative places and never overlap. Heights are the
-    // controls' nominal stack heights (zoom bar 80px, single buttons 40px) with
-    // an 8px gap between them.
+    // this collapses the gap left by any hidden or absent control so the
+    // remaining controls keep their relative places and never overlap. Heights
+    // are the controls' nominal stack heights (zoom bar 80px, single buttons
+    // 40px) with an 8px gap between them.
     _layoutColumn(stopEvent, corner) {
       const gap = 8;
       let offset = 0;
@@ -1293,6 +1319,7 @@ export const MapmlViewerMixin = (Base) =>
           `:scope > [data-mapml-corner="${corner}"]`
         )
       ]
+        .filter((el) => !el.hidden)
         .sort(
           (a, b) =>
             (Number(a.dataset.mapmlOrder) || 0) -
@@ -1304,11 +1331,6 @@ export const MapmlViewerMixin = (Base) =>
             Number(el.dataset.mapmlStackHeight) || el.offsetHeight || 40;
           offset += height + gap;
         });
-    }
-    _uninstallControls() {
-      for (const spec of this._standardControlsSpec()) {
-        this._removeStandardControl(spec.key);
-      }
     }
 
     // Permute the map's layer collection so the `<map-layer>` groups follow the

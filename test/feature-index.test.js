@@ -55,23 +55,25 @@ test.beforeEach(async ({ page }) => {
   await gotoFixture(page);
 });
 
-test('the megaphone button installs only with the featureindex token', async ({
+test('the megaphone button shows only with the featureindex token', async ({
   page
 }) => {
-  await expect(indexButton(page)).toHaveCount(1);
+  await expect(indexButton(page)).toBeVisible();
   await page.evaluate(() => {
     document.querySelector('mapml-viewer').setAttribute('controlslist', '');
   });
+  // The control is created once and stays in the DOM; the token decides
+  // `hidden` (ported from MapML.js's _showControls).
   await expect(
     page.locator('mapml-viewer').locator('.mapml-feature-index-button')
-  ).toHaveCount(0);
-  // Re-adding the token reinstalls it.
+  ).toBeHidden();
+  // Re-adding the token shows it again.
   await page.evaluate(() => {
     document
       .querySelector('mapml-viewer')
       .setAttribute('controlslist', 'featureindex');
   });
-  await expect(indexButton(page)).toHaveCount(1);
+  await expect(indexButton(page)).toBeVisible();
 });
 
 test('the button carries the localized label and toggles aria-pressed + reticle', async ({
@@ -94,9 +96,11 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
   page
 }) => {
   // Controls sit in a single OpenLayers container; assert they are ordered by
-  // logical corner (top-left Zoom/Reload/Fullscreen, then top-right Layers +
-  // Feature index, then bottom-left Scale bar, then bottom-right Attribution)
-  // so the tab order is spatial, not add-order.
+  // logical corner (top-left Zoom/Search/Reload/Fullscreen, then top-right
+  // Layers/Static/Feature index, then bottom-left Scale bar, then bottom-right
+  // Attribution/Locate) so the tab order is spatial, not add-order. Every
+  // control is created regardless of the attributes (which only decide
+  // `hidden`), so controls with no controlslist token are present here too.
   const corners = await page.evaluate(() =>
     Array.from(
       document
@@ -109,9 +113,12 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
     'top-left',
     'top-left',
     'top-left',
+    'top-left',
+    'top-right',
     'top-right',
     'top-right',
     'bottom-left',
+    'bottom-right',
     'bottom-right'
   ]);
 

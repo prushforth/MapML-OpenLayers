@@ -110,6 +110,12 @@ export class LayerControl extends Control {
     }
   }
 
+  // Whether the control currently lists no layers; the viewer keeps an empty
+  // layer control hidden even when `controls` is on (matches MapML.js).
+  isEmpty() {
+    return this._empty !== false;
+  }
+
   _rebuildList() {
     const list = this._list;
     const container = this._container;
@@ -132,9 +138,13 @@ export class LayerControl extends Control {
     );
     if (layers.length === 0) {
       container.setAttribute('hidden', '');
+      this._empty = true;
       return;
     }
-    container.removeAttribute('hidden');
+    this._empty = false;
+    // Whether a non-empty control is actually shown is the viewer's call
+    // (`controls` attribute + controlslist), so ask rather than unhide here.
+    this._viewer._toggleControls();
 
     // Wrap in .leaflet-control-layers-overlays so MapML.js CSS that targets
     // descendants of that wrapper still applies.
