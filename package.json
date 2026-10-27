@@ -43,8 +43,8 @@
     "format:check": "prettier --check \"**/*.{js,css}\""
   },
   "dependencies": {
-    "media-query-parser": "^3.0.2",
-    "media-query-solver": "^0.1.3",
+    "media-query-parser": "file:vendor/media-query-parser",
+    "media-query-solver": "file:vendor/media-query-solver",
     "ol-mapbox-style": "^13.4.3",
     "ol-pmtiles": "^2.0.2",
     "proj4": "^2.15.0"

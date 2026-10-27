@@ -3,7 +3,15 @@ import globals from 'globals';
 import prettier from 'eslint-config-prettier';
 
 export default [
-  { ignores: ['dist/', 'test-results/', 'playwright-report/', 'coverage/'] },
+  {
+    ignores: [
+      'dist/',
+      'vendor/',
+      'test-results/',
+      'playwright-report/',
+      'coverage/'
+    ]
+  },
   js.configs.recommended,
   {
     files: ['**/*.js'],
