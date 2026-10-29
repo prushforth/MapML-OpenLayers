@@ -18,6 +18,9 @@
     "url": "git+https://github.com/prushforth/MapML-OpenLayers.git"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22.22.2"
+  },
   "main": "./dist/mapml-ol.js",
   "module": "./dist/mapml-ol.js",
   "exports": {
