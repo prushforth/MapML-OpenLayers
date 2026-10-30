@@ -91,6 +91,13 @@ export class LayerControl extends Control {
     this._rebuildList();
   }
 
+  // Called by the viewer's _deleteControls when it disconnects. Stop listening
+  // to the viewer: its map is gone, and a re-attached viewer builds a new
+  // layer control, so this one would otherwise rebuild against a dead map.
+  destroy() {
+    this._viewer.removeEventListener('mapml:layerschanged', this._rebuild);
+  }
+
   // Called by map.addControl / removeControl; wire the map-scoped listeners.
   setMap(map) {
     const previous = this.getMap();
