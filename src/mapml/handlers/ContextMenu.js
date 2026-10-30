@@ -143,7 +143,7 @@ export class ContextMenu {
         isEnabled: () => this._viewer.controls
       },
       {
-        id: 'debug',
+        id: 'toggle-debug',
         label: L.cmToggleDebug,
         kbd: 'D',
         run: () => this._viewer.toggleDebug()
@@ -521,7 +521,7 @@ export class ContextMenu {
     const L = this._locale;
     this._layerMenuEl = this._makeLayerMenu('mapml-layer-menu', [
       {
-        id: 'zoom-layer',
+        id: 'zoom-to-layer',
         label: L.lmZoomToLayer,
         kbd: 'Z',
         run: () => this._layerClicked?.layer?.zoomTo()
@@ -535,7 +535,7 @@ export class ContextMenu {
     ]);
     this._extentMenuEl = this._makeLayerMenu('mapml-extent-menu', [
       {
-        id: 'zoom-extent',
+        id: 'zoom-to-extent',
         label: L.lmZoomToExtent,
         kbd: 'Z',
         run: () => this._layerClicked?.extent?.zoomTo()

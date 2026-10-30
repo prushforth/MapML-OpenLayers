@@ -41,7 +41,7 @@ test('right-clicking a layer row opens the layer menu', async ({ page }) => {
   await layerRow(page, 'Base').click({ button: 'right' });
   await expect(layerMenu(page)).toBeVisible();
   await expect(
-    layerMenu(page).locator('button[data-id="zoom-layer"]')
+    layerMenu(page).locator('button[data-id="zoom-to-layer"]')
   ).toContainText('Zoom To Layer');
   await expect(
     layerMenu(page).locator('button[data-id="copy-layer"]')
@@ -117,7 +117,7 @@ test('right-clicking an extent row opens the extent menu', async ({ page }) => {
   await expect(extentMenu(page)).toBeVisible();
   // The extent is labelled "Sub-layer" in this locale.
   await expect(
-    extentMenu(page).locator('button[data-id="zoom-extent"]')
+    extentMenu(page).locator('button[data-id="zoom-to-extent"]')
   ).toContainText('Zoom To');
   await expect(
     extentMenu(page).locator('button[data-id="copy-extent"]')

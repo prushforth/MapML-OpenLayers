@@ -124,7 +124,7 @@ test('the context menu has a Toggle Debug Mode item that toggles debug', async (
     .first()
     .click({ button: 'right', position: { x: 120, y: 120 } });
   await expect(menu(page)).toBeVisible();
-  const debugItem = menu(page).locator('button[data-id="debug"]');
+  const debugItem = menu(page).locator('button[data-id="toggle-debug"]');
   await expect(debugItem).toContainText('Toggle Debug Mode');
 
   await debugItem.click();
