@@ -93,7 +93,9 @@ test('the queried feature + metas land in the link shadow root', async ({
   expect(shadow.properties).toBe('Alabama');
 });
 
-test('the queried feature renders on a query vector layer', async ({ page }) => {
+test('the queried feature renders on a query vector layer', async ({
+  page
+}) => {
   await clickCentre(page);
   await expect.poll(async () => (await popupState(page)).hidden).toBe(false);
   const count = await page.evaluate(
@@ -158,7 +160,28 @@ test('closing the popup clears the query layer and shadow root', async ({
 test('no popup opens when the zoom is outside the query bounds', async ({
   page
 }) => {
-  // The query link declares zoom min=0,max=6; zoom the view past it.
+  // The query link declares zoom min=0,max=6; zoom the view past it. The map's
+  // zoom range is its layers' (as MapML.js), so first add a layer that reaches
+  // further, as upstream's fixtures do ("Static MapML with tiles").
+  await page.locator('mapml-viewer').evaluate(async (viewer) => {
+    const layer = document.createElement('map-layer');
+    layer.setAttribute('label', 'Static MapML with tiles');
+    layer.setAttribute('checked', '');
+    layer.innerHTML = `
+      <map-meta name="zoom" content="min=0,max=10"></map-meta>
+      <map-meta name="projection" content="${viewer.projection}"></map-meta>
+      <map-tile zoom="0" row="0" col="0"
+        src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="></map-tile>`;
+    viewer.appendChild(layer);
+    await viewer.whenLayersReady();
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.querySelector('mapml-viewer').map.getView().getMaxZoom()
+      )
+    )
+    .toBe(10);
   await page.evaluate(() =>
     document.querySelector('mapml-viewer').map.getView().setZoom(7)
   );

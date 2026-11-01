@@ -235,6 +235,19 @@ export const MapmlViewerMixin = (Base) =>
       return Promise.allSettled(layersReady);
     }
 
+    // The body of MapML.js's `setMapMinAndMaxZoom`: max first, then min, from
+    // the layers' combined zoom range (`extent.zoom`, which keeps the view's
+    // current limits when no layer has an extent). OL's View re-applies its
+    // resolution constraint, so a view outside the new range is brought into
+    // it, as Leaflet's setMaxZoom/setMinZoom do.
+    _setMinAndMaxZoomFromLayers() {
+      const view = this._map?.getView();
+      const extent = this.extent;
+      if (!view || !extent) return;
+      view.setMaxZoom(extent.zoom.maxZoom);
+      view.setMinZoom(extent.zoom.minZoom);
+    }
+
     // Ported from MapML.js mapml-viewer.js: resolves once the named projection is
     // registered on the global `M` (polls, since a custom projection may be
     // defined asynchronously via defineCustomProjection). Rejects after 5s.
@@ -811,6 +824,22 @@ export const MapmlViewerMixin = (Base) =>
             new CustomEvent('zoomend', { detail: { target: this } })
           );
         }
+      });
+      // Limit the map's zoom range to its layers' (ported from MapML.js
+      // mapml-viewer.js `setMapMinAndMaxZoom`): once the layers are ready, and
+      // again whenever a <map-layer>'s group (tagged `_layerEl`, like MapML.js's
+      // Leaflet MapLayer) is added to or removed from the map, the OL analog of
+      // Leaflet's `layeradd`/`layerremove`.
+      const setMapMinAndMaxZoom = (e) => {
+        this.whenLayersReady().then(() => {
+          if (e && e.element._layerEl) {
+            this._setMinAndMaxZoomFromLayers();
+          }
+        });
+      };
+      this.whenLayersReady().then(() => {
+        this._setMinAndMaxZoomFromLayers();
+        this._map?.getLayers().on(['add', 'remove'], setMapMinAndMaxZoom);
       });
       // Screen-reader movement announcements, opt-in via M.options.announceMovement
       // (set through a <map-options> element). Registered after MapHistory so the

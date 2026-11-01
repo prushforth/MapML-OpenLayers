@@ -43,6 +43,33 @@ export function isVisibleTests({
         .locator('mapml-viewer')
         .evaluate((m, z) => m.zoomTo(z.lat, z.lon, z.zoom), { lat, lon, zoom });
 
+    // Upstream's isVisible fixtures each carry a second "Static MapML with
+    // tiles" layer (zoom min=0,max=10) for this: the map's zoom range is its
+    // layers' (MapML.js `setMapMinAndMaxZoom`), so without one the map can't
+    // be zoomed out of the tested layer's range at all. Appended last, so it
+    // never matches `layerSelector`; max=18 covers every caller's `zoomIn`.
+    test.beforeEach(async ({ page }) => {
+      await page.locator('mapml-viewer').evaluate(async (viewer) => {
+        const layer = document.createElement('map-layer');
+        layer.setAttribute('label', 'Static MapML with tiles');
+        layer.setAttribute('checked', '');
+        layer.innerHTML = `
+          <map-meta name="zoom" content="min=0,max=18"></map-meta>
+          <map-meta name="projection" content="${viewer.projection}"></map-meta>
+          <map-tile zoom="0" row="0" col="0"
+            src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="></map-tile>`;
+        viewer.appendChild(layer);
+        await layer.whenReady();
+      });
+      await expect
+        .poll(() =>
+          page
+            .locator('mapml-viewer')
+            .evaluate((viewer) => viewer.map.getView().getMaxZoom())
+        )
+        .toBeGreaterThanOrEqual(18);
+    });
+
     test('layer control is not italicized while the layer is in zoom range', async ({
       page
     }) => {

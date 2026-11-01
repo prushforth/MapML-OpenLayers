@@ -435,6 +435,22 @@ still live in per-machine repo memory; this section is the committed state.
   in CONTROL_CORNER_ORDER (robust to localized labels / native-zoom's 2 buttons,
   and to hidden controls, which are not focusable).
 
+## The map's zoom range is its layers' (MapML.js `setMapMinAndMaxZoom`)
+- Ported 1:1: `_createMap` waits for `whenLayersReady()`, then
+  `_setMinAndMaxZoomFromLayers()` calls `view.setMaxZoom`/`setMinZoom` from
+  `viewer.extent.zoom` (the union of every `<map-layer>`'s `extent.zoom`), and
+  re-applies it on the map layer collection's `add`/`remove` for groups tagged
+  `_layerEl` (set in `map-layer.getLayerGroup()`, = Leaflet `MapLayer._layerEl`).
+  OL's View re-applies its resolution constraint, so the view is pulled into
+  the new range, as Leaflet's setters do. Was missing until the cross-port
+  locateApi conversion (a z0-1 layer let `locate()` zoom to 16).
+- TEST COROLLARY: a test that zooms OUTSIDE a layer's zoom range needs another
+  layer whose range reaches further, exactly as upstream's fixtures carry a
+  "Static MapML with tiles" layer (`min=0,max=10`) for the isVisible specs.
+  `test/helpers/isVisible.js` appends one in a `beforeEach`; query.test.js
+  appends one in its out-of-zoom test. Wait for `view.getMaxZoom()` to widen
+  before zooming (the update runs after `whenLayersReady`, asynchronously).
+
 ## Controls: size budget decides EXISTENCE, `controls`/`controlslist` decide `hidden`
 - Ported 1:1 from MapML.js `_createControls` / `_toggleControls` /
   `_showControls` / `_hideControls` / `_setControlsVisibility` /

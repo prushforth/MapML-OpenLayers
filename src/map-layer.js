@@ -633,6 +633,10 @@ export class HTMLLayerElement extends HTMLElement {
       visible: this.checked,
       opacity: this._opacity
     });
+    // Back-reference from the map's layer to its element, as MapML.js's
+    // Leaflet MapLayer has (`_layerEl`); the viewer uses it to tell <map-layer>
+    // groups apart from other layers when its layer collection changes.
+    this._layerGroup._layerEl = this;
     this._addLayerGroupInOrder();
     return this._layerGroup;
   }
