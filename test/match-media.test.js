@@ -4,8 +4,7 @@ import { expect, test, chromium } from '@playwright/test';
  * Phase 12 `viewer.matchMedia(query)` API. Ported from MapML.js's
  * `test/e2e/api/matchMedia/` suite (`prefers-color-scheme.test.js`,
  * `prefers-lang.test.js`, `map-zoom.test.js`, `map-projection.test.js`,
- * `map-bounding-box.test.js`, and the `combined-matchMedia.test.js` compound
- * query), following the MapML-MapLibre port's style of driving the API directly
+ * `map-bounding-box.test.js`), following the MapML-MapLibre port's style of driving the API directly
  * via `viewer.matchMedia(query).matches` in `page.evaluate` and asserting
  * native OpenLayers/DOM state.
  *
@@ -13,6 +12,9 @@ import { expect, test, chromium } from '@playwright/test';
  * `<map-style>` visibility) is covered by map-layer-media.test.js,
  * map-link-media.test.js and map-style-media.test.js; these specs exercise the
  * matcher API and its live `change` events only.
+ *
+ * The `combined-matchMedia.test.js` compound query moved to the cross-port
+ * suite: mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js.
  *
  * Fixture: test/fixtures/match-media.html.
  */
@@ -303,31 +305,5 @@ test.describe('viewer.matchMedia — bounding-box features', () => {
       document.querySelector('mapml-viewer').zoomTo(45.406314, -75.6883335, 14);
     });
     await page.waitForFunction(() => window.__bboxState?.matches === true);
-  });
-});
-
-test.describe('viewer.matchMedia — compound queries', () => {
-  test('composes color-scheme + projection + zoom + bbox in one query', async ({
-    page
-  }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
-    await gotoFixture(page);
-    const initial = await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const e = v.extent;
-      const tlE = Math.trunc(e.topLeft.pcrs.horizontal);
-      const tlN = Math.trunc(e.topLeft.pcrs.vertical);
-      const brE = Math.trunc(e.bottomRight.pcrs.horizontal);
-      const brN = Math.trunc(e.bottomRight.pcrs.vertical);
-      const query =
-        `(not (prefers-color-scheme: dark)) and ` +
-        `(map-projection: osmtile) and (map-zoom < 15) and ` +
-        `(map-top-left-easting < ${brE}) and ` +
-        `(map-bottom-right-easting > ${tlE}) and ` +
-        `(map-bottom-right-northing < ${tlN}) and ` +
-        `(map-top-left-northing > ${brN})`;
-      return v.matchMedia(query).matches;
-    });
-    expect(initial).toBe(true);
   });
 });
