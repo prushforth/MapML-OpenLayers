@@ -3,7 +3,7 @@ import { expect, test, chromium } from '@playwright/test';
 /**
  * Phase 12 `viewer.matchMedia(query)` API. Ported from MapML.js's
  * `test/e2e/api/matchMedia/` suite (`prefers-color-scheme.test.js`,
- * `prefers-lang.test.js`, `map-zoom.test.js`, `map-projection.test.js`),
+ * `prefers-lang.test.js`, `map-zoom.test.js`),
  * following the MapML-MapLibre port's style of driving the API directly
  * via `viewer.matchMedia(query).matches` in `page.evaluate` and asserting
  * native OpenLayers/DOM state.
@@ -13,10 +13,11 @@ import { expect, test, chromium } from '@playwright/test';
  * map-link-media.test.js and map-style-media.test.js; these specs exercise the
  * matcher API and its live `change` events only.
  *
- * The `combined-matchMedia.test.js` compound query and the
- * `map-bounding-box.test.js` bbox-overlap query moved to the cross-port suite:
- * mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js and
- * map-bounding-box.test.js.
+ * The `combined-matchMedia.test.js` compound query, the
+ * `map-bounding-box.test.js` bbox-overlap query and the
+ * `map-projection.test.js` projection switch moved to the cross-port suite:
+ * mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js,
+ * map-bounding-box.test.js and map-projection.test.js.
  *
  * Fixture: test/fixtures/match-media.html.
  */
@@ -216,48 +217,5 @@ test.describe('viewer.matchMedia — map-zoom', () => {
     );
     const zoomends = await page.evaluate(() => window.__zoomEndState.zoomends);
     expect(zoomends).toBe(1);
-  });
-});
-
-
-
-test.describe('viewer.matchMedia — map-projection', () => {
-  test('exposes the current projection and re-evaluates on change', async ({
-    page
-  }) => {
-    await gotoFixture(page);
-    // Add a second <map-layer> so the map has more than one layer: live
-    // projection switching (Path B) auto-adopts a LONE mismatched layer's own
-    // CRS (reverting the map), so a single-layer fixture would flip straight
-    // back to OSMTILE. With two layers the switch to CBMTILE sticks (the
-    // OSMTILE layer just becomes disabled), mirroring the real map-projection
-    // experiment.
-    await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const second = document.createElement('map-layer');
-      second.setAttribute('label', 'second');
-      v.appendChild(second);
-    });
-    await page.locator('mapml-viewer').evaluate((m) => m.whenLayersReady());
-    await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const mql = v.matchMedia('(map-projection: osmtile)');
-      const state = { initial: mql.matches, matches: mql.matches };
-      mql.addEventListener('change', () => {
-        state.matches = mql.matches;
-      });
-      window.__projState = state;
-    });
-    const initial = await page.evaluate(() => window.__projState.initial);
-    expect(initial).toBe(true);
-
-    // Flip the projection attribute; the map re-renders in the new CRS and the
-    // matcher must observe the `map-projectionchange` event and flip.
-    await page.evaluate(() => {
-      document.querySelector('mapml-viewer').setAttribute('projection', 'CBMTILE');
-    });
-    await page.waitForFunction(() => window.__projState?.matches === false);
-    const state = await page.evaluate(() => window.__projState);
-    expect(state.matches).toBe(false);
   });
 });
