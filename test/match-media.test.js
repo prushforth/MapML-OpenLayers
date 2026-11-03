@@ -3,8 +3,8 @@ import { expect, test, chromium } from '@playwright/test';
 /**
  * Phase 12 `viewer.matchMedia(query)` API. Ported from MapML.js's
  * `test/e2e/api/matchMedia/` suite (`prefers-color-scheme.test.js`,
- * `prefers-lang.test.js`, `map-zoom.test.js`, `map-projection.test.js`,
- * `map-bounding-box.test.js`), following the MapML-MapLibre port's style of driving the API directly
+ * `prefers-lang.test.js`, `map-zoom.test.js`, `map-projection.test.js`),
+ * following the MapML-MapLibre port's style of driving the API directly
  * via `viewer.matchMedia(query).matches` in `page.evaluate` and asserting
  * native OpenLayers/DOM state.
  *
@@ -13,8 +13,10 @@ import { expect, test, chromium } from '@playwright/test';
  * map-link-media.test.js and map-style-media.test.js; these specs exercise the
  * matcher API and its live `change` events only.
  *
- * The `combined-matchMedia.test.js` compound query moved to the cross-port
- * suite: mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js.
+ * The `combined-matchMedia.test.js` compound query and the
+ * `map-bounding-box.test.js` bbox-overlap query moved to the cross-port suite:
+ * mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js and
+ * map-bounding-box.test.js.
  *
  * Fixture: test/fixtures/match-media.html.
  */
@@ -257,53 +259,5 @@ test.describe('viewer.matchMedia — map-projection', () => {
     await page.waitForFunction(() => window.__projState?.matches === false);
     const state = await page.evaluate(() => window.__projState);
     expect(state.matches).toBe(false);
-  });
-});
-
-test.describe('viewer.matchMedia — bounding-box features', () => {
-  test('re-evaluates a bbox-overlap query as the viewer pans', async ({
-    page
-  }) => {
-    await gotoFixture(page);
-    await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const e = v.extent;
-      const tlE = Math.trunc(e.topLeft.pcrs.horizontal);
-      const tlN = Math.trunc(e.topLeft.pcrs.vertical);
-      const brE = Math.trunc(e.bottomRight.pcrs.horizontal);
-      const brN = Math.trunc(e.bottomRight.pcrs.vertical);
-      // Standard bbox-overlap using the initial view's own corners as the
-      // query bbox, so the initial matchMedia call returns true:
-      //   (xminm < xmaxq) and (xmaxm > xminq) and
-      //   (yminm < ymaxq) and (ymaxm > yminq)
-      const query =
-        `(map-top-left-easting < ${brE}) and ` +
-        `(map-bottom-right-easting > ${tlE}) and ` +
-        `(map-bottom-right-northing < ${tlN}) and ` +
-        `(map-top-left-northing > ${brN})`;
-      const mql = v.matchMedia(query);
-      const state = { initialMatches: mql.matches, matches: mql.matches };
-      mql.addEventListener('change', () => {
-        state.matches = mql.matches;
-      });
-      window.__bboxState = state;
-    });
-
-    const initial = await page.evaluate(
-      () => window.__bboxState.initialMatches
-    );
-    expect(initial).toBe(true);
-
-    // Pan far away so the view no longer overlaps the recorded bbox.
-    await page.evaluate(() => {
-      document.querySelector('mapml-viewer').zoomTo(0, 0, 13);
-    });
-    await page.waitForFunction(() => window.__bboxState?.matches === false);
-
-    // Pan back — should re-match.
-    await page.evaluate(() => {
-      document.querySelector('mapml-viewer').zoomTo(45.406314, -75.6883335, 14);
-    });
-    await page.waitForFunction(() => window.__bboxState?.matches === true);
   });
 });
