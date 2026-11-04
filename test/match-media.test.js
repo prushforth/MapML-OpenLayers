@@ -2,8 +2,7 @@ import { expect, test, chromium } from '@playwright/test';
 
 /**
  * Phase 12 `viewer.matchMedia(query)` API. Ported from MapML.js's
- * `test/e2e/api/matchMedia/` suite (`prefers-color-scheme.test.js`,
- * `prefers-lang.test.js`),
+ * `test/e2e/api/matchMedia/` suite (`prefers-lang.test.js`),
  * following the MapML-MapLibre port's style of driving the API directly
  * via `viewer.matchMedia(query).matches` in `page.evaluate` and asserting
  * native OpenLayers/DOM state.
@@ -15,10 +14,12 @@ import { expect, test, chromium } from '@playwright/test';
  *
  * The `combined-matchMedia.test.js` compound query, the
  * `map-bounding-box.test.js` bbox-overlap query, the
- * `map-projection.test.js` projection switch and the `map-zoom.test.js` zoom
- * queries (with the `zoomend` event) moved to the cross-port suite:
- * mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js,
- * map-bounding-box.test.js, map-projection.test.js and map-zoom.test.js.
+ * `map-projection.test.js` projection switch, the `map-zoom.test.js` zoom
+ * queries (with the `zoomend` event) and the `prefers-color-scheme.test.js`
+ * colour-scheme queries (with their `change` event) moved to the cross-port
+ * suite: mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js,
+ * map-bounding-box.test.js, map-projection.test.js, map-zoom.test.js and
+ * prefers-color-scheme.test.js.
  *
  * Fixture: test/fixtures/match-media.html.
  */
@@ -45,59 +46,6 @@ async function gotoFixture(page) {
     () => document.querySelector('mapml-viewer')?.extent !== null
   );
 }
-
-test.describe('viewer.matchMedia — prefers-color-scheme', () => {
-  test('matches "light" when the emulated color scheme is light', async ({
-    page
-  }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
-    await gotoFixture(page);
-    const result = await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      return {
-        light: v.matchMedia('(prefers-color-scheme: light)').matches,
-        dark: v.matchMedia('(prefers-color-scheme: dark)').matches
-      };
-    });
-    expect(result).toEqual({ light: true, dark: false });
-  });
-
-  test('matches "dark" when the emulated color scheme is dark', async ({
-    page
-  }) => {
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await gotoFixture(page);
-    const result = await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      return {
-        light: v.matchMedia('(prefers-color-scheme: light)').matches,
-        dark: v.matchMedia('(prefers-color-scheme: dark)').matches
-      };
-    });
-    expect(result).toEqual({ light: false, dark: true });
-  });
-
-  test('fires change when the emulated color scheme flips', async ({
-    page
-  }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
-    await gotoFixture(page);
-    await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const mql = v.matchMedia('(prefers-color-scheme: dark)');
-      const state = { count: 0, matches: mql.matches };
-      mql.addEventListener('change', () => {
-        state.count += 1;
-        state.matches = mql.matches;
-      });
-      window.__colorSchemeState = state;
-    });
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.waitForFunction(() => window.__colorSchemeState?.count === 1);
-    const state = await page.evaluate(() => window.__colorSchemeState);
-    expect(state).toEqual({ count: 1, matches: true });
-  });
-});
 
 test.describe('viewer.matchMedia — prefers-lang', () => {
   test('matches (prefers-lang: en) when the browser locale is en-CA', async () => {
