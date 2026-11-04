@@ -3,7 +3,7 @@ import { expect, test, chromium } from '@playwright/test';
 /**
  * Phase 12 `viewer.matchMedia(query)` API. Ported from MapML.js's
  * `test/e2e/api/matchMedia/` suite (`prefers-color-scheme.test.js`,
- * `prefers-lang.test.js`, `map-zoom.test.js`),
+ * `prefers-lang.test.js`),
  * following the MapML-MapLibre port's style of driving the API directly
  * via `viewer.matchMedia(query).matches` in `page.evaluate` and asserting
  * native OpenLayers/DOM state.
@@ -14,10 +14,11 @@ import { expect, test, chromium } from '@playwright/test';
  * matcher API and its live `change` events only.
  *
  * The `combined-matchMedia.test.js` compound query, the
- * `map-bounding-box.test.js` bbox-overlap query and the
- * `map-projection.test.js` projection switch moved to the cross-port suite:
+ * `map-bounding-box.test.js` bbox-overlap query, the
+ * `map-projection.test.js` projection switch and the `map-zoom.test.js` zoom
+ * queries (with the `zoomend` event) moved to the cross-port suite:
  * mapml-test test/e2e/api/matchMedia/combined-matchMedia.test.js,
- * map-bounding-box.test.js and map-projection.test.js.
+ * map-bounding-box.test.js, map-projection.test.js and map-zoom.test.js.
  *
  * Fixture: test/fixtures/match-media.html.
  */
@@ -137,85 +138,5 @@ test.describe('viewer.matchMedia — prefers-lang', () => {
     expect(result).toEqual({ en: false, fr: true });
     await context.close();
     await browser.close();
-  });
-});
-
-test.describe('viewer.matchMedia — map-zoom', () => {
-  test('exposes the current integer zoom via (map-zoom: N)', async ({
-    page
-  }) => {
-    await gotoFixture(page);
-    const result = await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      return {
-        at14: v.matchMedia('(map-zoom: 14)').matches,
-        at13: v.matchMedia('(map-zoom: 13)').matches,
-        lessThan15: v.matchMedia('(map-zoom < 15)').matches,
-        greaterThan10: v.matchMedia('(map-zoom > 10)').matches
-      };
-    });
-    expect(result).toEqual({
-      at14: true,
-      at13: false,
-      lessThan15: true,
-      greaterThan10: true
-    });
-  });
-
-  test('re-evaluates on programmatic zoomTo and fires change', async ({
-    page
-  }) => {
-    await gotoFixture(page);
-    await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const mql = v.matchMedia('(map-zoom < 15)');
-      const state = { count: 0, matches: mql.matches };
-      mql.addEventListener('change', () => {
-        state.count += 1;
-        state.matches = mql.matches;
-      });
-      window.__zoomState = state;
-    });
-    await page.evaluate(() => {
-      document.querySelector('mapml-viewer').zoomTo(45.406314, -75.6883335, 18);
-    });
-    await page.waitForFunction(() => window.__zoomState?.matches === false);
-    const state = await page.evaluate(() => window.__zoomState);
-    expect(state.matches).toBe(false);
-    expect(state.count).toBeGreaterThanOrEqual(1);
-  });
-
-  test('dispatches a zoomend DOM event when the integer zoom changes', async ({
-    page
-  }) => {
-    await gotoFixture(page);
-    await page.evaluate(() => {
-      const v = document.querySelector('mapml-viewer');
-      const state = { zoomends: 0, moveends: 0 };
-      v.addEventListener('zoomend', () => {
-        state.zoomends += 1;
-      });
-      v.addEventListener('map-moveend', () => {
-        state.moveends += 1;
-      });
-      window.__zoomEndState = state;
-    });
-    // A zoom change fires zoomend (the event dynamic-styling experiments and
-    // MapML.js's `zoomend` re-dispatch rely on).
-    await page.evaluate(() => {
-      document.querySelector('mapml-viewer').zoomTo(45.406314, -75.6883335, 16);
-    });
-    await page.waitForFunction(() => window.__zoomEndState?.zoomends >= 1);
-    const afterZoom = await page.evaluate(() => window.__zoomEndState.moveends);
-    // A pure pan (no zoom change) fires map-moveend but must NOT fire zoomend.
-    await page.evaluate(() => {
-      document.querySelector('mapml-viewer').zoomTo(45.5, -75.6, 16);
-    });
-    await page.waitForFunction(
-      (prev) => window.__zoomEndState?.moveends > prev,
-      afterZoom
-    );
-    const zoomends = await page.evaluate(() => window.__zoomEndState.zoomends);
-    expect(zoomends).toBe(1);
   });
 });
