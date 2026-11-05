@@ -590,9 +590,10 @@ still live in per-machine repo memory; this section is the committed state.
   is whole-level (Leaflet-like), so the handler rounds `view.getZoom()` (and the
   history prevZoom / out-vs-in zoom compare) with `Math.round` for clean
   "zoom level N" text AND to make the amMinZoom/amMaxZoom `mapZoom===min/maxZoom`
-  gate reachable. FIXTURE COROLLARY: to actually reach integer zoom 0 the
-  announce-movement.html viewer is 256×256 (a 256px OSMTILE tile fills the
-  viewport at z0); a larger map can't zoom out to an integer min.
+  gate reachable. FIXTURE COROLLARY: to reach integer zoom 0 in OSMTILE the
+  viewer must be no bigger than 256×256 (a 256px tile fills the viewport at
+  z0); a larger map can't zoom out to an integer min. The cross-port OSMTILE
+  fixtures therefore use a layer whose min zoom is 2.
 - min/max source: `view.getMinZoom()`/`getMaxZoom()` (0 .. resolutions-1) stand
   in for MapML.js's `_layersMinZoom`/`getMaxZoom()` — the OL viewer doesn't track
   a per-layer min zoom.
@@ -600,11 +601,20 @@ still live in per-machine repo memory; this section is the committed state.
   focus on the HOST on first Tab, so the handler listens for `focus` on the host
   and temporarily sets `aria-roledescription="region {zoom}"` on `_container`
   (cleared after 2s), same as MapML.js.
-- Tests: announce-movement.test.js (+ announce-movement.html fixture, OSMTILE UK
-  `<map-meta name=extent>` so one coarse Shift+ArrowLeft leaves west bounds). The
-  west-bound test installs a MutationObserver on the `<output>` to catch the
-  transient direction text deterministically (it's overwritten by the in-bounds
-  re-announce after the bounce) instead of racing `waitForFunction`.
+- Tests: moved to the cross-port suite, mapml-test
+  test/e2e/core/announceMovement.test.js (CBMTILE on upstream's fixtures +
+  OSMTILE counterparts, both viewer elements); the OL-only test and fixture
+  were deleted. It records every announcement with a MutationObserver on the
+  `<output>`, so the transient direction text (overwritten by the in-bounds
+  re-announce after the bounce) is caught deterministically.
+- WEB-MAP KEYBOARD: OL listens for keys on its target's SHADOW HOST and drops
+  any keydown not targeted at that host or inside its shadow root
+  (Map.handleMapBrowserEvent). For web-map that host is the inner
+  `div.mapml-web-map`, but focus rests on the `<map>`, so arrow/+/- were dead
+  (`keyboardEventTarget: this` does NOT help - the target check still fails).
+  web-map.js `_setUpEvents` forwards the `<map>`'s own keydowns to the div as a
+  non-bubbling cancelable clone (and preventDefaults the original if the clone
+  was cancelled); `_removeEvents` detaches it.
 
 ### Phase 11 — `<map-a>` feature links (DONE)
 - `src/map-a.js` (HTMLAnchorElement) = thin href/target/type/inplace attr

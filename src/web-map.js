@@ -108,6 +108,39 @@ export class HTMLWebMapElement extends MapmlViewerMixin(HTMLMapElement) {
     if (this.poster) this.poster.setAttribute('hidden', '');
   }
 
+  // OpenLayers listens for keys on its target's shadow host and only acts on
+  // events targeted at that host or inside its shadow root. Here the host is
+  // the inner div, but focus rests on the `<map>`, so its arrow/+/- presses
+  // never moved the map. Pass the `<map>`'s own key presses on to the div
+  // (not bubbling, so they don't come back here).
+  _setUpEvents() {
+    super._setUpEvents();
+    this._boundKeydownForwarder = (e) => {
+      if (e.target !== this || !this._webMapRoot) return;
+      const forwarded = new KeyboardEvent('keydown', {
+        key: e.key,
+        code: e.code,
+        location: e.location,
+        repeat: e.repeat,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        cancelable: true
+      });
+      if (!this._webMapRoot.dispatchEvent(forwarded)) e.preventDefault();
+    };
+    this.addEventListener('keydown', this._boundKeydownForwarder);
+  }
+
+  _removeEvents() {
+    super._removeEvents();
+    if (this._boundKeydownForwarder) {
+      this.removeEventListener('keydown', this._boundKeydownForwarder);
+      this._boundKeydownForwarder = null;
+    }
+  }
+
   // Seam override: size the `<map>` element itself (ported from MapML.js
   // web-map.js _changeWidth/_changeHeight, which sets an inline style on the
   // element) plus the inner OpenLayers container, then updateSize.
