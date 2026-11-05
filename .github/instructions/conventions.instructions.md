@@ -776,17 +776,12 @@ still live in per-machine repo memory; this section is the committed state.
   `zoomend` only when the integer zoom changes (a pure pan fires `map-moveend`
   but NOT `zoomend`). The `<map-style>` MutationObserver then re-restyles. The
   broader event forwarding (movestart/move/mouse*) is NOT ported yet — add on
-  demand. Regression: match-media.test.js "dispatches a zoomend DOM event…".
-- Tests: test/match-media.test.js (10) + fixture test/fixtures/match-media.html
-  (OSMTILE Ottawa zoom 14, tiles routed to a 1×1 png). Modelled on MapML-MapLibre
-  tests/match-media.spec.ts (drive `viewer.matchMedia(q).matches` in
-  page.evaluate, assert native state) rather than upstream's `media=`-attr DOM
-  visibility, since the `media=` attribute is the follow-up slice. prefers-lang
-  launches its own `chromium.launch()` context per locale — MUST pass
-  `baseURL:'http://localhost:5173'` to `newContext` (manual contexts don't
-  inherit the playwright.config `use.baseURL`, so a relative `goto` 404s).
-  map-projection test flips the attribute and asserts the matcher goes false
-  (no re-render assertion — deferred). Full build + lint clean.
+  demand. Regression: mapml-test api/matchMedia/map-zoom.test.js.
+- Tests: all moved to the cross-port suite, mapml-test
+  test/e2e/api/matchMedia/*.test.js (test/match-media.test.js and its fixture
+  were deleted). A spec needing another locale should use `test.use({ locale })`
+  rather than `chromium.launch()` + `newContext`, which doesn't inherit the
+  playwright.config `use.baseURL`.
 - NEXT: `media=` attribute on `<map-layer>`/`<map-link>`/`<map-style>` (the
   `<map-style media>` TODO already noted in map-style.js) — register a
   `viewer.matchMedia(mediaAttr)` matcher per element, toggle its
@@ -1419,7 +1414,4 @@ instead of painting a grid over the data. Live example:
   run against another port via a throwaway config that spreads
   `playwright.config.js` and overrides `use.baseURL` + `webServer.command/url`
   (`npm run dev -- --port=5199 --strictPort`). Don't kill the user's server.
-  CAVEAT: the two match-media.test.js `prefers-lang` specs launch their own
-  context with `baseURL: 'http://localhost:5173'` HARDCODED, so they are the
-  expected (only) failures of a throwaway-port run.
 
