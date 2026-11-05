@@ -15,6 +15,7 @@
  * the first layer checkbox when expanded via the keyboard.
  */
 import Control from 'ol/control/Control.js';
+import { unByKey } from 'ol/Observable.js';
 
 export class LayerControl extends Control {
   constructor(viewer) {
@@ -102,7 +103,7 @@ export class LayerControl extends Control {
   setMap(map) {
     const previous = this.getMap();
     if (previous) {
-      previous.un('movestart', this._collapse);
+      unByKey(this._moveStartKeys);
       previous
         .getTargetElement()
         ?.removeEventListener('touchstart', this._outsideTouch);
@@ -110,7 +111,16 @@ export class LayerControl extends Control {
     super.setMap(map);
     if (map) {
       // Auto-collapse on pan/zoom and on any touch outside the control.
-      map.on('movestart', this._collapse);
+      // OL dispatches the map's first movestart (+ moveend) on its SECOND
+      // frame, i.e. once tiles arrive, well after load and with nothing
+      // moved; Leaflet's comes synchronously while the map is created. So
+      // only collapse on the movestarts after that initial move, else a
+      // control opened while the map loads snaps shut by itself.
+      this._moveStartKeys = [
+        map.once('moveend', () => {
+          this._moveStartKeys.push(map.on('movestart', this._collapse));
+        })
+      ];
       map
         .getTargetElement()
         ?.addEventListener('touchstart', this._outsideTouch, { passive: true });

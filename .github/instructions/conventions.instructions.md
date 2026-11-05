@@ -99,6 +99,13 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   call `viewport.focus({preventScroll:true})`. Pointer focus is NOT :focus-visible
   so it doesn't trip the focus ring. Regression test in `test/feature-index.test.js`
   ("a pointerdown on the map surface refocuses...").
+- OL's FIRST `movestart` (+`moveend`) comes on the map's SECOND frame (when
+  tiles arrive, ~250-500ms after `whenLayersReady()`), with nothing moved;
+  Leaflet's is synchronous at map creation. LayerControl therefore subscribes
+  its `movestart` collapse only after `map.once('moveend')`, else a layer
+  control opened during load snaps shut (flaked cross-port
+  map-change-event.test.js under load). Any new "collapse/close on movestart"
+  must do the same.
 - Number-key handler is on `this._map.getViewport()` (FeatureIndexOverlay.enable),
   so it only fires when focus is inside the map — same design as MapML.js/MapLibre.
 
