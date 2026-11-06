@@ -786,10 +786,11 @@ export class ContextMenu {
       return;
     }
 
-    // Menu-open single-letter shortcut for a mouse-opened menu (focus
-    // still on the canvas). When focus is inside the menu, _onMenuKeyDown
-    // handles it first and preventDefault marks the event consumed.
+    // Keys for a mouse-opened menu (focus still on the canvas). When focus is
+    // inside the menu, _onMenuKeyDown handles them first and preventDefault
+    // marks the event consumed.
     if (!this._menu.hidden && !e.defaultPrevented) {
+      if (this._enterMenuFromKey(e)) return;
       if (this._handleMenuLetterShortcut(e)) return;
     }
 
@@ -846,11 +847,39 @@ export class ContextMenu {
     return false;
   }
 
+  // ArrowDown / Tab moves focus into a mouse-opened menu at its first enabled
+  // item, ArrowUp / Shift+Tab at its last, as MapML.js `_onKeyDown` does (it
+  // listens on the document while the menu is visible).
+  _enterMenuFromKey(e) {
+    const down = e.code === 'ArrowDown' || (e.code === 'Tab' && !e.shiftKey);
+    const up = e.code === 'ArrowUp' || (e.code === 'Tab' && e.shiftKey);
+    if (!down && !up) return false;
+    e.preventDefault();
+    this._focusItem(
+      down ? this._firstEnabledIndex() : this._lastEnabledIndex()
+    );
+    return true;
+  }
+
   _handleMapWideShortcut(e) {
     if (
       this._menu.hidden &&
       (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))
     ) {
+      // On a layer-control row, leave the key to the browser: its native
+      // contextmenu event opens that row's layer/extent menu (LayerControl
+      // `_openLayerContextMenu`), as in MapML.js.
+      if (
+        e
+          .composedPath()
+          .some((n) =>
+            n.matches?.(
+              'fieldset.mapml-layer-item, fieldset.mapml-layer-extent'
+            )
+          )
+      ) {
+        return;
+      }
       e.preventDefault();
       const size = this._map.getSize() ?? [0, 0];
       this._clickCoordinate = this._map.getView().getCenter();

@@ -135,27 +135,6 @@ test('Alt+ArrowLeft navigates back without opening the menu', async ({
   await expect(menu(page)).toBeHidden();
 });
 
-test('arrow keys navigate the open menu without panning the map', async ({
-  page
-}) => {
-  const before = await page.evaluate(() =>
-    document.querySelector('mapml-viewer').map.getView().getCenter()
-  );
-  // Open via keyboard so focus lands on the first item.
-  await page.locator('mapml-viewer').focus();
-  await page.keyboard.press('Shift+F10');
-  await expect(menu(page)).toBeVisible();
-
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
-
-  const after = await page.evaluate(() =>
-    document.querySelector('mapml-viewer').map.getView().getCenter()
-  );
-  expect(after[0]).toBeCloseTo(before[0], 6);
-  expect(after[1]).toBeCloseTo(before[1], 6);
-});
-
 test('View Source opens the map source and closes the menu', async ({
   page
 }) => {

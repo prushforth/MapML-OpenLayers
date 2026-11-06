@@ -11,8 +11,8 @@
  *
  * The collapsed pill sizing/styling (40 x 40, stacked-layers icon) follows the
  * MapML-MapLibre port. Behaviour ported from MapML.js: hover/click to expand,
- * collapse on map movestart or an outside touch, and keyboard focus moves to
- * the first layer checkbox when expanded via the keyboard.
+ * collapse on map movestart, a map click or an outside touch, and keyboard
+ * focus moves to the first layer checkbox when expanded via the keyboard.
  */
 import Control from 'ol/control/Control.js';
 import { unByKey } from 'ol/Observable.js';
@@ -103,7 +103,7 @@ export class LayerControl extends Control {
   setMap(map) {
     const previous = this.getMap();
     if (previous) {
-      unByKey(this._moveStartKeys);
+      unByKey(this._collapseKeys);
       previous
         .getTargetElement()
         ?.removeEventListener('touchstart', this._outsideTouch);
@@ -116,10 +116,15 @@ export class LayerControl extends Control {
       // moved; Leaflet's comes synchronously while the map is created. So
       // only collapse on the movestarts after that initial move, else a
       // control opened while the map loads snaps shut by itself.
-      this._moveStartKeys = [
+      this._collapseKeys = [
         map.once('moveend', () => {
-          this._moveStartKeys.push(map.on('movestart', this._collapse));
-        })
+          this._collapseKeys.push(map.on('movestart', this._collapse));
+        }),
+        // And on a click on the map, as Leaflet's Control.Layers does
+        // (MapML.js's base class): e.g. the click that dismisses a
+        // layer/extent menu, which kept the control open after the pointer
+        // left it.
+        map.on('click', this._collapse)
       ];
       map
         .getTargetElement()
