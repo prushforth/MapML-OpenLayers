@@ -19,6 +19,9 @@ import { Transformation } from '../../geometry/Transformation.js';
 import { LatLng } from '../LatLng.js';
 import { Earth } from '../Earth.js';
 
+// Leaflet's SphericalMercator.MAX_LATITUDE.
+const MAX_LATITUDE = 85.0511287798;
+
 const Proj = {};
 
 Proj.CRS = class {
@@ -57,23 +60,15 @@ Proj.CRS = class {
   }
 
   // @method project(latlng: LatLng): Point
+  // Only Web Mercator clamps latitude, as MapML.js's OSMTILE (Leaflet's
+  // SphericalMercator) does, to keep the poles finite. Every other CRS is
+  // projected as given, as proj4leaflet does: a gcrs area of use (CBMTILE's
+  // starts at 40.04°N) is not a domain, and clamping to it flattens content
+  // south of it.
   project(latlng) {
     let lat = latlng.lat;
-    // Constrain latitude to the projection's own valid gcrs domain before
-    // projecting, so an out-of-domain latitude can't hit proj4's pole
-    // singularity (Infinity/null) and yield non-finite coordinates. For Web
-    // Mercator (EPSG:3857) that domain is ≈±85.0511°; custom projections carry
-    // their own domain (derived from their pcrs bounds in defineCustomProjection).
-    // Guarded so a missing or degenerate range is simply left unclamped rather
-    // than forcing latitudes to a bogus value.
-    const vertical = this.options?.crs?.gcrs?.vertical;
-    if (
-      vertical &&
-      Number.isFinite(vertical.min) &&
-      Number.isFinite(vertical.max) &&
-      vertical.min < vertical.max
-    ) {
-      lat = Math.max(Math.min(vertical.max, lat), vertical.min);
+    if (this.code === 'EPSG:3857') {
+      lat = Math.max(Math.min(MAX_LATITUDE, lat), -MAX_LATITUDE);
     }
     const point = this._proj.forward([latlng.lng, lat]);
     return new Point(point[0], point[1]);

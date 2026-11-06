@@ -1407,6 +1407,16 @@ instead of painting a grid over the data. Live example:
   gates on `getProjection() === 'OSMTILE'` as well as the attribute. Wait on
   the grafted CONTENT, never on `src` alone.
 
+## `Proj.CRS.project` clamps latitude ONLY for EPSG:3857
+- Upstream parity: MapML.js's OSMTILE is Leaflet's `CRS.EPSG3857`, whose
+  SphericalMercator clamps to ±85.0511287798; WGS84/CBMTILE/APSTILE/custom are
+  proj4leaflet CRSs that never clamp. `src/mapml/geo/crs/Proj.js` mirrors that.
+- NEVER clamp to `options.crs.gcrs` — those ranges are EPSG "areas of use", not
+  domains (CBMTILE's starts at 40.04°N, APSTILE's at 60°N). Clamping to them
+  flattened every gcrs feature south of the limit onto that parallel (Arizona
+  in CBMTILE drew as a line) and corrupted `<map-feature>`/`<map-layer>.extent`.
+  Caught by cross-port core/axisInferring.test.js (CBMTILE).
+
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.
   DIAGNOSTIC: `grep -c 'expect(received)' <log>` — if it is ZERO and every
