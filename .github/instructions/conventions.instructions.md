@@ -106,8 +106,15 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   control opened during load snaps shut (flaked cross-port
   map-change-event.test.js under load). Any new "collapse/close on movestart"
   must do the same.
-- Number-key handler is on `this._map.getViewport()` (FeatureIndexOverlay.enable),
-  so it only fires when focus is inside the map — same design as MapML.js/MapLibre.
+- Number-key handler is on `this._map.getViewport()` (FeatureIndexOverlay.enable)
+  PLUS the viewer host, filtered to `e.composedPath()[0] === viewer`: Tab rests
+  focus on the HOST (outside the viewport), where Leaflet's container would
+  have it, so a viewport-only listener ignored `9`/`8` right after Tab. Any
+  map-focused key handler needs both.
+- MapKeyboard pans 80px per arrow, Shift x3, Ctrl /5 (MapML.js
+  handlers/keyboard.js + Leaflet panDelta). Cross-port specs that pan with the
+  keyboard (feature index results, history) depend on landing where MapML.js
+  lands.
 
 ## Control tab order (accessibility)
 - Full tab order: viewer host (whole-map focus ring, `:host(:focus-within)`) →

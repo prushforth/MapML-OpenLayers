@@ -4,9 +4,10 @@
  * interactions, `KeyboardPan` + `KeyboardZoom`, which we replace here).
  *
  * Behaviour:
- *   - Arrow keys pan. Shift+Arrow pans a coarse "page" step; Ctrl+Arrow pans a
- *     fine step. Alt+Arrow is reserved for history back/forward (context menu)
- *     and Meta is left to the browser, so both are ignored here.
+ *   - Arrow keys pan 80px, as MapML.js (Leaflet's panDelta); Shift+Arrow
+ *     pans 3x that, Ctrl+Arrow a fifth of it. Alt+Arrow is reserved for
+ *     history back/forward (context menu) and Meta is left to the browser,
+ *     so both are ignored here.
  *   - `+`/`=` zoom in, `-`/`_` zoom out, snapping to whole zoom levels the way
  *     Leaflet/MapML.js do (OpenLayers' KeyboardZoom leaves fractional zooms).
  *
@@ -47,9 +48,9 @@ const ARROW_VECTORS = {
 const ZOOM_IN_KEYS = ['+', '='];
 const ZOOM_OUT_KEYS = ['-', '_'];
 
-const BASE_PAN_PIXELS = 128;
+const BASE_PAN_PIXELS = 80; // Leaflet's Keyboard panDelta, as in MapML.js
 const PAGE_PAN_MULTIPLIER = 3; // Shift+Arrow: coarse pan
-const FINE_PAN_DIVISOR = 4; // Ctrl+Arrow: fine pan
+const FINE_PAN_DIVISOR = 5; // Ctrl+Arrow: fine pan (MapML.js handlers/keyboard.js)
 
 export class MapKeyboard extends Interaction {
   constructor(options = {}) {

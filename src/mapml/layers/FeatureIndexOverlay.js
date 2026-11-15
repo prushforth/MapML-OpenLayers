@@ -91,6 +91,7 @@ export class FeatureIndexOverlay {
 
     this._checkOverlap = this._checkOverlap.bind(this);
     this._onKeyDown = this._onKeyDown.bind(this);
+    this._onHostKeyDown = this._onHostKeyDown.bind(this);
     this._onPopupOpen = this._onPopupOpen.bind(this);
     this._onPopupClose = this._onPopupClose.bind(this);
     this._onFocusIn = this._onFocusIn.bind(this);
@@ -116,6 +117,7 @@ export class FeatureIndexOverlay {
     this._unsubscribeHost = this._host.onEntriesChanged(this._checkOverlap);
     const container = this._map.getViewport();
     container.addEventListener('keydown', this._onKeyDown);
+    this._viewer.addEventListener('keydown', this._onHostKeyDown);
     this._viewer.addEventListener('mapml:contentpopupopen', this._onPopupOpen);
     this._viewer.addEventListener(
       'mapml:contentpopupclose',
@@ -135,6 +137,7 @@ export class FeatureIndexOverlay {
     this._unsubscribeHost = null;
     const container = this._map.getViewport();
     container.removeEventListener('keydown', this._onKeyDown);
+    this._viewer.removeEventListener('keydown', this._onHostKeyDown);
     this._viewer.removeEventListener(
       'mapml:contentpopupopen',
       this._onPopupOpen
@@ -348,6 +351,13 @@ export class FeatureIndexOverlay {
       if (feature.label === this._locale.fIndexPreviousResults) key = 8;
       this._body.appendChild(this._updateOutput(feature.label, feature.index, key));
     }
+  }
+
+  // Tab rests focus on the viewer element itself, which (unlike Leaflet's
+  // map container) is outside the viewport, so its keys are taken here.
+  // Keys from inside the shadow tree reach the viewport listener instead.
+  _onHostKeyDown(e) {
+    if (e.composedPath()[0] === this._viewer) this._onKeyDown(e);
   }
 
   // Number-key handler: `1`–`7` activate the matching feature on the current

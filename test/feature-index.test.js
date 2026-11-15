@@ -4,9 +4,11 @@ import { expect, test } from '@playwright/test';
  * The feature-index accessibility overlay (a centred reticle box and an
  * `aria-live` list of the features overlapping it, numbered 1..7 with 8/9
  * paging), switched on with the `controlslist="featureindex"` button. The
- * control itself is tested in mapml-test core/featureIndexControl.test.js;
- * what remains here belongs to mapml-test
- * core/featureIndexOverlayResults.test.js and to the control tab order.
+ * control itself is tested in mapml-test core/featureIndexControl.test.js,
+ * and the results list, its paging and number keys in
+ * core/featureIndexOverlayResults.test.js. What remains here is the control
+ * tab order, OpenLayers' pointerdown refocus, and how number-key popups are
+ * dismissed.
  */
 
 const FIXTURE = '/test/fixtures/feature-index.html';
@@ -34,19 +36,6 @@ function boxHidden(page) {
       .querySelector('mapml-viewer')
       .shadowRoot.querySelector('.mapml-feature-index-box');
     return box ? box.hasAttribute('hidden') : null;
-  });
-}
-
-function indexContent(page) {
-  return page.evaluate(() => {
-    const body = document
-      .querySelector('mapml-viewer')
-      .shadowRoot.querySelector('.mapml-feature-index-content');
-    return {
-      spanCount: body.childElementCount,
-      text: body.textContent,
-      firstKey: body.querySelector('kbd')?.textContent ?? ''
-    };
   });
 }
 
@@ -127,49 +116,6 @@ test('the tab order is host -> one feature -> controls in corner order (TR befor
   );
 });
 
-test('the overlay lists the features overlapping the reticle', async ({
-  page
-}) => {
-  await indexButton(page).click();
-  const { spanCount, text, firstKey } = await indexContent(page);
-  // 7 numbered features + the "More results" (9) paging row.
-  expect(spanCount).toBe(8);
-  expect(firstKey).toBe('1');
-  expect(text).toContain('Feature 0');
-  expect(text).not.toContain('No features found');
-  expect(text).toContain('More results');
-});
-
-test('number keys 9 / 8 page forward and back through the results', async ({
-  page
-}) => {
-  await indexButton(page).click();
-  await page.keyboard.press('9');
-  let content = await indexContent(page);
-  // Page two: the 8th feature (key resets to 1) + the "Previous results" row.
-  expect(content.spanCount).toBe(2);
-  expect(content.text).toContain('Feature 7');
-  expect(content.text).toContain('Previous results');
-
-  await page.keyboard.press('8');
-  content = await indexContent(page);
-  expect(content.spanCount).toBe(8);
-  expect(content.text).toContain('Feature 0');
-});
-
-test('number key 1 activates the first feature and opens its popup', async ({
-  page
-}) => {
-  await indexButton(page).click();
-  await page.keyboard.press('1');
-  await expect(
-    page.locator('mapml-viewer').locator('.mapml-popup')
-  ).toBeVisible();
-  await expect(
-    page.locator('mapml-viewer').locator('.mapml-popup-content')
-  ).toContainText('Feature 0');
-});
-
 test('a pointerdown on the map surface refocuses the viewport so number keys work after a mouse pan', async ({
   page
 }) => {
@@ -229,24 +175,3 @@ test('activating a property-less feature dismisses an open popup', async ({
     page.locator('mapml-viewer').locator('.mapml-popup')
   ).toBeHidden();
 });
-
-test('panning the cluster off the reticle shows "No features found" with the reticle still visible', async ({
-  page
-}) => {
-  await indexButton(page).click();
-  // Move the view far east of the cluster (view-projection metres, EPSG:3857).
-  await page.evaluate(() => {
-    document
-      .querySelector('mapml-viewer')
-      .map.getView()
-      .setCenter([16697923, 0]);
-  });
-  await page.waitForFunction(() => {
-    const body = document
-      .querySelector('mapml-viewer')
-      .shadowRoot.querySelector('.mapml-feature-index-content');
-    return body && body.textContent.includes('No features found');
-  });
-  expect(await boxHidden(page)).toBe(false);
-});
-

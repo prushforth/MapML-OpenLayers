@@ -46,12 +46,17 @@ test.beforeEach(async ({ page }) => {
   await page.locator('mapml-viewer').focus();
 });
 
-test('arrow keys pan; Shift is coarse and Ctrl is fine', async ({ page }) => {
+test('arrow keys pan 80px; Shift is 3x coarser and Ctrl 5x finer', async ({
+  page
+}) => {
   await reset(page, [0, 0], 1);
+  const resolution = await page.evaluate(() =>
+    document.querySelector('mapml-viewer').map.getView().getResolution()
+  );
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(250);
   const base = (await read(page)).cx;
-  expect(base).toBeGreaterThan(0);
+  expect(base / resolution).toBeCloseTo(80, 3);
 
   await reset(page, [0, 0], 1);
   await page.keyboard.press('Shift+ArrowRight');
@@ -63,7 +68,7 @@ test('arrow keys pan; Shift is coarse and Ctrl is fine', async ({ page }) => {
   await page.keyboard.press('Control+ArrowRight');
   await page.waitForTimeout(250);
   const fine = (await read(page)).cx;
-  expect(fine / base).toBeCloseTo(0.25, 1);
+  expect(fine / base).toBeCloseTo(0.2, 1);
 });
 
 test('Alt+Arrow does not pan (reserved for history)', async ({ page }) => {
