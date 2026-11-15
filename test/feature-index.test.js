@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * `controlslist="featureindex"` — the megaphone toggle button plus the
- * feature-index accessibility overlay it drives (a centred reticle box and an
+ * The feature-index accessibility overlay (a centred reticle box and an
  * `aria-live` list of the features overlapping it, numbered 1..7 with 8/9
- * paging). Ported from MapML.js's `test/e2e/core/featureIndexOverlayResults`
- * spec and MapML-MapLibre's `feature-index-control` / `controls-list` specs
- * (the control is a MapLibre addition, not in MapML.js), asserting against the
- * overlay DOM in the viewer shadow root.
+ * paging), switched on with the `controlslist="featureindex"` button. The
+ * control itself is tested in mapml-test core/featureIndexControl.test.js;
+ * what remains here belongs to mapml-test
+ * core/featureIndexOverlayResults.test.js and to the control tab order.
  */
 
 const FIXTURE = '/test/fixtures/feature-index.html';
@@ -53,43 +52,6 @@ function indexContent(page) {
 
 test.beforeEach(async ({ page }) => {
   await gotoFixture(page);
-});
-
-test('the megaphone button shows only with the featureindex token', async ({
-  page
-}) => {
-  await expect(indexButton(page)).toBeVisible();
-  await page.evaluate(() => {
-    document.querySelector('mapml-viewer').setAttribute('controlslist', '');
-  });
-  // The control is created once and stays in the DOM; the token decides
-  // `hidden` (ported from MapML.js's _showControls).
-  await expect(
-    page.locator('mapml-viewer').locator('.mapml-feature-index-button')
-  ).toBeHidden();
-  // Re-adding the token shows it again.
-  await page.evaluate(() => {
-    document
-      .querySelector('mapml-viewer')
-      .setAttribute('controlslist', 'featureindex');
-  });
-  await expect(indexButton(page)).toBeVisible();
-});
-
-test('the button carries the localized label and toggles aria-pressed + reticle', async ({
-  page
-}) => {
-  await expect(indexButton(page)).toHaveAttribute('aria-label', 'Feature index');
-  await expect(indexButton(page)).toHaveAttribute('aria-pressed', 'false');
-  expect(await boxHidden(page)).toBe(true);
-
-  await indexButton(page).click();
-  await expect(indexButton(page)).toHaveAttribute('aria-pressed', 'true');
-  expect(await boxHidden(page)).toBe(false);
-
-  await indexButton(page).click();
-  await expect(indexButton(page)).toHaveAttribute('aria-pressed', 'false');
-  expect(await boxHidden(page)).toBe(true);
 });
 
 test('the tab order is host -> one feature -> controls in corner order (TR before BR)', async ({
@@ -268,7 +230,6 @@ test('activating a property-less feature dismisses an open popup', async ({
   ).toBeHidden();
 });
 
-
 test('panning the cluster off the reticle shows "No features found" with the reticle still visible', async ({
   page
 }) => {
@@ -289,29 +250,3 @@ test('panning the cluster off the reticle shows "No features found" with the ret
   expect(await boxHidden(page)).toBe(false);
 });
 
-test('a user preference forces the overlay on and disables the button', async ({
-  page
-}) => {
-  // Dedicated fixture: <map-options> forces featureIndexOverlayOption on before
-  // the viewer connects (GlobalM merges it into M.options at module init).
-  await page.goto('/test/fixtures/feature-index-preference.html', {
-    waitUntil: 'load'
-  });
-  await page.waitForFunction(() => {
-    const v = document.querySelector('mapml-viewer');
-    return !!v?.shadowRoot?.querySelector('.mapml-feature-index-button button');
-  });
-
-  // As in MapML.js, the forced overlay shows only once the map has focus.
-  expect(await boxHidden(page)).toBe(true);
-  await page.keyboard.press('Tab');
-  await expect.poll(() => boxHidden(page)).toBe(false);
-  await expect(indexButton(page)).toHaveAttribute('aria-pressed', 'true');
-  await expect(indexButton(page)).toBeDisabled();
-  await expect(indexButton(page)).toHaveAttribute('aria-disabled', 'true');
-
-  // Clicking is a no-op — an a11y preference can't be overridden from the UI.
-  await indexButton(page).click({ force: true });
-  expect(await boxHidden(page)).toBe(false);
-  await expect(indexButton(page)).toHaveAttribute('aria-pressed', 'true');
-});
