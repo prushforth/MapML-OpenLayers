@@ -233,6 +233,24 @@ test('a pointerdown on the map surface refocuses the viewport so number keys wor
   ).toBeVisible();
 });
 
+test('Escape from a popup returns focus to the map while the overlay is on', async ({
+  page
+}) => {
+  await indexButton(page).click();
+  await page.keyboard.press('1');
+  await expect(
+    page.locator('mapml-viewer').locator('.mapml-popup')
+  ).toBeVisible();
+  expect(await boxHidden(page)).toBe(true);
+  // MapML.js binds focusMap (not focusFeature) while the overlay is on, so
+  // the map regains focus and the reticle shows again.
+  await page.keyboard.press('Escape');
+  await expect(
+    page.locator('mapml-viewer').locator('.mapml-popup')
+  ).toBeHidden();
+  await expect.poll(() => boxHidden(page)).toBe(false);
+});
+
 test('activating a property-less feature dismisses an open popup', async ({
   page
 }) => {
@@ -284,7 +302,10 @@ test('a user preference forces the overlay on and disables the button', async ({
     return !!v?.shadowRoot?.querySelector('.mapml-feature-index-button button');
   });
 
-  expect(await boxHidden(page)).toBe(false);
+  // As in MapML.js, the forced overlay shows only once the map has focus.
+  expect(await boxHidden(page)).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect.poll(() => boxHidden(page)).toBe(false);
   await expect(indexButton(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(indexButton(page)).toBeDisabled();
   await expect(indexButton(page)).toHaveAttribute('aria-disabled', 'true');

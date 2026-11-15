@@ -898,6 +898,8 @@ export const MapmlViewerMixin = (Base) =>
 
     reload() {
       this._history?.reload();
+      // As MapML.js: reload returns focus to the map.
+      this.focus();
     }
 
     // Resize the host (and OL viewport) to an author-supplied pixel width/height,
@@ -1580,6 +1582,8 @@ export const MapmlViewerMixin = (Base) =>
       } else {
         this.requestFullscreen?.();
       }
+      // As MapML.js's toggleFullscreen: focus the map.
+      this.focus();
     }
   };
 

@@ -39,6 +39,9 @@ export class FeatureIndexControl extends Control {
       // A user/UA preference overrides the map UI: can't toggle when forced.
       if (featureIndexPreference() !== undefined) return;
       this._viewer.featureIndex = !this._viewer.featureIndex;
+      // Hand focus back to the map, as MapML.js's map buttons (fullscreen,
+      // geolocation) do: the overlay shows only while the map has focus.
+      this._viewer.map.getViewport().focus({ preventScroll: true });
     };
     this._onChanged = () => this._render();
 

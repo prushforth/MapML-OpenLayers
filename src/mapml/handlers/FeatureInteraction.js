@@ -246,13 +246,19 @@ export class FeatureInteraction {
   }
 
   // Escape from an open popup closes it and returns focus to the source
-  // feature (matches MapML.js, where the tooltip reappears on the feature).
+  // feature (matches MapML.js, where the tooltip reappears on the feature),
+  // or, while the feature index overlay is on, to the map (MapML.js binds
+  // `focusMap` instead of `focusFeature` then).
   _onPopupKeyDown(e) {
     if (e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
     const featureEl = this._openFeatureEl;
     this.closePopup();
+    if (this._viewer.featureIndex) {
+      this._viewer.focus();
+      return;
+    }
     if (!featureEl) return;
     if (!this._viewer._featureIndex?.focusFeature(featureEl)) {
       this._viewer.focus();

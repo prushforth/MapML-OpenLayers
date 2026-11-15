@@ -86,7 +86,7 @@ export class GeolocationButton extends Control {
   }
 
   destroy() {
-    this.stop();
+    this._stop();
     this._button.removeEventListener('click', this._onClick);
   }
 
@@ -119,11 +119,21 @@ export class GeolocationButton extends Control {
     this._geolocation.on('error', this._onError);
     map.on('pointerdrag', this._onPointerDrag);
     this._setState(STATE.FOLLOWING);
+    // MapML.js focuses the map after start/stop so that the feature index
+    // overlay is displayed.
+    this._viewer.focus();
   }
 
   // Public: stop tracking and tear the marker down (called by the viewer's
-  // locate() API and on destroy — matches MapML.js `GeolocationButton.stop`).
+  // locate() API — matches MapML.js `GeolocationButton.stop`), then focus the
+  // map as MapML.js does.
   stop() {
+    if (this._state === STATE.OFF) return;
+    this._stop();
+    this._viewer.focus();
+  }
+
+  _stop() {
     if (this._state === STATE.OFF) return;
     const map = this.getMap();
     if (this._geolocation) {

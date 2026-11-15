@@ -18,8 +18,10 @@
  * Behaviour parity: keys `1`–`7` activate the matching feature (popup if it
  * has `<map-properties>`, else focus); key `9` pages forward ("More results"),
  * key `8` back ("Previous results"); "No features found" when nothing overlaps;
- * the `<output>` is visually hidden until {@link enable}d so sighted users see
- * only the reticle, which itself hides behind an open feature popup.
+ * like MapML.js, the reticle and the results list show only while the map
+ * itself has focus (Leaflet's container `focus`/`blur`, here the viewer
+ * element or the OL viewport) — not while a control, feature or popup inside
+ * it does — and the reticle hides behind an open feature popup.
  */
 import { boundingExtent, intersects } from 'ol/extent.js';
 
@@ -59,6 +61,13 @@ export class FeatureIndexOverlay {
     this._active = false;
     this._popupOpen = false;
     this._unsubscribeHost = null;
+    // What MapML.js's focus/blur handling last did to the reticle and to the
+    // results list (`_container` / `_output` there), tracked apart because a
+    // blur into a popup hides only the reticle.
+    this._boxShown = false;
+    this._listShown = false;
+    this._mapFocused = false;
+    this._ariaTimer = null;
 
     const container = this._map.getViewport();
 
@@ -73,6 +82,7 @@ export class FeatureIndexOverlay {
     this._output.setAttribute('role', 'status');
     this._output.setAttribute('aria-live', 'polite');
     this._output.setAttribute('aria-atomic', 'true');
+    this._output.setAttribute('aria-hidden', 'true');
     container.appendChild(this._output);
 
     this._body = document.createElement('span');
@@ -83,14 +93,26 @@ export class FeatureIndexOverlay {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onPopupOpen = this._onPopupOpen.bind(this);
     this._onPopupClose = this._onPopupClose.bind(this);
+    this._onFocusIn = this._onFocusIn.bind(this);
+    this._onFocusOut = this._onFocusOut.bind(this);
+    // The viewer element sees focus entering and leaving it; focus moving
+    // within its shadow tree (e.g. a control -> the viewport) reaches only the
+    // render root, since the host is both target and relatedTarget there.
+    this._focusTargets = [viewer, viewer.renderRoot];
+    for (const target of this._focusTargets) {
+      target.addEventListener('focusin', this._onFocusIn);
+      target.addEventListener('focusout', this._onFocusOut);
+    }
   }
 
-  // Show the reticle + results overlay and start tracking the map. Rebuilds
-  // the results now and whenever the host's inbound set changes.
+  // Start tracking the map: the reticle + results overlay show while the map
+  // has focus. Rebuilds the results now and whenever the host's inbound set
+  // changes.
   enable() {
     if (this._active) return;
     this._active = true;
-    this._output.classList.remove('mapml-screen-reader-output');
+    this._mapFocused = this._hasMapFocus();
+    this._boxShown = this._listShown = this._mapFocused;
     this._unsubscribeHost = this._host.onEntriesChanged(this._checkOverlap);
     const container = this._map.getViewport();
     container.addEventListener('keydown', this._onKeyDown);
@@ -99,7 +121,7 @@ export class FeatureIndexOverlay {
       'mapml:contentpopupclose',
       this._onPopupClose
     );
-    this._syncBoxVisibility();
+    this._render();
     this._checkOverlap();
   }
 
@@ -108,7 +130,7 @@ export class FeatureIndexOverlay {
     if (!this._active) return;
     this._active = false;
     this._popupOpen = false;
-    this._output.classList.add('mapml-screen-reader-output');
+    this._boxShown = this._listShown = false;
     this._unsubscribeHost?.();
     this._unsubscribeHost = null;
     const container = this._map.getViewport();
@@ -121,7 +143,7 @@ export class FeatureIndexOverlay {
       'mapml:contentpopupclose',
       this._onPopupClose
     );
-    this._syncBoxVisibility();
+    this._render();
   }
 
   get active() {
@@ -130,24 +152,85 @@ export class FeatureIndexOverlay {
 
   destroy() {
     this.disable();
+    clearTimeout(this._ariaTimer);
+    for (const target of this._focusTargets) {
+      target.removeEventListener('focusin', this._onFocusIn);
+      target.removeEventListener('focusout', this._onFocusOut);
+    }
     this._box.remove();
     this._output.remove();
   }
 
   _onPopupOpen() {
     this._popupOpen = true;
-    this._syncBoxVisibility();
+    this._render();
   }
 
+  // MapML.js `popupclose`: hide the list from screen readers until the map
+  // has focus again, so it is re-read then.
   _onPopupClose() {
     this._popupOpen = false;
-    this._syncBoxVisibility();
+    clearTimeout(this._ariaTimer);
+    this._output.setAttribute('aria-hidden', 'true');
+    this._render();
   }
 
-  // Reticle box is visible only while active with no popup open over it.
-  _syncBoxVisibility() {
-    if (this._active && !this._popupOpen) this._box.removeAttribute('hidden');
+  // Whether the map ITSELF has focus: the viewer element (where Tab rests) or
+  // the OL viewport (focused on pointerdown), the analogs of Leaflet's map
+  // container. Not a control, feature proxy or popup inside the map.
+  _hasMapFocus() {
+    const root = this._viewer.renderRoot;
+    const inner = root?.activeElement ?? null;
+    if (inner) return inner === this._map.getViewport();
+    return this._viewer.matches(':focus');
+  }
+
+  // focusin follows the focus change, so the state is already current.
+  _onFocusIn() {
+    this._onMapFocusChange(this._hasMapFocus());
+  }
+
+  // focusout precedes it; read the state once focus has landed.
+  _onFocusOut() {
+    setTimeout(() => this._onMapFocusChange(this._hasMapFocus()), 0);
+  }
+
+  // Ports MapML.js `_addOrRemoveFeatureIndex` for the map's `focus`/`blur`.
+  _onMapFocusChange(focused) {
+    if (focused === this._mapFocused) return;
+    this._mapFocused = focused;
+    if (!this._active) return;
+    if (focused) {
+      this._boxShown = this._listShown = true;
+      // Re-expose the list a moment after focus so screen readers re-read it.
+      if (this._output.hasAttribute('aria-hidden')) {
+        clearTimeout(this._ariaTimer);
+        this._ariaTimer = setTimeout(
+          () => this._output.removeAttribute('aria-hidden'),
+          100
+        );
+      }
+      this._checkOverlap();
+    } else {
+      // Blurring into an open popup keeps the list; otherwise both go.
+      this._boxShown = false;
+      if (!this._popupOpen) this._listShown = false;
+    }
+    this._render();
+  }
+
+  // The reticle shows unless hidden or covered by a popup; the results list
+  // is visually hidden (screen-reader only) while it isn't showing.
+  _render() {
+    const box = this._active && this._boxShown && !this._popupOpen;
+    const list = this._active && this._listShown;
+    if (box) this._box.removeAttribute('hidden');
     else this._box.setAttribute('hidden', '');
+    this._output.classList.toggle('mapml-screen-reader-output', !list);
+    if (!list) {
+      clearTimeout(this._ariaTimer);
+      this._output.setAttribute('aria-hidden', 'true');
+    }
   }
 
   // Reticle bounds in view-projection coords: take the container-centre pixel,
