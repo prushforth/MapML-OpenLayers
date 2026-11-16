@@ -372,7 +372,12 @@ export class HTMLExtentElement extends HTMLElement {
   // so a projection-mismatched extent stops rendering after a live projection
   // switch instead of drawing reprojected tiles.
   _handleChange() {
-    this._extentGroup?.setVisible(this.checked && !this.disabled);
+    const visible = this.checked && !this.disabled;
+    const group = this._extentGroup;
+    if (!group || group.getVisible() === visible) return;
+    group.setVisible(visible);
+    // MapML.js (un)indexes the features as the layer is added or removed.
+    this._viewer?._featureIndex?.scheduleRefresh();
   }
 
   // Disable/italicize the extent's layer-control sub-fieldset based on

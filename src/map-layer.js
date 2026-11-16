@@ -162,6 +162,8 @@ export class HTMLLayerElement extends HTMLElement {
       }
     } else if (name === 'checked') {
       this._layerGroup?.setVisible(this.checked);
+      // MapML.js (un)indexes the features as the layer is added or removed.
+      this._viewer?._featureIndex?.scheduleRefresh();
     } else if (name === 'hidden') {
       // `hidden` toggles the layer's presence in the layer control (rendering
       // follows `checked`, not `hidden`); rebuild it. Ported from MapML.js

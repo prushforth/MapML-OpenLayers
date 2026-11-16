@@ -41,6 +41,7 @@ export class FeatureInteraction {
 
     this._tooltipEl = document.createElement('div');
     this._tooltipEl.className = 'mapml-feature-tooltip';
+    this._tooltipEl.setAttribute('role', 'tooltip');
     this._tooltipEl.hidden = true;
     this._tooltip = new Overlay({
       element: this._tooltipEl,
@@ -160,6 +161,20 @@ export class FeatureInteraction {
       this._tooltip.setPosition(undefined);
       this._hideLinkPreview();
     }
+  }
+
+  // Keyboard focus on a feature shows its caption at `coordinate`, as
+  // MapML.js geometry.js `_handleFocus` opens the feature's Leaflet tooltip
+  // when a key that moved focus onto it is released.
+  showTooltip(featureEl, coordinate) {
+    this._tooltipEl.textContent = this._featureCaption(featureEl);
+    this._tooltipEl.hidden = false;
+    this._tooltip.setPosition(coordinate);
+  }
+
+  hideTooltip() {
+    this._tooltipEl.hidden = true;
+    this._tooltip.setPosition(undefined);
   }
 
   // Resolve a link href against the document base and show it in the preview

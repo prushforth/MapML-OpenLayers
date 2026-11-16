@@ -377,13 +377,25 @@ export class FeatureIndex {
     if (i < 0) return;
     this._currentIndex = i;
     this._focusRing.style.display = 'block';
-    this._reflowFocusRing(this._sorted[i]);
+    const entry = this._sorted[i];
+    this._reflowFocusRing(entry);
+    // A feature shows its caption; a linked sub-part has no tooltip of its
+    // own upstream (only the feature's SVG group binds one).
+    if (entry.segment) {
+      this._viewer._featureInteraction?.hideTooltip();
+    } else {
+      this._viewer._featureInteraction?.showTooltip(
+        entry.featureEl,
+        entry.center
+      );
+    }
   }
 
   _onFocusOut(e) {
     // Ignore focus moving between our own proxies.
     if (e.relatedTarget && this._container.contains(e.relatedTarget)) return;
     this._focusRing.style.display = 'none';
+    this._viewer._featureInteraction?.hideTooltip();
     // Reset the tab entry point to the nearest feature (matches the Tab-reset
     // in MapML.js geometry.js _handleFocus).
     if (this._sorted.length) {
@@ -394,6 +406,16 @@ export class FeatureIndex {
     }
   }
 
+  // Take the stop being left out of the tab order, as MapML.js geometry.js
+  // `_handleFocus` does on an arrow key: once the arrows have moved off the
+  // nearest feature, Shift+Tab leaves the features for the map instead of
+  // landing back on it. Focus leaving the features makes the nearest one the
+  // tab stop again (`_onFocusOut`).
+  _leaveCurrent() {
+    const entry = this._sorted[this._currentIndex];
+    if (entry) entry.proxy.tabIndex = -1;
+  }
+
   _onKeyDown(e) {
     if (!this._sorted.length) return;
     const last = this._sorted.length - 1;
@@ -402,12 +424,14 @@ export class FeatureIndex {
       case 'ArrowUp':
         e.preventDefault();
         e.stopPropagation();
+        this._leaveCurrent();
         this._focusEntry(this._currentIndex === 0 ? last : this._currentIndex - 1);
         break;
       case 'ArrowRight':
       case 'ArrowDown':
         e.preventDefault();
         e.stopPropagation();
+        this._leaveCurrent();
         this._focusEntry(this._currentIndex === last ? 0 : this._currentIndex + 1);
         break;
       case 'Enter':
