@@ -85,17 +85,20 @@ export class HTMLExtentElement extends HTMLElement {
     this._extentGroup?.setOpacity(this._opacity);
   }
 
-  // Fit the view to this extent's bounds. Ported from MapML.js map-extent.js
-  // `zoomTo`; used by the layer-control context menu ("Zoom To Extent").
+  // Centre the map on this extent at the deepest zoom that shows all of it.
+  // Ported from MapML.js map-extent.js `zoomTo`; used by the layer-control
+  // context menu ("Zoom To Extent").
   zoomTo() {
-    this._calculateBounds();
-    const map = this._viewer?.map;
-    const b = this.getLayerGroup()?.bounds;
-    if (!b || !map) return;
-    map.getView().fit([b.min.x, b.min.y, b.max.x, b.max.y], {
-      size: map.getSize()
-    });
-    this._viewer._updateMapCenter();
+    const extent = this.extent;
+    if (!extent || !this._viewer?.map) return;
+    const tL = extent.topLeft.pcrs,
+      bR = extent.bottomRight.pcrs;
+    Util.zoomToBounds(
+      bounds([tL.horizontal, bR.vertical], [bR.horizontal, tL.vertical]),
+      this._viewer,
+      extent.zoom.minZoom,
+      extent.zoom.maxZoom
+    );
   }
 
   // Serialize this extent to markup with template `href`/`tref` URLs resolved

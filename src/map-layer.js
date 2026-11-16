@@ -225,16 +225,21 @@ export class HTMLLayerElement extends HTMLElement {
     return tempElement.outerHTML;
   }
 
-  // Fit the view to this layer's extent. Ported from MapML.js layer.js
-  // `zoomTo`; used by feature link traversal (Util._handleLink) after a new
-  // <map-layer src> is appended.
+  // Centre the map on this layer's extent at the deepest zoom that shows all
+  // of it. Ported from MapML.js layer.js `zoomTo`; used by feature link
+  // traversal (Util._handleLink) after a new <map-layer src> is appended, and
+  // by the layer context menu.
   zoomTo() {
-    this._calculateBounds();
-    const map = this._viewer?.map;
-    if (!this.bounds || !map) return;
-    const { min, max } = this.bounds;
-    map.getView().fit([min.x, min.y, max.x, max.y], { size: map.getSize() });
-    this._viewer._updateMapCenter();
+    const extent = this.extent;
+    if (!extent || !this._viewer?.map) return;
+    const tL = extent.topLeft.pcrs,
+      bR = extent.bottomRight.pcrs;
+    Util.zoomToBounds(
+      bounds([tL.horizontal, bR.vertical], [bR.horizontal, tL.vertical]),
+      this._viewer,
+      extent.zoom.minZoom,
+      extent.zoom.maxZoom
+    );
   }
 
   async connectedCallback() {

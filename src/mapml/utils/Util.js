@@ -1369,6 +1369,75 @@ export const Util = {
 
     return json;
   },
+
+  // Takes a PCRS bound, the viewer and min and max zoom limit, and returns the
+  // maximum zoom level that can show the bound completely. Ported 1:1 from
+  // MapML.js Util.getMaxZoom, with Leaflet's map (zoom, size, crs) read from
+  // the viewer's OpenLayers view and M[projection].
+  // getMaxZoom: Bounds, viewer, Number, Number -> Number
+  getMaxZoom: function (bound, viewer, minZoom, maxZoom) {
+    if (!bound) return;
+    const crs = M[viewer.projection];
+    const size = viewer._map.getSize();
+
+    let newZoom = Math.round(viewer._map.getView().getZoom()),
+      scale = crs.scale(newZoom),
+      mapCenterTCRS = crs.transformation.transform(
+        bound.getCenter(true),
+        scale
+      );
+
+    let mapHalf = point(size[0], size[1]).divideBy(2),
+      mapTlNew = mapCenterTCRS.subtract(mapHalf).round(),
+      mapBrNew = mapCenterTCRS.add(mapHalf).round();
+
+    let mapTlPCRSNew = Util.pixelToPCRSPoint(mapTlNew, newZoom, crs),
+      mapBrPCRSNew = Util.pixelToPCRSPoint(mapBrNew, newZoom, crs);
+
+    let mapPCRS = bounds(mapTlPCRSNew, mapBrPCRSNew),
+      zOffset = mapPCRS.contains(bound) ? 1 : -1;
+
+    while (
+      (zOffset === -1 && !mapPCRS.contains(bound) && newZoom - 1 >= minZoom) ||
+      (zOffset === 1 && mapPCRS.contains(bound) && newZoom + 1 <= maxZoom)
+    ) {
+      newZoom += zOffset;
+      scale = crs.scale(newZoom);
+      mapCenterTCRS = crs.transformation.transform(
+        bound.getCenter(true),
+        scale
+      );
+
+      mapTlNew = mapCenterTCRS.subtract(mapHalf).round();
+      mapBrNew = mapCenterTCRS.add(mapHalf).round();
+      mapTlPCRSNew = Util.pixelToPCRSPoint(mapTlNew, newZoom, crs);
+      mapBrPCRSNew = Util.pixelToPCRSPoint(mapBrNew, newZoom, crs);
+
+      mapPCRS = bounds(mapTlPCRSNew, mapBrPCRSNew);
+    }
+
+    if (
+      zOffset === 1 &&
+      newZoom - 1 >= 0 &&
+      !(newZoom === maxZoom && mapPCRS.contains(bound))
+    )
+      newZoom--;
+    return newZoom;
+  },
+
+  // Centre the viewer on a PCRS bound at the deepest zoom that shows all of
+  // it (MapML.js's `map.setView(center, Util.getMaxZoom(...))` in the
+  // elements' zoomTo).
+  // zoomToBounds: Bounds, viewer, Number, Number -> undefined
+  zoomToBounds: function (bound, viewer, minZoom, maxZoom) {
+    const view = viewer?._map?.getView();
+    if (!bound || !view) return;
+    const center = bound.getCenter(true);
+    const zoom = Util.getMaxZoom(bound, viewer, minZoom, maxZoom);
+    view.setCenter([center.x, center.y]);
+    view.setZoom(zoom);
+    viewer._updateMapCenter();
+  },
   getClosest(node, selector) {
     if (!node) {
       return null;

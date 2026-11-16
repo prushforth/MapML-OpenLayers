@@ -22,6 +22,7 @@ import Style from 'ol/style/Style.js';
 import Stroke from 'ol/style/Stroke.js';
 import CircleStyle from 'ol/style/Circle.js';
 import { Util } from '../utils/Util.js';
+import { subParts } from '../features/parseGeometry.js';
 
 // Visited-link recolour (MapML.js path.js sets stroke #6c00a2 + class
 // map-a-visited on the SVG path; OL has no per-feature DOM so we restyle the
@@ -105,13 +106,14 @@ export class FeatureInteraction {
       : this._viewer.locale.dfFeatureCaption;
   }
 
-  // The linked sub-ring (a `<map-a>` inside `<map-coordinates>`) under a pixel,
-  // or null. MapML.js draws each sub-ring as its own SVG path and attaches the
-  // link handler to it; OL hit-tests whole features, so the sub-ring under the
-  // pointer is resolved geometrically here.
+  // The linked sub-part (a `<map-a>` inside `<map-coordinates>`, or a
+  // `<map-a>`-wrapped geometry collection member) under a pixel, or null.
+  // MapML.js draws each as its own SVG path and attaches the link handler to
+  // it; OL hit-tests whole features, so the sub-part under the pointer is
+  // resolved geometrically here.
   _subRingAt(feature, pixel) {
-    const segments = feature._spanOutline?.segments;
-    if (!segments) return null;
+    const segments = subParts(feature);
+    if (!segments.length) return null;
     const coordinate = this._map.getCoordinateFromPixel(pixel);
     const resolution = this._map.getView().getResolution();
     if (!coordinate || !resolution) return null;

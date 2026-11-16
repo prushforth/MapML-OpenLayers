@@ -234,11 +234,14 @@ const SHAPE_SELECTOR =
  * @param {HTMLElement} geomEl - a `<map-geometry>` element
  * @param {Object} opts - { projection: String, zoom: Number, fallbackCS: String }
  * @returns {{ geometry: import('ol/geom/Geometry.js').default|null, bounds: Object,
- *   link: Object|null, spanOutline: Object|null }}
+ *   link: Object|null, spanOutline: Object|null, linkedParts: Object[] }}
  *   `geometry` is in PCRS/view-projection coordinates; `bounds` is a PCRS
  *   Bounds; `link` is a `<map-a>` link descriptor when the geometry is wrapped
  *   in one, else null; `spanOutline` is `{ closed, outlineGeom, segments }`
- *   when the shape carries `<map-span>`/`<map-a>` sub-ring runs, else null.
+ *   when the shape carries `<map-span>`/`<map-a>` sub-ring runs, else null;
+ *   `linkedParts` lists the `<map-geometrycollection>` members with a `<map-a>`
+ *   of their own, shaped like a sub-ring segment `{ geometry, link, className,
+ *   label, attrs }`.
  */
 export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   const cs = geomEl.getAttribute('cs') || fallbackCS;
@@ -252,11 +255,37 @@ export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   const { root, link } = resolveGeometryRoot(geomEl);
 
   const collection = root.querySelector(':scope > map-geometrycollection');
+  const linkedParts = [];
   if (collection) {
     const geoms = [];
-    for (const shapeEl of collection.children) {
-      const g = shapeToGeom(shapeEl, ctx, allPoints);
-      if (g) geoms.push(g);
+    for (const child of collection.children) {
+      // A member may sit in <map-a>/<map-span> wrappers of its own. As in
+      // MapML.js (`_getGeometryParents` + `_convertWrappers`), the innermost
+      // <map-a href> is the member's link, and a member whose parent is a
+      // <map-a> is its own focus stop (path.js `_convertMarkup` tabindex).
+      let shapeEl = child;
+      let parent = collection;
+      let link = null;
+      while (
+        shapeEl &&
+        (shapeEl.nodeName === 'MAP-A' || shapeEl.nodeName === 'MAP-SPAN')
+      ) {
+        if (shapeEl.nodeName === 'MAP-A') link = extractLink(shapeEl) ?? link;
+        parent = shapeEl;
+        shapeEl = shapeEl.firstElementChild;
+      }
+      const g = shapeEl ? shapeToGeom(shapeEl, ctx, allPoints) : null;
+      if (!g) continue;
+      geoms.push(g);
+      if (link && parent.nodeName === 'MAP-A') {
+        linkedParts.push({
+          geometry: g,
+          link,
+          className: null,
+          label: shapeEl.getAttribute('aria-label'),
+          attrs: { tabindex: '0' }
+        });
+      }
     }
     geometry = geoms.length ? new GeometryCollection(geoms) : null;
   } else {
@@ -269,5 +298,19 @@ export function parseGeometry(geomEl, { projection, zoom, fallbackCS }) {
   for (const pt of allPoints) {
     bnds = bnds ? bnds.extend(pt) : bounds(pt, pt);
   }
-  return { geometry, bounds: bnds, link, spanOutline };
+  return { geometry, bounds: bnds, link, spanOutline, linkedParts };
+}
+
+/**
+ * A rendered feature's sub-parts that can be links and focus stops of their
+ * own: its `<map-span>`/`<map-a>` sub-ring runs and its `<map-a>`-wrapped
+ * `<map-geometrycollection>` members (MapML.js draws each as its own path).
+ * @param {import('ol/Feature.js').default} olFeature
+ * @returns {Object[]}
+ */
+export function subParts(olFeature) {
+  return [
+    ...(olFeature._spanOutline?.segments ?? []),
+    ...(olFeature._linkedParts ?? [])
+  ];
 }

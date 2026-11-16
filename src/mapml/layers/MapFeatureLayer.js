@@ -233,14 +233,17 @@ export class MapFeatureLayer extends VectorLayer {
   createGeometry(featureEl, fallbackCS) {
     const geomEl = featureEl.querySelector('map-geometry');
     if (!geomEl) return null;
-    const { geometry, bounds: pcrsBounds, link, spanOutline } = parseGeometry(
-      geomEl,
-      {
-        projection: this._projection,
-        zoom: featureEl.zoom,
-        fallbackCS
-      }
-    );
+    const {
+      geometry,
+      bounds: pcrsBounds,
+      link,
+      spanOutline,
+      linkedParts
+    } = parseGeometry(geomEl, {
+      projection: this._projection,
+      zoom: featureEl.zoom,
+      fallbackCS
+    });
     if (!geometry) return null;
     const olFeature = new Feature({ geometry });
     olFeature._featureEl = featureEl;
@@ -255,6 +258,7 @@ export class MapFeatureLayer extends VectorLayer {
     // A <map-a>-wrapped geometry is a hyperlink: stamp the link so
     // FeatureInteraction dispatches Util._handleLink on click instead of a popup.
     if (link) olFeature._featureLink = link;
+    if (linkedParts.length) olFeature._linkedParts = linkedParts;
     if (spanOutline) {
       olFeature._spanOutline = spanOutline;
       // An inline `style` on a sub-part must render with no author stylesheet

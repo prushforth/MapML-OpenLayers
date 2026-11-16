@@ -19,6 +19,25 @@
  * they track the feature during pans and zooms.
  */
 import { containsCoordinate, getCenter } from 'ol/extent.js';
+import { subParts } from '../features/parseGeometry.js';
+
+// Where a focus stop sits for the index: the centre of its extent, except
+// that a geometry collection is centred on its members' centres (MapML.js
+// geometry.js `getPCRSCenter`, which bounds each member path's centre).
+function indexCenter(geometry) {
+  if (geometry.getType() !== 'GeometryCollection') {
+    return getCenter(geometry.getExtent());
+  }
+  const centers = geometry
+    .getGeometries()
+    .map((g) => getCenter(g.getExtent()));
+  const xs = centers.map((c) => c[0]);
+  const ys = centers.map((c) => c[1]);
+  return [
+    (Math.min(...xs) + Math.max(...xs)) / 2,
+    (Math.min(...ys) + Math.max(...ys)) / 2
+  ];
+}
 
 export class FeatureIndex {
   constructor(viewer) {
@@ -172,7 +191,7 @@ export class FeatureIndex {
     for (const { olFeature, featureEl } of this._collectFeatures()) {
       if (zoom < featureEl.min || zoom > featureEl.max) continue;
       const add = (geometry, segment) => {
-        const center = getCenter(geometry.getExtent());
+        const center = indexCenter(geometry);
         if (!containsCoordinate(extent, center)) return;
         const dx = center[0] - cx;
         const dy = center[1] - cy;
@@ -186,10 +205,11 @@ export class FeatureIndex {
         });
       };
       add(olFeature.getGeometry(), null);
-      // A sub-ring (<map-span>/<map-a> inside <map-coordinates>) is its own
-      // focus stop when it carries a tabindex, authored or synthesized for a
-      // link (MapML.js geometry.js `updateInteraction` indexes exactly those).
-      for (const seg of olFeature._spanOutline?.segments ?? []) {
+      // A sub-part (a <map-span>/<map-a> run inside <map-coordinates>, or a
+      // <map-a>-wrapped collection member) is its own focus stop when it
+      // carries a tabindex, authored or synthesized for a link (MapML.js
+      // geometry.js `updateInteraction` indexes exactly those).
+      for (const seg of subParts(olFeature)) {
         if (seg.attrs?.tabindex) add(seg.geometry, seg);
       }
     }
