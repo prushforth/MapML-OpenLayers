@@ -162,6 +162,9 @@ export class HTMLLayerElement extends HTMLElement {
       }
     } else if (name === 'checked') {
       this._layerGroup?.setVisible(this.checked);
+      if (this._layerControlCheckbox) {
+        this._layerControlCheckbox.checked = this.checked;
+      }
       // MapML.js (un)indexes the features as the layer is added or removed.
       this._viewer?._featureIndex?.scheduleRefresh();
     } else if (name === 'hidden') {
@@ -171,9 +174,11 @@ export class HTMLLayerElement extends HTMLElement {
       this._notifyLayersChanged();
     } else if (name === 'opacity' && newValue !== null) {
       // Ported from MapML.js layer.js: record the value and cascade it to the
-      // group (the OL analog of `_layer.changeOpacity`).
+      // group and the layer-control slider (the OL analog of
+      // `_layer.changeOpacity`).
       this._opacity = Number(newValue);
       this._layerGroup?.setOpacity(this._opacity);
+      if (this._opacitySlider) this._opacitySlider.value = newValue;
     } else if (name === 'src') {
       // Runtime `src` change (e.g. the layer-control alternate-style radio
       // rewrites it): tear down and reload. Ported from MapML.js layer.js.

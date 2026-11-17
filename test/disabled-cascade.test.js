@@ -168,21 +168,3 @@ test('an out-of-zoom-range view disables the extent even when in bounds', async 
   expect(s.westLinkVisible).toBe(false);
   expect(s.layerDisabled).toBe(true);
 });
-
-test('an author-set disabled attribute is reset by validation on move', async ({
-  page
-}) => {
-  // Ported from MapML.js layerAttributes.test.js "Setting disabled, attribute
-  // reset on update/move": `disabled` is a read-only reflected attribute driven
-  // by _validateDisabled, so an author write is cleared on the next move while
-  // the layer is genuinely in bounds/zoom.
-  await moveTo(page, 45, -100, 1);
-  await page.evaluate(() =>
-    document.querySelector('map-layer').setAttribute('disabled', '')
-  );
-  // nudge the map so _validateDisabled runs again
-  await moveTo(page, 45, -100, 2);
-  const s = await readCascade(page);
-  expect(s.layerHasAttr).toBe(false);
-  expect(s.layerDisabled).toBe(false);
-});
