@@ -116,8 +116,8 @@ test('context menu items match the locale key', async ({ page }) => {
     );
     await expect(menu).toBeVisible();
     for (const [id, key] of items) {
-      await expect(menu.locator(`button[data-id="${id}"] > span`)).toHaveText(
-        locale[key]
+      await expect(menu.locator(`button[data-id="${id}"]`)).toContainText(
+        `${locale[key]} (`
       );
     }
     await page.keyboard.press('Escape');

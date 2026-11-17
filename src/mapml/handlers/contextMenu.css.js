@@ -1,72 +1,79 @@
 /**
  * Stylesheet for the {@link ContextMenu} overlay, injected into the viewer's
- * shadow root. Ported from the MapML-MapLibre port's `contextMenu.css.ts`
- * (which in turn mirrors MapML.js's `.mapml-contextmenu` rules), trimmed to
- * the items shipped so far. The menu is a sibling of the OpenLayers map inside
- * `.mapml-container` (position: relative), so it positions freely over the
- * canvas.
+ * shadow root. Ported from MapML.js's mapml.css (the .mapml-contextmenu rules,
+ * the .mapml-button reset its items carry, and the font the menu inherits
+ * from .leaflet-container), so the menu looks as it does there. Positioning
+ * stays the port's: the menu is a sibling of the OpenLayers map inside
+ * .mapml-container (position: relative), placed with left/top.
  */
 export const contextMenuCss = /* css */ `
 .mapml-contextmenu {
-  position: absolute;
-  z-index: 10000;
-  min-width: 200px;
-  padding: 4px 0;
-  margin: 0;
-  background: #fff;
-  border: 1px solid #999;
   border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  font: 13px/1.4 sans-serif;
-  color: #222;
-  list-style: none;
+  padding: 4px 0;
+  background-color: #fff;
+  cursor: default;
+  position: absolute;
+  width: fit-content;
+  display: inline-block;
+  z-index: 10001;
+  box-shadow: rgb(0 0 0 / 30%) 0px 1px 4px -1px;
+  font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  line-height: 1.5;
   user-select: none;
 }
 .mapml-contextmenu[hidden] {
   display: none;
 }
-.mapml-contextmenu-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  padding: 4px 12px;
-  background: none;
-  border: 0;
-  text-align: left;
+.mapml-contextmenu button.mapml-contextmenu-item {
+  background-color: transparent;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: inherit;
+  text-transform: none;
+  appearance: none;
   font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.mapml-contextmenu-item:hover:not(:disabled),
-.mapml-contextmenu-item:focus:not(:disabled) {
-  background: #2a72d4;
-  color: #fff;
-  outline: none;
-}
-.mapml-contextmenu-item:disabled {
-  color: #aaa;
+  color: #222;
+  font-size: 12px;
+  line-height: 20px;
+  text-decoration: none;
+  padding: 0 12px;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
   cursor: default;
+  width: 100%;
+  display: block;
 }
-.mapml-contextmenu-item kbd {
-  margin-left: 12px;
-  padding: 1px 4px;
-  font-family: inherit;
-  font-size: 11px;
-  color: #555;
-  background: #eee;
-  border: 1px solid #ccc;
-  border-radius: 3px;
+.mapml-contextmenu button.mapml-contextmenu-item:hover {
+  background-color: #f4f4f4;
+  border-top: 1px solid #f0f0f0;
+  border-bottom: 1px solid #f0f0f0;
 }
-.mapml-contextmenu-item:hover:not(:disabled) kbd,
-.mapml-contextmenu-item:focus:not(:disabled) kbd {
-  color: #eee;
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.3);
+.mapml-contextmenu button.mapml-contextmenu-item:disabled {
+  color: #bbb;
+  opacity: 0.3;
+}
+.mapml-contextmenu-item > * {
+  pointer-events: none;
 }
 .mapml-contextmenu-separator {
-  height: 1px;
-  margin: 4px 0;
-  background: #ddd;
+  border-bottom: 1px solid #e3e3e3;
+  margin: 5px 0;
+}
+.mapml-contextmenu-item[aria-controls] span::after {
+  content: ">";
+}
+@supports (list-style-type: disclosure-open) {
+  .mapml-contextmenu-item[aria-controls] span {
+    display: inline-block;
+  }
+  .mapml-contextmenu-item[aria-controls] span::after {
+    content: "";
+    display: list-item;
+    list-style-type: disclosure-closed;
+    margin-inline-start: 20px;
+  }
 }
 `;

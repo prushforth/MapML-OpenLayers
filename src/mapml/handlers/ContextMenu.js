@@ -27,6 +27,10 @@ import { MapKeyboard } from './MapKeyboard.js';
 import { Util } from '../utils/Util.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 
+// An item's text as MapML.js writes it: the label, then its shortcut in
+// parentheses, e.g. "Back (<kbd>Alt+Left Arrow</kbd>)".
+const itemHTML = (label, kbd) => `${label} (<kbd>${kbd}</kbd>)`;
+
 export class ContextMenu {
   constructor(viewer) {
     this._viewer = viewer;
@@ -171,7 +175,9 @@ export class ContextMenu {
       btn.setAttribute('role', 'menuitem');
       btn.dataset.id = def.id;
       btn.tabIndex = -1;
-      btn.innerHTML = `<span>${def.label}</span><kbd>${def.kbd}</kbd>`;
+      // MapML.js draws Copy's disclosure arrow on a trailing empty span.
+      btn.innerHTML =
+        itemHTML(def.label, def.kbd) + (def.submenu ? '<span></span>' : '');
       if (def.submenu) {
         // "Copy" opens a submenu rather than running a single action.
         btn.setAttribute('aria-haspopup', 'true');
@@ -223,7 +229,7 @@ export class ContextMenu {
     const label = inFs
       ? this._locale.btnExitFullScreen
       : this._locale.btnFullScreen;
-    item.el.innerHTML = `<span>${label}</span><kbd>F</kbd>`;
+    item.el.innerHTML = itemHTML(label, 'F');
   }
 
   // Read the clipboard and delegate to Util._pasteLayer, which appends a
@@ -264,7 +270,7 @@ export class ContextMenu {
       btn.setAttribute('role', 'menuitem');
       btn.dataset.id = def.id;
       btn.tabIndex = -1;
-      btn.innerHTML = `<span>${def.label}</span>`;
+      btn.innerHTML = def.label;
       btn.addEventListener('click', () => {
         def.run();
         this.close();
@@ -563,7 +569,7 @@ export class ContextMenu {
       btn.setAttribute('role', 'menuitem');
       btn.dataset.id = def.id;
       btn.tabIndex = -1;
-      btn.innerHTML = `<span>${def.label}</span><kbd>${def.kbd}</kbd>`;
+      btn.innerHTML = itemHTML(def.label, def.kbd);
       btn.addEventListener('click', () => {
         def.run();
         this._closeLayerMenu();

@@ -1,12 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Fullscreen slice — the viewer exposes toggleFullScreen(), driving the
- * standard Fullscreen API on the host element (OpenLayers ships no
- * `map.toggleFullscreen()` equivalent to MapML.js's Leaflet plugin). The
- * context menu's Fullscreen item and the `F` shortcut both call it.
+ * Fullscreen of a viewer inside another element's shadow root. The button,
+ * the context menu item and the light-DOM viewer are tested in the cross-port
+ * suite (mapml-test core/fullscreenControl.test.js).
  *
- * The in-shadow-root cases are ported from MapML.js
+ * Ported from MapML.js
  * `test/e2e/elements/mapml-viewer/mapml-viewer-in-shadow-root.test.js`, whose
  * `M.Util.getClosest(map.getContainer(), ':fullscreen')` assertion is upstream's
  * way of asking "which viewer is fullscreen" — `document.fullscreenElement` is
@@ -25,49 +24,6 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/tiles/**', (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: TILE_PNG })
   );
-});
-
-test.describe('toggleFullScreen() API', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/test/fixtures/history.html', { waitUntil: 'load' });
-    await page.waitForFunction(() =>
-      Boolean(document.querySelector('mapml-viewer')?.map)
-    );
-  });
-
-  test('toggleFullScreen() requests fullscreen on the host when not fullscreen', async ({
-    page
-  }) => {
-    const requested = await page.evaluate(() => {
-      const viewer = document.querySelector('mapml-viewer');
-      let called = false;
-      viewer.requestFullscreen = () => {
-        called = true;
-        return Promise.resolve();
-      };
-      viewer.toggleFullScreen();
-      return called;
-    });
-    expect(requested).toBe(true);
-  });
-
-  test('toggleFullScreen() exits fullscreen when the viewer is fullscreen', async ({
-    page
-  }) => {
-    const exited = await page.evaluate(() => {
-      const viewer = document.querySelector('mapml-viewer');
-      // Pretend the viewer carries the :fullscreen flag.
-      viewer.isFullScreen = () => true;
-      let called = false;
-      document.exitFullscreen = () => {
-        called = true;
-        return Promise.resolve();
-      };
-      viewer.toggleFullScreen();
-      return called;
-    });
-    expect(exited).toBe(true);
-  });
 });
 
 test.describe('mapml-viewer in a shadow root', () => {
@@ -121,23 +77,5 @@ test.describe('mapml-viewer in a shadow root', () => {
     await page.keyboard.press('F');
     await page.waitForFunction(() => !document.fullscreenElement);
     expect(await map2.evaluate((m) => m.isFullScreen())).toBe(false);
-  });
-
-  test('the fullscreen button enters and exits fullscreen on a light DOM viewer', async ({
-    page
-  }) => {
-    const map3 = page.getByTestId('map3');
-    const fullscreenButton = map3.getByTitle(FULLSCREEN_TITLE);
-
-    await fullscreenButton.click();
-    await page.waitForFunction(() => Boolean(document.fullscreenElement));
-    expect(await page.evaluate(() => document.fullscreenElement.id)).toBe(
-      'map3'
-    );
-    expect(await map3.evaluate((m) => m.isFullScreen())).toBe(true);
-
-    await fullscreenButton.click();
-    await page.waitForFunction(() => !document.fullscreenElement);
-    expect(await map3.evaluate((m) => m.isFullScreen())).toBe(false);
   });
 });
