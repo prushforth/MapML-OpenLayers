@@ -115,6 +115,11 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   handlers/keyboard.js + Leaflet panDelta). Cross-port specs that pan with the
   keyboard (feature index results, history) depend on landing where MapML.js
   lands.
+- MapKeyboard zoom targets `view.getConstrainedZoom(round(zoom) + delta)` and
+  does nothing at the limit (MapML.js's #550 guard). `view.animate({zoom})`
+  only SOFT-clamps: with a layer min zoom of 2, Minus settled at 1.89 (zoom
+  attribute 1) and added a history entry. Any new programmatic zoom must
+  clamp the same way. Cross-port core/history.test.js covers it.
 
 ## Control tab order (accessibility)
 - Full tab order: viewer host (whole-map focus ring, `:host(:focus-within)`) →

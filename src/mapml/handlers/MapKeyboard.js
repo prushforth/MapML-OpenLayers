@@ -118,10 +118,15 @@ export class MapKeyboard extends Interaction {
     if (current === undefined) {
       return;
     }
-    // Snap to whole zoom levels so keyboard zoom matches the tile pyramid.
-    view.animate({
-      zoom: Math.round(current) + delta,
-      duration: this._duration
-    });
+    // Snap to whole zoom levels so keyboard zoom matches the tile pyramid, and
+    // stay within the view's zoom range: animate() only soft-clamps, so it
+    // would settle a little beyond the min/max zoom. At the limit the key does
+    // nothing, as in MapML.js (handlers/keyboard.js), so no move is recorded
+    // in the history.
+    const zoom = view.getConstrainedZoom(Math.round(current) + delta);
+    if (zoom === current) {
+      return;
+    }
+    view.animate({ zoom, duration: this._duration });
   }
 }
