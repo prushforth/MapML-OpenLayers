@@ -157,5 +157,11 @@ export class MapTileLayer extends TileLayer {
     }
     this.layerBounds = bnds;
     this.zoomBounds = zoomBounds;
+    // Clip rendering to the run. The source's grid spans the projection, so
+    // without this OL enqueues every native-zoom cell in view, all blank:
+    // hundreds of thousands for z10 tiles seen at z0, which froze the page.
+    this.setExtent(
+      bnds ? [bnds.min.x, bnds.min.y, bnds.max.x, bnds.max.y] : undefined
+    );
   }
 }

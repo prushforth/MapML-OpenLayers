@@ -220,7 +220,8 @@ export class LayerControl extends Control {
       kind,
       fieldset._layerControlElement,
       pixel,
-      returnFocus
+      returnFocus,
+      byKeyboard
     );
   }
 }

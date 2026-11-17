@@ -587,8 +587,10 @@ export class ContextMenu {
   // Open the layer or extent context menu for a layer-control fieldset.
   // `kind` is 'layer' or 'extent'; `element` is the <map-layer>/<map-extent>;
   // `pixel` is [x, y] relative to .mapml-container; `returnFocus` is the item
-  // to refocus when the menu closes.
-  openLayerMenu(kind, element, pixel, returnFocus) {
+  // to refocus when the menu closes. As in MapML.js (`_show`), only a menu
+  // opened from the keyboard takes focus; a mouse-opened one is entered with
+  // the first arrow key (see `_onDocumentKeyDown`).
+  openLayerMenu(kind, element, pixel, returnFocus, byKeyboard = true) {
     // Only one menu at a time.
     this.close();
     this._closeLayerMenu();
@@ -603,7 +605,12 @@ export class ContextMenu {
     // to).
     this._suspendMapKeyboard();
     this._positionMenu(menu, pixel[0], pixel[1]);
-    this._focusLayerItem(menu, 0);
+    if (byKeyboard) {
+      this._focusLayerItem(menu, 0);
+    } else {
+      menu._items.forEach((it) => (it.el.tabIndex = -1));
+      menu._activeIndex = -1;
+    }
   }
 
   get isLayerMenuOpen() {
@@ -672,8 +679,10 @@ export class ContextMenu {
         return;
       case 'Enter':
       case 'Space':
+        // Nothing to activate until an item has focus.
+        if (menu._activeIndex < 0) return;
         e.preventDefault();
-        menu._items[menu._activeIndex ?? 0].el.click();
+        menu._items[menu._activeIndex].el.click();
         return;
       // Single-letter shortcuts mirror MapML.js: Z = Zoom, L = Copy.
       case 'KeyZ':
@@ -773,8 +782,16 @@ export class ContextMenu {
   }
 
   _onDocumentKeyDown(e) {
-    // A layer/extent menu handles its own keys via its keydown listener.
-    if (this._openLayerMenuEl) return;
+    // A layer/extent menu handles its own keys via its keydown listener; while
+    // focus is outside it (a mouse-opened menu), they're routed to it from
+    // here, as MapML.js `_onKeyDown` listens on the document.
+    const layerMenu = this._openLayerMenuEl;
+    if (layerMenu) {
+      if (!e.composedPath().includes(layerMenu)) {
+        this._onLayerMenuKeyDown(e, layerMenu);
+      }
+      return;
+    }
     const path = e.composedPath();
     if (!path.includes(this._viewer) && this._menu.hidden) return;
 
