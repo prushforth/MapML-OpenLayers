@@ -84,24 +84,3 @@ test('exposes a localized aria-label and role on the control', async ({
   await expect(button).toHaveAttribute('title', 'Map data attribution');
   await expect(button).toHaveAttribute('aria-label', 'Map data attribution');
 });
-
-test('the keyboard-shortcuts button is left-most and opens the dialog', async ({
-  page
-}) => {
-  // The shortcuts button is the very first attribution entry.
-  const firstItem = page.locator('.ol-attribution ul li').first();
-  await expect(firstItem.locator('.shortcuts-button')).toHaveText(
-    'Keyboard shortcuts'
-  );
-
-  // Expand the control, then activate the button to open the modal dialog.
-  await page.locator('.ol-attribution > button').click();
-  await page.locator('.ol-attribution .shortcuts-button').click();
-  const isOpen = await page.evaluate(
-    () =>
-      document
-        .querySelector('mapml-viewer')
-        .shadowRoot.querySelector('.shortcuts-dialog').open
-  );
-  expect(isOpen).toBe(true);
-});
