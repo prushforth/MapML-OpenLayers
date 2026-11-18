@@ -1405,9 +1405,16 @@ instead of painting a grid over the data. Live example:
 - Regression: cross-port `domApi-mapml-viewer.test.js` "Remove mapml-viewer from
   DOM, add it back in", which asserts the re-attached map is pixel-identical to
   what it painted before.
-- RESIDUAL, not fixed: the rebuilt View round-trips the centre through
-  `transform()` and `_updateMapCenter` writes it back, so `lat="45"` becomes
-  `lat="44.99999999999983"` after a re-attach.
+- The rebuilt View round-trips the centre through `transform()`, so
+  `_updateMapCenter` only writes `lat`/`lon` back when the centre has moved
+  (`_writtenCenter`): OL's first `moveend` comes with nothing moved, and
+  writing then turned `lat="47"` into `lat="46.99999999999995"`, at load and
+  after a re-attach. Caught by Copy Map in cross-port
+  core/mapContextMenu.test.js, which copies MapML.js's untouched attributes.
+- Copy Map (`ContextMenu._copyMapML`) serializes the viewer without what the
+  port put in its light DOM: web-map's `div.mapml-web-map` and
+  `style.mapml-web-map-hidden-children` (MapML.js strips its own), and the
+  host `tabindex` when the port added it (`_addedTabindex`).
 
 ## Alternate-projection Path A: `src` flips BEFORE the content loads
 - `_handleChangeProjection` does `setAttribute('src', href)` then `_onRemove()`

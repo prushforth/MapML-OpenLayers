@@ -141,10 +141,7 @@ export class ContextMenu {
         label: L.cmToggleControls,
         kbd: 'T',
         run: () => this._viewer.toggleControls(),
-        // Disabled while the controls are off, so the menu can only switch them
-        // off; the T shortcut bypasses the button and still toggles both ways
-        // (ported from MapML.js _toggleControls -> toggleContextMenuItem).
-        isEnabled: () => this._viewer.controls
+        isEnabled: () => this._viewer._toggleControlsEnabled !== false
       },
       {
         id: 'toggle-debug',
@@ -372,10 +369,23 @@ export class ContextMenu {
     }
   }
 
-  // Copy the whole viewer markup (the OL analog of MapML.js `_copyMapML`; the
-  // custom element's light DOM is already free of the internal map container).
+  // Copy the whole viewer markup (the OL analog of MapML.js `_copyMapML`),
+  // without what the implementation added to it: web-map's shadow host div
+  // and the style hiding its other children, which MapML.js strips too, and
+  // the tabindex that makes the viewer focusable.
   _copyMapML() {
-    this._copyData(this._viewer.outerHTML);
+    const doc = new DOMParser().parseFromString(
+      this._viewer.outerHTML,
+      'text/html'
+    );
+    const copy = doc.body.firstElementChild;
+    copy
+      .querySelectorAll(
+        ':scope > div.mapml-web-map, :scope > style.mapml-web-map-hidden-children'
+      )
+      .forEach((el) => el.remove());
+    if (this._viewer._addedTabindex) copy.removeAttribute('tabindex');
+    this._copyData(copy.outerHTML);
   }
 
   // Copy the current view extent as a <map-meta name="extent"> in the default
@@ -716,6 +726,9 @@ export class ContextMenu {
 
   _openAt(x, y, byKeyboard) {
     this._updateEnabledState();
+    // As MapML.js's _updateCS: M.options may have changed since the last open.
+    this.defExtCS = window.M?.options?.defaultExtCoor;
+    this.defLocCS = window.M?.options?.defaultLocCoor;
     this._wasOpenedByKeyboard = byKeyboard;
     this._menu.hidden = false;
     // Suspend OpenLayers' arrow-key pan/zoom so navigation keys reach the menu

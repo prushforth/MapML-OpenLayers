@@ -567,6 +567,8 @@ export const MapmlViewerMixin = (Base) =>
       // Focusable so keyboard shortcuts (context menu, history) reach the viewer.
       if (!this.hasAttribute('tabindex')) {
         this.setAttribute('tabindex', '0');
+        // Not the author's: Copy Map leaves it out.
+        this._addedTabindex = true;
       }
       // Expose the map as an ARIA application (mirrors MapML.js); its accessible
       // name comes from <map-caption> via map-caption.js.
@@ -761,6 +763,7 @@ export const MapmlViewerMixin = (Base) =>
         // single world, which shifts the effective scale and blocks wrapping).
         multiWorld: true
       });
+      this._writtenCenter = this._view.getCenter().slice();
       // The MapML projection name currently rendered by the View; the guard in
       // the `projection` attributeChangedCallback compares against it so setting
       // the attribute to the same value is a no-op.
@@ -1048,6 +1051,11 @@ export const MapmlViewerMixin = (Base) =>
       } else {
         this._hideControls();
       }
+      // MapML.js's toggleContextMenuItem('Controls', ...): a map without
+      // controls when created (or when its controlslist changes) can't have
+      // them switched on from the context menu.
+      this._toggleControlsEnabled = this.controls;
+      this._contextMenu?._updateEnabledState();
       this._orderControls();
     }
 
@@ -1103,7 +1111,14 @@ export const MapmlViewerMixin = (Base) =>
       }
       switch (name) {
         case 'controls':
-          this._toggleControls();
+          // As MapML.js: only show or hide them. Toggle Controls' enabled
+          // state is _toggleControls's, at creation and on controlslist.
+          if (this.controls) {
+            this._showControls();
+          } else {
+            this._hideControls();
+          }
+          this._orderControls();
           break;
         case 'width':
           if (oldValue !== newValue) {
@@ -1411,13 +1426,21 @@ export const MapmlViewerMixin = (Base) =>
       if (!this._view) return;
       const center = this._view.getCenter();
       if (!center) return;
-      const [lon, lat] = transform(
-        center,
-        this._view.getProjection(),
-        'EPSG:4326'
-      );
-      this.lat = lat;
-      this.lon = lon;
+      // A centre that hasn't moved keeps the lat/lon it came from: the
+      // transform back to EPSG:4326 isn't exact (47 becomes 46.99999999999995),
+      // and OL's first moveend comes with nothing moved, where Leaflet's map
+      // creation fires none.
+      const written = this._writtenCenter;
+      if (!written || written[0] !== center[0] || written[1] !== center[1]) {
+        const [lon, lat] = transform(
+          center,
+          this._view.getProjection(),
+          'EPSG:4326'
+        );
+        this.lat = lat;
+        this.lon = lon;
+        this._writtenCenter = center.slice();
+      }
       this.zoom = this._view.getZoom();
     }
 
@@ -1455,6 +1478,7 @@ export const MapmlViewerMixin = (Base) =>
       });
       this._map.setView(view);
       this._view = view;
+      this._writtenCenter = view.getCenter().slice();
       this._currentProjection = newValue;
       this._lastZoom = Math.round(view.getZoom());
       // Pause movement announcements while the layers churn through the rebuild.
