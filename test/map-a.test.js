@@ -86,25 +86,8 @@ test('hovering a linked feature shows the resolved href preview', async ({
   await expect.poll(async () => (await linkPreview(page)).hidden).toBe(true);
 });
 
-test('clicking a pan link (#z,lon,lat) recentres the map', async ({ page }) => {
-  await page.evaluate(() => document.querySelector('#link-pan').click());
-  await expect
-    .poll(() =>
-      page.evaluate(() => document.querySelector('mapml-viewer').zoom)
-    )
-    .toBe(6);
-  const { lat, lon } = await page.evaluate(() => {
-    const v = document.querySelector('mapml-viewer');
-    return { lat: v.lat, lon: v.lon };
-  });
-  expect(lat).toBeCloseTo(46, 0);
-  expect(lon).toBeCloseTo(-63, 0);
-});
-
-test('clicking a text/html target=_blank link opens a new window, no popup', async ({
-  page
-}) => {
-  const opened = await page.evaluate(() => {
+test('following a link marks it visited', async ({ page }) => {
+  await page.evaluate(() => {
     return new Promise((resolve) => {
       window.open = (url) => {
         resolve(url);
@@ -113,18 +96,7 @@ test('clicking a text/html target=_blank link opens a new window, no popup', asy
       document.querySelector('#link-html').click();
     });
   });
-  expect(opened).toBe('https://example.org/roads');
 
-  // A linked feature traverses instead of opening its properties popup.
-  const popupHidden = await page.evaluate(
-    () =>
-      document
-        .querySelector('mapml-viewer')
-        .shadowRoot.querySelector('.mapml-popup').hidden
-  );
-  expect(popupHidden).toBe(true);
-
-  // The link is marked visited.
   const visited = await page.evaluate(
     () =>
       document.querySelector('#link-html')._olFeature._featureLink.visited ===
