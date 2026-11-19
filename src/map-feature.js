@@ -8,9 +8,10 @@
  * A feature renders into its `<map-layer>`'s feature layer when authored inline,
  * or into a `<map-link rel=features>`'s templated feature layer when grafted
  * into that link's shadow root (the MAP-LINK branch of `connectedCallback`).
- * Attribute changes (`zoom`/`min`/`max`) re-render via `attributeChangedCallback`;
- * the full subtree MutationObserver re-render is still deferred. Hover tooltip +
- * click popup interactivity is handled at the map level by `FeatureInteraction`.
+ * Attribute changes (`zoom`/`min`/`max`) re-render via `attributeChangedCallback`,
+ * subtree changes via a MutationObserver. Hover tooltip + click popup
+ * interactivity is handled at the map level by `FeatureInteraction`; the
+ * feature's `focus`/`blur` events are re-dispatched from its `FeatureIndex` proxy.
  */
 import { Util } from './mapml/utils/Util.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
@@ -18,6 +19,7 @@ import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import proj4 from 'proj4';
+import { getCenter } from 'ol/extent.js';
 
 export class HTMLFeatureElement extends HTMLElement {
   static get observedAttributes() {
@@ -132,6 +134,29 @@ export class HTMLFeatureElement extends HTMLElement {
     ) {
       return;
     }
+    // use observer to monitor the changes in mapFeature's subtree
+    // (i.e. map-properties, map-featurecaption, map-coordinates). Ported from
+    // MapML.js map-feature.js connectedCallback.
+    this._observer?.disconnect();
+    this._observer = new MutationObserver((mutationList) => {
+      // the attributes changes of <map-feature> element should be handled by
+      // attributeChangedCallback()
+      if (
+        mutationList.some(
+          (mutation) =>
+            !(mutation.type === 'attributes' && mutation.target === this)
+        )
+      ) {
+        this.reRender(this._featureLayer);
+      }
+    });
+    this._observer.observe(this, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeOldValue: true,
+      characterData: true
+    });
     this._viewer = this.getMapEl();
     // initial zoom is the fallback native zoom for features without a zoom attr
     this._initialZoom = this._viewer?.zoom ?? 0;
@@ -195,6 +220,7 @@ export class HTMLFeatureElement extends HTMLElement {
     ) {
       return;
     }
+    this._observer?.disconnect();
     if (this._featureLayer && this._olFeature) {
       this.removeFeature(this._featureLayer);
     }
@@ -241,12 +267,24 @@ export class HTMLFeatureElement extends HTMLElement {
   }
 
   // Simulate a user click: dispatch a cancelable `click` on this element (so
-  // `addEventListener('click')` handlers run) and, unless suppressed, toggle
-  // this feature's properties popup. Ported from MapML.js `map-feature.click`,
-  // re-routed through the map-level FeatureInteraction handler since OL has no
-  // per-feature DOM to click.
+  // `addEventListener('click')` handlers run) and toggle this feature's
+  // properties popup, unless a handler called `originalEvent.stopPropagation()`.
+  // Ported from MapML.js `map-feature.click`, re-routed through the map-level
+  // FeatureInteraction handler since OL has no per-feature DOM to click.
   click() {
+    const map = this._viewer?._map,
+      geometry = this._olFeature?.getGeometry(),
+      pixel =
+        geometry &&
+        map?.getPixelFromCoordinate(getCenter(geometry.getExtent())),
+      rect = map?.getViewport().getBoundingClientRect();
+    const event = new MouseEvent('click', {
+      clientX: pixel && rect ? rect.x + pixel[0] : 0,
+      clientY: pixel && rect ? rect.y + pixel[1] : 0,
+      button: 0
+    });
     const clickEv = new PointerEvent('click', { cancelable: true });
+    clickEv.originalEvent = event;
     this.dispatchEvent(clickEv);
     if (clickEv.defaultPrevented || !this.isConnected) return;
     // A <map-a>-wrapped feature is a hyperlink: traverse instead of popping up.
@@ -262,7 +300,8 @@ export class HTMLFeatureElement extends HTMLElement {
     }
     if (featureInteraction.isPopupOpenFor(this)) {
       featureInteraction.closePopup();
-    } else {
+    } else if (!clickEv.originalEvent.cancelBubble) {
+      // If stopPropagation is not set on originalEvent by user
       featureInteraction.openPopup(this);
     }
   }
@@ -281,23 +320,61 @@ export class HTMLFeatureElement extends HTMLElement {
     this._viewer?._featureIndex?.blurFeature(this);
   }
 
-  // Centre the viewport on this feature's extent. Ported from MapML.js
-  // `map-feature.zoomTo`; OL's `view.fit` supplies the "show the whole feature"
-  // behaviour of MapML.js's `getZoomToZoom`/`Util.getMaxZoom`.
+  // Centre the viewport on this feature's extent, at `getZoomToZoom()`.
+  // Ported from MapML.js `map-feature.zoomTo`.
   zoomTo() {
-    const geometry = this._olFeature?.getGeometry();
-    const view = this._viewer?.map?.getView();
-    if (!geometry || !view) return;
-    const extent = geometry.getExtent();
+    let extent = this.extent,
+      viewer = this.getMapEl(),
+      view = viewer?._map?.getView();
+    if (!extent || !view) return;
+    let tL = extent.topLeft.pcrs,
+      bR = extent.bottomRight.pcrs,
+      bound = bounds(
+        point(tL.horizontal, tL.vertical),
+        point(bR.horizontal, bR.vertical)
+      ),
+      center = bound.getCenter(true);
+    view.setCenter([center.x, center.y]);
+    view.setZoom(this.getZoomToZoom());
+    viewer._updateMapCenter();
+  }
+
+  // Ported 1:1 from MapML.js map-feature.js `getZoomToZoom`.
+  getZoomToZoom() {
+    let tL = this.extent.topLeft.pcrs,
+      bR = this.extent.bottomRight.pcrs,
+      bound = bounds(
+        point(tL.horizontal, tL.vertical),
+        point(bR.horizontal, bR.vertical)
+      );
+    let projection = this.getMapEl().projection,
+      layerZoomBounds = this.getLayerEl().extent.zoom,
+      minZoom = layerZoomBounds.minZoom ? layerZoomBounds.minZoom : 0,
+      maxZoom = layerZoomBounds.maxZoom
+        ? layerZoomBounds.maxZoom
+        : window.M[projection].options.resolutions.length - 1;
+    let newZoom;
     if (this.hasAttribute('zoom')) {
-      view.setCenter([
-        (extent[0] + extent[2]) / 2,
-        (extent[1] + extent[3]) / 2
-      ]);
-      view.setZoom(this.zoom);
+      // if there is a zoom attribute set to the map-feature, zoom to the zoom attribute value
+      newZoom = this.zoom;
     } else {
-      view.fit(extent, { maxZoom: this.max });
+      // if not, calculate the maximum zoom level that can show the feature completely
+      newZoom = Util.getMaxZoom(bound, this.getMapEl(), minZoom, maxZoom);
+      if (this.max < newZoom) {
+        // if the calculated zoom is greater than the value of max zoom attribute, go with max zoom attribute
+        newZoom = this.max;
+      } else if (this.min > newZoom) {
+        // if the calculated zoom is less than the value of min zoom attribute, go with min zoom attribute
+        newZoom = this.min;
+      }
     }
+    // prevent overzooming / underzooming
+    if (newZoom < minZoom) {
+      newZoom = minZoom;
+    } else if (newZoom > maxZoom) {
+      newZoom = maxZoom;
+    }
+    return newZoom;
   }
 
   // native cs: the fallback cs for <map-geometry> when its cs attribute is

@@ -272,11 +272,12 @@ still live in per-machine repo memory; this section is the committed state.
 - `map-feature.focus(options)`/`blur()` (HTMLFeatureElement API) are the OL
   analog of MapML.js focusing/blurring the SVG `<g>`: they delegate to
   `FeatureIndex.focusFeature(featureEl, options)`/`blurFeature(featureEl)`, which
-  focus/blur that feature's proxy. focus() is a no-op if the feature isn't
-  currently indexed (out of view / zoom range — the proxy only exists for
-  in-view features). blur() only acts while the proxy holds
+  focus/blur that feature's proxy. focus() on a feature that is rendered but
+  out of view (MapML.js can still focus its `<g>`) gets an unpositioned,
+  tabindex -1 proxy, dropped at the next refresh; outside its zoom range or in
+  a hidden layer it is a no-op. blur() only acts while the proxy holds
   `viewer.shadowRoot.activeElement`, then returns focus via `viewer.focus()`.
-  Tests in feature-a11y.test.js.
+  Tests in feature-a11y.test.js. See also "`<map-feature>` events" below.
 - `FeatureIndex._refresh` computes in-view membership + centre distance in MAP
   (PCRS/view) COORDINATES, mirroring MapML.js FeatureIndex (`_mapPCRSBounds` +
   centre distance): `view.calculateExtent(size)` + `ol/extent.containsCoordinate`
@@ -324,13 +325,13 @@ still live in per-machine repo memory; this section is the committed state.
 - Slice 2b (parity): grafted `<map-feature>` self-render via their OWN
   connectedCallback (MAP-LINK branch: `_parentEl` resolves to the map-link;
   `_getTemplatedFeatureLayer()`). Controller reverted to fetch+graft only.
-  Full subtree MutationObserver still NOT ported (absent for static features too).
+  (Subtree MutationObserver since ported, see "`<map-feature>` events" below.)
 - `_layerRegistry` (position-keyed sub-layers): VERIFIED still needed, but only
   once `<map-tile>` renders (Phase 11). Single MapFeatureLayer is correct for a
   features-ONLY response but can't interleave tile/feature runs. TODOs left in
   `TemplatedFeaturesOrTilesLayer.js` and `map-feature.js` MAP-LINK branch.
 - NEXT: backfill Phase 7 `queryFeatureCSFallback`/`queryableMapExtent`;
-  `rel=features` step + disabled/media + subtree MutationObserver still deferred.
+  `rel=features` step + disabled/media still deferred.
   (`map-style`/`rel=stylesheet`/`rel=style` DONE — see Phase 9 below.)
 - FLAKE NOTE: full single-worker suite intermittently fails 3 timing-sensitive
   moveend specs (context-menu "Back is enabled after a move", history "reload()
@@ -1435,6 +1436,25 @@ instead of painting a grid over the data. Live example:
   flattened every gcrs feature south of the limit onto that parallel (Arizona
   in CBMTILE drew as a line) and corrupted `<map-feature>`/`<map-layer>.extent`.
   Caught by cross-port core/axisInferring.test.js (CBMTILE).
+
+## `<map-feature>` events, subtree observer, zoomTo — DONE (cross-port core/mapFeature)
+- `focus`/`blur`: each feature's MAIN proxy (not sub-ring proxies) re-dispatches
+  its DOM focus/blur as `new FocusEvent(name,{cancelable:true})` with
+  `.originalEvent` on the `<map-feature>` (MapML.js `_setUpEvents` on the `<g>`),
+  so `onfocus`/`onblur` run whatever moved focus. Listeners are added once in
+  `_createProxy`; proxies are keyed by featureEl, so `proxy._featureEl` stays current.
+- `click`: the dispatched `PointerEvent('click')` carries `originalEvent` (a
+  synthetic `MouseEvent` at the feature centre for `click()`, OL's singleclick
+  `originalEvent` — a copy of the pointerdown — for a user click). The popup is
+  skipped when `originalEvent.cancelBubble` (a handler called stopPropagation),
+  as well as on `defaultPrevented`.
+- Subtree `MutationObserver` ported from MapML.js connectedCallback (ignores
+  attribute mutations on the feature itself) → `reRender`. Rendering never
+  mutates the feature's subtree (style probes live in the viewer's container),
+  so no loop.
+- `zoomTo()` = MapML.js: centre of `this.extent` (pcrs) at `getZoomToZoom()`
+  (zoom attr, else `Util.getMaxZoom` clamped to min/max; then the layer's zoom
+  range), integer zoom, no `view.fit`.
 
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.

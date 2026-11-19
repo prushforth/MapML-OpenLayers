@@ -147,6 +147,17 @@ export class FeatureIndex {
     proxy.tabIndex = -1;
     proxy._featureEl = featureEl;
     proxy._segment = segment;
+    // The proxy stands in for MapML.js's focusable SVG <g>: re-dispatch its
+    // focus/blur on the <map-feature> (MapML.js map-feature.js `_setUpEvents`).
+    if (!segment) {
+      for (const name of ['focus', 'blur']) {
+        proxy.addEventListener(name, (e) => {
+          const focusEv = new FocusEvent(name, { cancelable: true });
+          focusEv.originalEvent = e;
+          proxy._featureEl.dispatchEvent(focusEv);
+        });
+      }
+    }
     return proxy;
   }
 
@@ -354,20 +365,36 @@ export class FeatureIndex {
     const i = this._sorted.findIndex(
       (e) => e.featureEl === featureEl && !e.segment
     );
-    if (i < 0) return false;
-    this._focusEntry(i, options);
+    if (i >= 0) {
+      this._focusEntry(i, options);
+      return true;
+    }
+    // MapML.js renders, and so can focus, every feature of a shown layer in
+    // its zoom range, in view or not. A feature out of view has no stop here,
+    // so give it an unpositioned, untabbable proxy until the next refresh.
+    const zoom = Math.round(this._map.getView().getZoom());
+    const entry = this._collectFeatures().find(
+      (f) => f.featureEl === featureEl
+    );
+    if (!entry || zoom < featureEl.min || zoom > featureEl.max) return false;
+    let proxy = this._proxies.get(featureEl);
+    if (!proxy) {
+      proxy = this._createProxy(featureEl, null);
+      this._proxies.set(featureEl, proxy);
+    }
+    proxy.setAttribute('aria-label', this._entryLabel(entry));
+    this._applyProxyRole(proxy, entry);
+    this._container.appendChild(proxy);
+    proxy.focus(options);
     return true;
   }
 
   // Blur a feature's proxy and return focus to the map, but only while that
   // proxy actually holds focus. Ported from MapML.js map-feature.js blur.
   blurFeature(featureEl) {
-    const entry = this._sorted.find(
-      (e) => e.featureEl === featureEl && !e.segment
-    );
-    if (!entry) return;
-    if (this._viewer.renderRoot.activeElement === entry.proxy) {
-      entry.proxy.blur();
+    const proxy = this._proxies.get(featureEl);
+    if (proxy && this._viewer.renderRoot.activeElement === proxy) {
+      proxy.blur();
       this._viewer.focus();
     }
   }

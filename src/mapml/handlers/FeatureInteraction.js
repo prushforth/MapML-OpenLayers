@@ -200,7 +200,9 @@ export class FeatureInteraction {
     }
     const featureEl = feature._featureEl;
     // Preserve the element-level API: a cancelable `click` on the
-    // <map-feature>. User handlers may preventDefault() to suppress the popup.
+    // <map-feature>. User handlers may preventDefault() to suppress the popup,
+    // or call originalEvent.stopPropagation() as with MapML.js (where that
+    // keeps the DOM click from reaching Leaflet's popup handling).
     const clickEv = new PointerEvent('click', { cancelable: true });
     clickEv.originalEvent = e.originalEvent;
     featureEl.dispatchEvent(clickEv);
@@ -214,6 +216,7 @@ export class FeatureInteraction {
       return;
     }
     if (!featureEl.querySelector('map-properties')) return;
+    if (clickEv.originalEvent?.cancelBubble) return;
     if (this._openFeatureEl === featureEl) {
       this.closePopup();
     } else {
