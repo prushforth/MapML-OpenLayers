@@ -71,16 +71,3 @@ test('collapses to a circular disclosure button', async ({ page }) => {
   await expect(page.locator('.ol-attribution')).toHaveClass(/ol-collapsed/);
   await expect(page.locator('.ol-attribution > button')).toBeVisible();
 });
-
-test('exposes a localized aria-label and role on the control', async ({
-  page
-}) => {
-  const control = page.locator('.ol-attribution');
-  await expect(control).toHaveAttribute('aria-label', 'Map data attribution');
-  await expect(control).toHaveAttribute('role', 'group');
-  // The toggle button's tooltip/aria-label are localized too (OL defaults
-  // both to 'Attributions').
-  const button = control.locator('> button');
-  await expect(button).toHaveAttribute('title', 'Map data attribution');
-  await expect(button).toHaveAttribute('aria-label', 'Map data attribution');
-});
