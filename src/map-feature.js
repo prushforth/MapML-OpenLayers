@@ -21,6 +21,25 @@ import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import proj4 from 'proj4';
 import { getCenter } from 'ol/extent.js';
 
+// The `<map-meta name={name} content>` a templated response contributed to
+// `link`'s shadow root. The controller grafts a response's metas as direct
+// children of that root (TemplatedFeaturesOrTilesLayer `_graft`), so only the
+// children are scanned: MapML.js's descendant querySelector walks every node
+// of every grafted feature, once per call, for each feature, which took
+// seconds for a large tile response with no such meta.
+function linkMeta(link, name) {
+  for (const child of link.shadowRoot?.children ?? []) {
+    if (
+      child.localName === 'map-meta' &&
+      child.getAttribute('name') === name &&
+      child.hasAttribute('content')
+    ) {
+      return child;
+    }
+  }
+  return null;
+}
+
 export class HTMLFeatureElement extends HTMLElement {
   static get observedAttributes() {
     return ['zoom', 'min', 'max'];
@@ -385,9 +404,7 @@ export class HTMLFeatureElement extends HTMLElement {
     let csMeta;
     if (this._parentEl?.nodeName === 'MAP-LINK') {
       csMeta =
-        this._parentEl.shadowRoot?.querySelector(
-          'map-meta[name=cs][content]'
-        ) || this._parentEl._extent?.getMeta('cs');
+        linkMeta(this._parentEl, 'cs') || this._parentEl._extent?.getMeta('cs');
     } else {
       const layerEl = this.getLayerEl();
       csMeta = layerEl?.src
@@ -416,9 +433,7 @@ export class HTMLFeatureElement extends HTMLElement {
       // Templated feature: link shadow-root meta, else the extent's. Ported
       // from MapML.js map-feature.js getMeta MAP-LINK branch.
       return (
-        this._parentEl.shadowRoot?.querySelector(
-          `map-meta[name=${name}][content]`
-        ) || this._parentEl._extent?.getMeta(name)
+        linkMeta(this._parentEl, name) || this._parentEl._extent?.getMeta(name)
       );
     }
     const layerEl = this.getLayerEl();
