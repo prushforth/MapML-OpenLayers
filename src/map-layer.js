@@ -931,7 +931,7 @@ export class HTMLLayerElement extends HTMLElement {
     // out with no bounds rather than dereferencing a null content root.
     if (!content) return;
     let bnds = contentChildren(this, 'map-meta[name=extent][content]').length
-      ? Util.getBoundsFromMeta(content)
+      ? Util.getBoundsFromMeta(content, projection)
       : undefined;
     let zoomBounds = contentChildren(this, 'map-meta[name=zoom][content]')
       .length

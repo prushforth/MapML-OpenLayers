@@ -237,7 +237,7 @@ export class HTMLExtentElement extends HTMLElement {
 
     // initialize bounds from this.scope > map-meta
     let bnds = this.querySelector(':scope > map-meta[name=extent][content]')
-      ? Util.getBoundsFromMeta(this)
+      ? Util.getBoundsFromMeta(this, this.units)
       : undefined;
 
     // initialize zoom bounds from this.scope > map-meta
