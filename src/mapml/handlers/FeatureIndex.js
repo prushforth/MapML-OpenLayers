@@ -519,13 +519,19 @@ export class FeatureIndex {
     this._viewer.focus();
   }
 
-  // Popup "›|": close the popup and focus the first visible control (matches
-  // MapML.js's `_controlContainer.querySelector('A:not([hidden])').focus()`).
+  // Popup "›|": close the popup and focus the controls' first focus stop,
+  // where Tab from the features goes (MapML.js MapLayer.js): zoom in, or with
+  // the controls off, the attribution's toggle. `_orderControls` keeps the
+  // controls in tab order in the DOM.
   focusControls() {
     this._viewer._featureInteraction?.closePopup();
-    const control = this._viewer._container.querySelector(
-      '.ol-control button:not([hidden]), .ol-control a:not([hidden]), .ol-control input:not([hidden])'
-    );
-    control?.focus();
+    const stops = ':is(a[href], button, summary, input, select, [tabindex])';
+    [
+      ...this._viewer._container.querySelectorAll(
+        `[data-mapml-corner]${stops}, [data-mapml-corner] ${stops}`
+      )
+    ]
+      .find((el) => el.tabIndex >= 0 && el.checkVisibility())
+      ?.focus();
   }
 }

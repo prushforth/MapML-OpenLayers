@@ -265,17 +265,34 @@ export class FeatureInteraction {
     return this._openFeatureEl === featureEl;
   }
 
-  // Escape from an open popup closes it and returns focus to the source
-  // feature (matches MapML.js, where the tooltip reappears on the feature),
-  // or, while the feature index overlay is on, to the map (MapML.js binds
-  // `focusMap` instead of `focusFeature` then).
+  // Keys that leave an open popup (MapML.js MapLayer.js `focusFeature`):
+  // Escape, Enter on the close button, Tab from the close button (the last
+  // stop), and Shift+Tab from the content or its first link (the first
+  // stops) close it and return focus to the source feature, where the tooltip
+  // reappears. For a query popup, or while the feature index overlay is on,
+  // MapML.js binds `focusMap` instead: focus goes to the map, and Tab from
+  // the close button only closes the popup.
   _onPopupKeyDown(e) {
-    if (e.key !== 'Escape') return;
+    const target = e.composedPath()[0];
+    const onClose = target.classList?.contains('mapml-popup-close-button');
+    const atStart =
+      target.classList?.contains('mapml-popup-content') ||
+      target === this._popupEl.querySelector('.mapml-popup-content a');
+    const toMap = this._viewer.featureIndex || this._queryPopup;
+    const leave =
+      e.key === 'Escape' ||
+      (onClose && e.key === 'Enter') ||
+      (onClose && e.key === 'Tab' && !e.shiftKey && !toMap) ||
+      (atStart && e.key === 'Tab' && e.shiftKey);
+    if (!leave) {
+      if (onClose && e.key === 'Tab' && !e.shiftKey) this.closePopup();
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const featureEl = this._openFeatureEl;
     this.closePopup();
-    if (this._viewer.featureIndex) {
+    if (toMap) {
       this._viewer.focus();
       return;
     }
@@ -338,11 +355,14 @@ export class FeatureInteraction {
       this.closePopup();
     });
 
-    this._popupEl.append(closeButton, content, zoomLink);
+    // the close button is the last stop, as in MapML.js (it is placed by CSS)
+    this._popupEl.append(content, zoomLink);
     this._popupEl.append(this._buildSkipButtons(featureEl, locale, paginate));
+    this._popupEl.append(closeButton);
     this._popupEl.hidden = false;
     this._popup.setPosition(coord);
     this._openFeatureEl = featureEl;
+    this._queryPopup = sandbox;
     this._viewer.dispatchEvent(new CustomEvent('mapml:contentpopupopen'));
     content.focus();
   }
