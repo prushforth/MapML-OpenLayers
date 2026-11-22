@@ -422,9 +422,13 @@ export class HTMLExtentElement extends HTMLElement {
     // when creating the group, mirroring MapML.js map-extent.js connectedCallback
     // (`this._opacity = this.opacity || 1.0` / `mapExtentLayer({opacity})`).
     this._opacity = this.opacity || 1.0;
+    // MapML.js only adds `_extentLayer` to its layer from `_handleChange`, so
+    // an extent in another CRS never renders. Start such a group hidden: the
+    // deferred `_validateDisabled` comes too late to stop the first frame
+    // fetching tiles on the map's grid with this extent's template.
     this._extentGroup = new LayerGroup({
       layers: [],
-      visible: this.checked,
+      visible: this.checked && this._projectionMatch(),
       opacity: this._opacity
     });
     // No explicit zIndex: MapML content layers render in ol/layer/Group
