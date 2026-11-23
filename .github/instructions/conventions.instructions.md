@@ -985,11 +985,19 @@ still live in per-machine repo memory; this section is the committed state.
   map-projection experiment has TWO layers so CBMTILE sticks + the OSMTILE layer
   disables. The match-media map-projection test appends a 2nd `<map-layer>`
   before flipping for this reason.
-- Tests: test/projection-switch.test.js (7) + fixture projection-switch.html
-  (OSMTILE + CBMTILE tile layers, tiles routed to a 1×1 png): view code flips
-  EPSG:3857↔EPSG:3978, center/zoom preserved, matching layer enabled / mismatched
-  disabled + its extent group hidden, matchMedia `(map-projection: …)` flips,
-  switch-back restores state.
+- PATH B READINESS: the lone layer's whenReady must NOT resolve when it asks for
+  the switch (MapML.js's polling whenReady only resolves once the layer is built
+  in the new projection). `_changeProjection` keeps the resolvers of any layer
+  whose promise is still pending (`layer._ready.settled`, per promise) and
+  settles it from the re-attached layer only AFTER its own view restore
+  (`zoomTo(lat, lon, zoom)`). Resolving early let `Util._handleLink`'s
+  `layer.zoomTo()` run first and the restore undo it (a `_self` link to a layer
+  in another projection never showed that layer). `_handleLink` itself (ported
+  1:1 with MapML.js) waits for `map-projectionchange` whenever the projection
+  changed while the new layer loaded, not only for `_parent`.
+- Tests: cross-port mapml-test core/projectionChange.test.js (link traversals,
+  debug redraw, centre + scale kept, WGS84 round trip, layer state, lone layer
+  switches the map); test/projection-switch.test.js was deleted.
 - NEXT: the `media=` attribute slice lets the experiment's
   `data-media="(map-projection: CBMTILE)"` auto-hide the non-matching layer
   (replacing the demo's manual JS `hideLayer`).

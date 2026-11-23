@@ -1503,9 +1503,21 @@ export const MapmlViewerMixin = (Base) =>
       // projection (mirrors MapML.js removeChild/appendChild). A fresh ready
       // promise per layer lets us await each rebuild (the OL layer records its
       // readiness in a promise rather than polling like MapML.js's whenReady).
+      // A layer whose promise is still pending asked for this switch (Path B);
+      // its awaiters are answered after the view is restored below, as
+      // MapML.js's polling whenReady answers them, so that a link traversal
+      // zooms to the new layer instead of being undone by the restore.
       const layersReady = [];
+      const pending = [];
       for (const layer of this.layers) {
         layer.removeAttribute('disabled');
+        if (layer._ready && !layer._ready.settled) {
+          pending.push({
+            layer,
+            resolve: layer._readyResolve,
+            reject: layer._readyReject
+          });
+        }
         layer._createReadyPromise();
         const reAttach = this.removeChild(layer);
         this.appendChild(reAttach);
@@ -1523,6 +1535,9 @@ export const MapmlViewerMixin = (Base) =>
       // constraints they brought with them clamp it and the lat/lon/zoom
       // attributes reflect where it landed.
       this.zoomTo(lat, lon, zoom);
+      for (const { layer, resolve, reject } of pending) {
+        layer.whenReady().then(resolve, reject);
+      }
       if (wasAnnouncing) this._announceMovement.enable();
       // Rebuild the debug overlay in the new projection (off then on).
       if (this._debug) for (let i = 0; i < 2; i++) this.toggleDebug();

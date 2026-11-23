@@ -39,9 +39,19 @@ export class HTMLLayerElement extends HTMLElement {
   // shadow content) is ready; rejected on fetch/parse error. Mirrors MapML.js
   // layer.js whenReady()/`_fetchError`.
   _createReadyPromise() {
+    // Per promise, so a resolver kept from an earlier promise can't mark a
+    // later one settled (see mapml-viewer _changeProjection).
+    const ready = { settled: false };
+    this._ready = ready;
     this._readyPromise = new Promise((resolve, reject) => {
-      this._readyResolve = resolve;
-      this._readyReject = reject;
+      this._readyResolve = (value) => {
+        ready.settled = true;
+        resolve(value);
+      };
+      this._readyReject = (error) => {
+        ready.settled = true;
+        reject(error);
+      };
     });
     // Swallow unhandled-rejection noise; callers that care attach handlers.
     this._readyPromise.catch(() => {});
@@ -441,13 +451,16 @@ export class HTMLLayerElement extends HTMLElement {
     } else if (cause.mapprojection) {
       // Path B: reflect the layer's projection onto the viewer, whose
       // `projection` attributeChangedCallback now re-renders the map in the new
-      // CRS (and re-attaches this layer). Ported from MapML.js layer.js.
+      // CRS (and re-attaches this layer). Ported from MapML.js layer.js. The
+      // layer isn't ready until it has been re-attached in the new projection
+      // (MapML.js's whenReady polls for the built layer), so whenReady stays
+      // pending: the viewer settles it once the switch has restored the view,
+      // and a link traversal waiting on it then zooms to the layer.
       console.log(
         'Changing map projection to match layer: ' + cause.mapprojection
       );
       this.parentElement.setAttribute('projection', cause.mapprojection);
       this._notifyLayersChanged();
-      this._readyResolve();
     }
   }
 

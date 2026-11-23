@@ -118,31 +118,43 @@ export const Util = {
       // before the projection change i.e. in the closure for that code
       if (!link.inPlace && zoomTo) updateMapZoomTo(zoomTo);
 
-      // Only _parent target can trigger projection change (replaces all layers)
-      // For other targets, just wait for layer.whenReady()
-      const promises = [layer.whenReady()];
-      if (link.target === '_parent') {
-        const projectionChangePromise = new Promise((resolve) => {
-          const timeout = setTimeout(resolve, 5000);
-          viewer.addEventListener(
-            'map-projectionchange',
-            () => {
-              clearTimeout(timeout);
-              resolve();
-            },
-            { once: true }
-          );
+      // The map's projection changes when the new layer is left alone on it
+      // in another projection (selectAlternateOrChangeProjection): after a
+      // _parent link, or a _self link from the map's only layer. Listen from
+      // now on, so the event can't be missed, and once the layer is ready wait
+      // for it if the projection has changed, so that the zoom below comes
+      // after the change has restored the view instead of being undone by it.
+      // Ported from MapML.js.
+      const projection = viewer.projection;
+      let onProjectionChange;
+      const projectionChanged = new Promise((resolve) => {
+        const timeout = setTimeout(resolve, 5000);
+        onProjectionChange = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        viewer.addEventListener('map-projectionchange', onProjectionChange, {
+          once: true
         });
-        promises.push(projectionChangePromise);
-      }
-
-      Promise.all(promises).then(() => {
-        if (!link.inPlace && zoomTo)
-          layer.parentElement.zoomTo(+zoomTo.lat, +zoomTo.lng, +zoomTo.z);
-        else if (!link.inPlace) layer.zoomTo();
-        if (opacity) layer.opacity = opacity;
-        viewer.focus();
       });
+
+      layer
+        .whenReady()
+        .then(() => {
+          if (viewer.projection !== projection) return projectionChanged;
+          viewer.removeEventListener(
+            'map-projectionchange',
+            onProjectionChange
+          );
+          onProjectionChange();
+        })
+        .then(() => {
+          if (!link.inPlace && zoomTo)
+            layer.parentElement.zoomTo(+zoomTo.lat, +zoomTo.lng, +zoomTo.z);
+          else if (!link.inPlace) layer.zoomTo();
+          if (opacity) layer.opacity = opacity;
+          viewer.focus();
+        });
     }
 
     function updateMapZoomTo(zoomTo) {
