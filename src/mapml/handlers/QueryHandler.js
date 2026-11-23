@@ -89,13 +89,13 @@ export class QueryHandler {
 
   enable() {
     this._map.on('singleclick', this._onClick);
-    this._map.getViewport().addEventListener('keydown', this._onKeyDown);
+    this._viewer.addEventListener('keydown', this._onKeyDown);
     this._viewer.addEventListener('mapml:contentpopupclose', this._onPopupClose);
   }
 
   destroy() {
     this._map.un('singleclick', this._onClick);
-    this._map.getViewport().removeEventListener('keydown', this._onKeyDown);
+    this._viewer.removeEventListener('keydown', this._onKeyDown);
     this._viewer.removeEventListener(
       'mapml:contentpopupclose',
       this._onPopupClose
@@ -124,11 +124,17 @@ export class QueryHandler {
     this._query(e.coordinate, layerEl);
   }
 
-  // Space/Enter while the map surface is focused queries the map centre
-  // (mirrors MapML.js `_queryTopLayerAtMapCenter`).
+  // Space/Enter while the map itself has focus queries the map centre
+  // (mirrors MapML.js `_queryTopLayerAtMapCenter`). The map itself is the
+  // viewer, where Tab rests, or the OL viewport, focused on pointerdown; not
+  // a control, feature or popup in it, so the Enter that closes a popup
+  // doesn't query too (MapML.js `_popupClosed`). Space doesn't scroll the
+  // page, as in MapML.js.
   _onKeyDown(e) {
     if (e.key !== ' ' && e.key !== 'Enter') return;
-    if (e.target.closest('.ol-control')) return;
+    const target = e.composedPath()[0];
+    if (target !== this._viewer && target !== this._map.getViewport()) return;
+    if (e.key === ' ') e.preventDefault();
     const layerEl = this._getTopQueryableLayer();
     if (!layerEl) return;
     const center = this._map.getView().getCenter();
