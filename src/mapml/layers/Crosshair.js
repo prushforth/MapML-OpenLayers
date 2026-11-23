@@ -4,6 +4,8 @@
  * mark where Space/Enter queries.
  *
  * Port of MapML.js's `src/mapml/layers/Crosshair.js` (a Leaflet `Layer`):
+ *   - "keyboard focus" is a key event on the map, or the map gaining focus
+ *     other than by a mouse press on it;
  *   - the "map itself" is the viewer element (where Tab rests) or the OL
  *     viewport (focused on pointerdown), the analogs of Leaflet's container;
  *   - Leaflet's `layerchange layeradd layerremove overlayremove` and
@@ -24,8 +26,10 @@ export class Crosshair {
     this._viewer = viewer;
     this._map = viewer.map;
     // MapML.js `map.isFocused`: the last key event happened with focus on the
-    // map itself (a mouse press or an opening popup clears it).
+    // map itself, or the map gained focus other than by a mouse press (a
+    // mouse press or an opening popup clears it).
     this._isFocused = false;
+    this._mousePressed = false;
     this._renderQueued = false;
 
     this._container = document.createElement('div');
@@ -35,6 +39,8 @@ export class Crosshair {
     this._map.getViewport().appendChild(this._container);
 
     this._isMapFocused = this._isMapFocused.bind(this);
+    this._onPointerDownCapture = this._onPointerDownCapture.bind(this);
+    this._onFocusIn = this._onFocusIn.bind(this);
     this._onFocusChange = this._onFocusChange.bind(this);
     this._queueRender = this._queueRender.bind(this);
 
@@ -42,6 +48,8 @@ export class Crosshair {
       viewer.addEventListener(type, this._isMapFocused);
     }
     viewer.addEventListener('mapml:contentpopupopen', this._isMapFocused);
+    viewer.addEventListener('pointerdown', this._onPointerDownCapture, true);
+    viewer.addEventListener('focusin', this._onFocusIn);
     viewer.addEventListener('focusin', this._onFocusChange);
     viewer.addEventListener('focusout', this._onFocusChange);
     viewer.addEventListener('mapml:layerschanged', this._queueRender);
@@ -55,6 +63,8 @@ export class Crosshair {
       viewer.removeEventListener(type, this._isMapFocused);
     }
     viewer.removeEventListener('mapml:contentpopupopen', this._isMapFocused);
+    viewer.removeEventListener('pointerdown', this._onPointerDownCapture, true);
+    viewer.removeEventListener('focusin', this._onFocusIn);
     viewer.removeEventListener('focusin', this._onFocusChange);
     viewer.removeEventListener('focusout', this._onFocusChange);
     viewer.removeEventListener('mapml:layerschanged', this._queueRender);
@@ -82,6 +92,20 @@ export class Crosshair {
       this._isFocused =
         this._hasMapFocus() && (e.type === 'keydown' || e.type === 'keyup');
     }
+    this._render();
+  }
+
+  // Focus that a mouse press didn't cause (Tab, or a script) shows the
+  // crosshair too. The press is noted in the capture phase, before the
+  // viewer focuses the viewport in response to it.
+  _onPointerDownCapture() {
+    this._mousePressed = true;
+    setTimeout(() => (this._mousePressed = false), 0);
+  }
+
+  _onFocusIn() {
+    if (this._mousePressed || !this._hasMapFocus()) return;
+    this._isFocused = true;
     this._render();
   }
 
