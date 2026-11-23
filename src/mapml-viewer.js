@@ -48,6 +48,8 @@ import {
   featureIndexPreference
 } from './mapml/layers/FeatureIndexOverlay.js';
 import { featureIndexOverlayCss } from './mapml/layers/featureIndexOverlay.css.js';
+import { Crosshair } from './mapml/layers/Crosshair.js';
+import { crosshairCss } from './mapml/layers/crosshair.css.js';
 import { DebugOverlay } from './mapml/layers/DebugOverlay.js';
 import { debugOverlayCss } from './mapml/layers/debugOverlay.css.js';
 import { FeatureIndexControl } from './mapml/control/FeatureIndexControl.js';
@@ -614,6 +616,8 @@ export const MapmlViewerMixin = (Base) =>
         this._contextMenu?.destroy();
         this._contextMenu = null;
         this._deleteControls();
+        this._crosshair?.destroy();
+        this._crosshair = null;
         this._featureIndexOverlay?.destroy();
         this._featureIndexOverlay = null;
         this._featureIndex?.destroy();
@@ -718,6 +722,7 @@ export const MapmlViewerMixin = (Base) =>
         announceMovementCss,
         debugOverlayCss,
         featureInteractionCss,
+        crosshairCss,
         featureIndexOverlayCss,
         featureIndexControlCss,
         searchControlCss,
@@ -866,6 +871,7 @@ export const MapmlViewerMixin = (Base) =>
       this._queryHandler = new QueryHandler(this);
       this._queryHandler.enable();
       this._featureIndex = new FeatureIndex(this);
+      this._crosshair = new Crosshair(this);
       this._featureIndexOverlay = new FeatureIndexOverlay(this);
       // controlslist DOMTokenList (mirrors MapML.js); `featureindex` is the token
       // that installs the feature-index overlay control. The other tokens are
