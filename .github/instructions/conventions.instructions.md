@@ -964,7 +964,11 @@ still live in per-machine repo memory; this section is the committed state.
   code), zoom, resolutions})`) and `map.setView(view)` — do NOT mutate in place
   (less fragile than Leaflet #2553). Controls/attribution/interactions/MapKeyboard
   and the Map's moveend/history listeners live on the MAP not the View, so they
-  survive setView untouched. Steps: save lat/lon/zoom (projection-independent) →
+  survive setView untouched. Steps: save lat/lon and the zoom that KEEPS THE
+  SCALE (`nearestZoomTo`: the new CRS's level nearest the current resolution by
+  ratio, both in METRES per pixel via `metresPerUnit` — comparing WGS84's
+  degrees with metres sent OSMTILE z3 to WGS84 z0 and back to z18; contract
+  "Projection change", which MapML.js and MapLibre adopted from this port) →
   setView → disable AnnounceMovement → re-attach every layer (removeChild/
   appendChild, after `layer._createReadyPromise()` so the awaited whenReady is
   fresh — the OL layer stores readiness in a PROMISE, unlike MapML.js's polling,

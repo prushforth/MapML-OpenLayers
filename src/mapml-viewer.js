@@ -90,7 +90,9 @@ const CONTROL_CORNER_ORDER = [
 // The zoom level in `resolutions` whose scale is nearest `target`. Scale is
 // multiplicative, so nearness is a ratio rather than a difference. Tables are
 // not necessarily dyadic: CBMTILE's levels were chosen from the scales of the
-// available source map data and step by about 1.7.
+// available source map data and step by about 1.7. Both are in metres per
+// pixel (see metresPerUnit), or a geographic CRS's degrees would be compared
+// with another's metres.
 function nearestZoomTo(resolutions, target) {
   let best = 0;
   for (let i = 1; i < resolutions.length; i++) {
@@ -100,6 +102,14 @@ function nearestZoomTo(resolutions, target) {
     if (closer) best = i;
   }
   return best;
+}
+
+// Metres in one unit of `projection` (an ol/proj Projection). A degree counts
+// as 2π·6378137/360 m, as for OpenLayers' EPSG:4326, whatever radius a custom
+// geographic CRS was registered with.
+function metresPerUnit(projection) {
+  if (projection.getUnits() === 'degrees') return (2 * Math.PI * 6378137) / 360;
+  return projection.getMetersPerUnit() ?? 1;
 }
 
 // The viewer core is a class-factory mixin so it can be shared verbatim
@@ -1464,11 +1474,16 @@ export const MapmlViewerMixin = (Base) =>
       // zoom number is not, so it is re-derived from the resolution below.
       const lat = this.lat,
         lon = this.lon,
-        resolution = this._view.getResolution();
+        resolution =
+          this._view.getResolution() *
+          metresPerUnit(this._view.getProjection());
       const mProj = window.M[newValue];
       const projection = getProjection(mProj);
       const center = transform([lon, lat], 'EPSG:4326', projection.getCode());
-      const zoom = nearestZoomTo(mProj.options.resolutions, resolution);
+      const zoom = nearestZoomTo(
+        mProj.options.resolutions.map((r) => r * metresPerUnit(projection)),
+        resolution
+      );
       const view = new View({
         projection,
         center,
