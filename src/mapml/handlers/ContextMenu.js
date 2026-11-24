@@ -181,7 +181,10 @@ export class ContextMenu {
         btn.setAttribute('aria-expanded', 'false');
         btn.setAttribute('aria-controls', 'mapml-copy-submenu');
         this._copyItemEl = btn;
-        btn.addEventListener('click', () => this._toggleCopySubMenu());
+        // Shows, as MapML.js's `_copyCoords` does, rather than toggling: a
+        // tap's emulated mouseenter has already opened the submenu by the
+        // time its click arrives.
+        btn.addEventListener('click', () => this._showCopySubMenu());
         btn.addEventListener('mouseenter', () => this._showCopySubMenu());
       } else {
         btn.addEventListener('mouseenter', () => this._hideCopySubMenu());
@@ -281,11 +284,6 @@ export class ContextMenu {
     menu.addEventListener('mouseleave', (e) => this._hideCopySubMenuIfOutside(e));
     this._viewer._container.appendChild(menu);
     this._copySubMenu = menu;
-  }
-
-  _toggleCopySubMenu() {
-    if (this._copySubMenu.hidden) this._showCopySubMenu();
-    else this._hideCopySubMenu();
   }
 
   _showCopySubMenu() {

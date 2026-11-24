@@ -77,8 +77,14 @@ export class LayerControl extends Control {
     // Right-click / keyboard menu key on a layer or extent row opens the
     // layer-control context menu (Zoom To / Copy). Ported from MapML.js
     // LayerControl `_preventDefaultContextMenu` + ContextMenu `_show`.
-    this._onContextMenu = (e) => this._openLayerContextMenu(e);
-    list.addEventListener('contextmenu', this._onContextMenu);
+    // Anywhere else in the control (e.g. a long press on the closed control's
+    // toggle) it opens no menu: the event stops here, short of the map's.
+    this._onContextMenu = (e) => {
+      this._openLayerContextMenu(e);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    container.addEventListener('contextmenu', this._onContextMenu);
 
     this._outsideTouch = (e) => {
       if (e.target instanceof Node && !container.contains(e.target)) {
