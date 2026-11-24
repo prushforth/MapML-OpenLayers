@@ -216,7 +216,8 @@ export class HTMLExtentElement extends HTMLElement {
     const selector = `map-meta[name=${name}]`;
     return (
       this.querySelector(`:scope > ${selector}`) ??
-      (layerEl ? contentChildren(layerEl, selector)[0] : undefined)
+      (layerEl ? contentChildren(layerEl, selector)[0] : undefined) ??
+      null
     );
   }
 
