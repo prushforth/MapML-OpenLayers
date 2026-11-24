@@ -166,12 +166,13 @@ export class HTMLStyleElement extends HTMLElement {
 // Resolve the renderStyles-capable target for a styling host element.
 // <map-layer> -> the element itself, which fans the style out to its own
 // MapFeatureLayer AND to any templated <map-link> controllers it contains;
-// <map-link rel=features|tile> -> its templated feature layer. (<map-extent>
-// feature styling is deferred.)
+// <map-extent> -> the element itself, which fans out to its templated
+// <map-link> controllers; <map-link rel=features|tile> -> its templated
+// feature layer.
 export function _renderStylesTarget(host) {
   if (!host) return undefined;
   const tag = host.tagName;
-  if (tag === 'MAP-LAYER') {
+  if (tag === 'MAP-LAYER' || tag === 'MAP-EXTENT') {
     return host.renderStyles ? host : undefined;
   }
   if (tag === 'MAP-LINK') {

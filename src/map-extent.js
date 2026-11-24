@@ -461,6 +461,37 @@ export class HTMLExtentElement extends HTMLElement {
     ).forEach((link) => link.refresh?.());
   }
 
+  // Style fan-out for an author `<map-style>`/`<map-link rel=stylesheet>` child
+  // of this extent: MapML.js renders it into `_extentLayer._container`, which
+  // holds the extent's templated content, so it styles every feature its links
+  // load. The OL analog replays it into each templated link's controller (see
+  // map-layer.js renderStyles).
+  renderStyles(styleOrLink) {
+    for (const controller of this._templatedControllers()) {
+      controller.renderStyles(styleOrLink);
+    }
+  }
+
+  _restyleFeatures() {
+    for (const controller of this._templatedControllers()) {
+      controller._restyleFeatures();
+    }
+  }
+
+  _templatedControllers() {
+    return contentChildren(this, 'map-link')
+      .map((link) => link._featuresLayer)
+      .filter(Boolean);
+  }
+
+  // Extent-scoped styles that have already rendered, for a controller created
+  // after them to replay (see TemplatedFeaturesOrTilesLayer).
+  _connectedStyleContributors() {
+    return contentChildren(this, 'map-style, map-link[rel=stylesheet]').filter(
+      (el) => el.styleElement || el.link
+    );
+  }
+
   // Resolve once this extent's OL group exists (its bounds/templates are then
   // computed). Ported from MapML.js map-extent.js whenReady (which polls
   // `_extentLayer`); the OL analog is `_extentGroup`.

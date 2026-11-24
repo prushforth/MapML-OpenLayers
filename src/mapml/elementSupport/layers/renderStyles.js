@@ -59,6 +59,15 @@ export function renderStyles(mapStyleOrLink) {
 
   const positionAndNode = getStylePositionAndNode(e);
   positionAndNode.node.insertAdjacentElement(positionAndNode.position, e);
+  // A <link> (re)loads whenever it is inserted, a copy as much as the
+  // original, and getComputedStyle only reflects its rules once it has: the
+  // layer it now styles must re-resolve its features then.
+  if (e.localName === 'link') {
+    if (!e._restyleTarget) {
+      e.addEventListener('load', () => e._restyleTarget?._restyleFeatures?.());
+    }
+    e._restyleTarget = this;
+  }
 }
 
 // The generated element to insert into `container`: the original unless it is

@@ -392,7 +392,8 @@ still live in per-machine repo memory; this section is the committed state.
   _loadRemoteContent()` — else a runtime `src` change during the slow remote
   load (alternate-style click) is dropped and no reload happens.
 - DEFERRED: `media` attribute on `<map-style>`/`<map-link>` (needs
-  `map.matchMedia`, Phase 10/12); `<map-extent>`-child stylesheet styling.
+  `map.matchMedia`, Phase 10/12). `<map-extent>`-child styles: see "Layer-scoped
+  styles must reach templated `<map-link>` sub-layers".
 - Tests: map-style.test.js, map-link-stylesheet.test.js, map-link-style.test.js
   (+ fixtures, `feature-style.css`, style-light/dark `.mapml`). Full suite 134
   passing, lint clean.
@@ -1098,6 +1099,18 @@ still live in per-machine repo memory; this section is the committed state.
   reads). New exports `syncRenderedStyles(el, text)` (map-style's MutationObserver
   mirrors author edits into the copies) and `removeRenderedStyles(el)` (map-style
   `_disconnect`, map-link `_disableLink`/`disconnectedCallback`).
+- `<map-extent>` children are a styling host too (MapML.js renders them into
+  `_extentLayer._container`, around the extent's templated content):
+  `_renderStylesTarget` returns the extent, whose `renderStyles`/
+  `_restyleFeatures` fan out to its `map-link` controllers, and controllers
+  seed from the extent's `_connectedStyleContributors()` as well as the
+  layer's. Was deferred until cross-port core/styleParsing.
+- A `<link>` reloads every time it is inserted, so the original moved into a
+  container and each copy load on their own, after the `load` listener on the
+  original may have fired. `renderStyles` therefore restyles the feature layer
+  a `<link>` was inserted into when THAT element loads (`e._restyleTarget`);
+  without it a later stylesheet sometimes lost to an earlier one (cross-port
+  core/styleParsing, remote extent).
 - THIRD BUG (only reachable via the REMOTE layer shape, which is what GeoServer
   actually serves): `_connectedStyleContributors` used `:scope > map-style`, and
   `:scope` does NOT match a ShadowRoot's children. A remote layer therefore found

@@ -61,8 +61,9 @@ export class TemplatedFeaturesOrTilesLayer {
     this._group = new LayerGroup({ layers: [] });
     // Author <map-style>/<map-link rel=stylesheet> contributions grafted with
     // the response, replayed into every feature sub-layer (present and future).
-    // Seeded with the owning layer's already-rendered styles, which a tiled
-    // response relies on entirely (its tile documents carry no styles).
+    // Seeded with the owning layer's and extent's already-rendered styles,
+    // which a tiled response relies on entirely when, as GeoServer's, its tile
+    // documents carry no styles.
     this._styleContributors = this._layerStyleContributors();
     this._onMoveEnd = this._onMoveEnd.bind(this);
     this._map.on('moveend', this._onMoveEnd);
@@ -171,7 +172,10 @@ export class TemplatedFeaturesOrTilesLayer {
   }
 
   _layerStyleContributors() {
-    return this._linkEl.getLayerEl()?._connectedStyleContributors?.() ?? [];
+    return [
+      ...(this._linkEl.getLayerEl()?._connectedStyleContributors?.() ?? []),
+      ...(this._linkEl._extent?._connectedStyleContributors?.() ?? [])
+    ];
   }
 
   // Substitute the current view into `tref`. width/height are the map size in
