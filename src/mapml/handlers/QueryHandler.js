@@ -474,6 +474,7 @@ export class QueryHandler {
       feature._olFeature = olFeature;
       this._queryLayer.addLayer(olFeature);
     }
+    this._viewer._featureIndex?.scheduleRefresh();
 
     const total = this._features.length;
     this._viewer._featureInteraction.openPopup(feature, coordinate, {
@@ -506,6 +507,9 @@ export class QueryHandler {
     if (this._queryLayer) {
       this._queryLayer.getSource().clear();
       this._queryLayer._features = [];
+      // Drop the result's focus stop, which the index only rebuilds on a
+      // move or a layer change; otherwise Tab from the map lands on it.
+      this._viewer._featureIndex?.scheduleRefresh();
     }
     for (const linkEl of this._activeLinks) {
       if (linkEl.shadowRoot) linkEl.shadowRoot.replaceChildren();
