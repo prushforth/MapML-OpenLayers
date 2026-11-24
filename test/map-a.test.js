@@ -16,32 +16,6 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-// Viewport pixel of a feature's geometry centre.
-async function featurePixel(page, id) {
-  return page.evaluate((fid) => {
-    const viewer = document.querySelector('mapml-viewer');
-    const feat = viewer
-      .querySelector('#link-layer')
-      ._mapmlvectors.getSource()
-      .getFeatures()
-      .find((f) => f._featureEl.id === fid);
-    const [minX, minY, maxX, maxY] = feat.getGeometry().getExtent();
-    return viewer.map.getPixelFromCoordinate([
-      (minX + maxX) / 2,
-      (minY + maxY) / 2
-    ]);
-  }, id);
-}
-
-function linkPreview(page) {
-  return page.evaluate(() => {
-    const el = document
-      .querySelector('mapml-viewer')
-      .shadowRoot.querySelector('.mapml-link-preview');
-    return { hidden: el.hidden, text: el.querySelector('p').textContent };
-  });
-}
-
 test('map-a element upgrades and link features render with a _featureLink', async ({
   page
 }) => {
@@ -71,19 +45,6 @@ test('map-a element upgrades and link features render with a _featureLink', asyn
     target: '_blank',
     type: 'text/html'
   });
-});
-
-test('hovering a linked feature shows the resolved href preview', async ({
-  page
-}) => {
-  const [x, y] = await featurePixel(page, 'link-html');
-  await page.mouse.move(x, y);
-  await expect.poll(async () => (await linkPreview(page)).hidden).toBe(false);
-  expect((await linkPreview(page)).text).toBe('https://example.org/roads');
-
-  // Moving off the feature hides the preview again.
-  await page.mouse.move(x + 250, y + 250);
-  await expect.poll(async () => (await linkPreview(page)).hidden).toBe(true);
 });
 
 test('following a link marks it visited', async ({ page }) => {

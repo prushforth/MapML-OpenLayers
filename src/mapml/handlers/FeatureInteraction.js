@@ -148,9 +148,9 @@ export class FeatureInteraction {
         // tooltip (matches MapML.js, which binds no tooltip on link features).
         this._tooltipEl.hidden = true;
         this._tooltip.setPosition(undefined);
-        this._showLinkPreview(link);
+        this.showLinkPreview(link);
       } else {
-        this._hideLinkPreview();
+        this.hideLinkPreview();
         this._tooltipEl.textContent = this._featureCaption(feature._featureEl);
         this._tooltipEl.hidden = false;
         this._tooltip.setPosition(e.coordinate);
@@ -159,7 +159,7 @@ export class FeatureInteraction {
       if (target) target.style.cursor = '';
       this._tooltipEl.hidden = true;
       this._tooltip.setPosition(undefined);
-      this._hideLinkPreview();
+      this.hideLinkPreview();
     }
   }
 
@@ -179,14 +179,14 @@ export class FeatureInteraction {
 
   // Resolve a link href against the document base and show it in the preview
   // toast (a plain <a>.href resolves relative/#hash URLs like MapML.js).
-  _showLinkPreview(link) {
+  showLinkPreview(link) {
     const resolver = document.createElement('a');
     resolver.href = link.url;
     this._linkPreviewP.textContent = resolver.href;
     this._linkPreviewEl.hidden = false;
   }
 
-  _hideLinkPreview() {
+  hideLinkPreview() {
     this._linkPreviewEl.hidden = true;
   }
 

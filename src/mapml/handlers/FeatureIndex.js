@@ -76,6 +76,7 @@ export class FeatureIndex {
     this._onPostRender = () => this._reposition();
     this._onLayersChanged = () => this.scheduleRefresh();
     this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
     this._onFocusIn = this._onFocusIn.bind(this);
     this._onFocusOut = this._onFocusOut.bind(this);
 
@@ -83,6 +84,7 @@ export class FeatureIndex {
     this._map.on('postrender', this._onPostRender);
     this._viewer.addEventListener('mapml:layerschanged', this._onLayersChanged);
     this._container.addEventListener('keydown', this._onKeyDown);
+    this._container.addEventListener('keyup', this._onKeyUp);
     this._container.addEventListener('focusin', this._onFocusIn);
     this._container.addEventListener('focusout', this._onFocusOut);
 
@@ -165,14 +167,15 @@ export class FeatureIndex {
   // it as such (MapML.js geometry.js sets role="link" on the feature's SVG
   // group, and path.js adds the link handler to a linked sub-ring's path).
   _applyProxyRole(proxy, entry) {
-    const link = entry.segment
-      ? entry.segment.link
-      : entry.olFeature._featureLink;
-    if (link) {
+    if (this._entryLink(entry)) {
       proxy.setAttribute('role', 'link');
     } else {
       proxy.removeAttribute('role');
     }
+  }
+
+  _entryLink(entry) {
+    return entry.segment ? entry.segment.link : entry.olFeature._featureLink;
   }
 
   // The accessible name of a focus stop: a sub-ring's own aria-label (MapML.js
@@ -443,7 +446,19 @@ export class FeatureIndex {
     if (entry) entry.proxy.tabIndex = -1;
   }
 
+  // A key released on a linked stop (so once Tab or an arrow has moved focus
+  // onto it) shows its href in the link preview, and the next key pressed
+  // there hides it: MapML.js path.js attachLinkHandler's `keyup`/`keydown`.
+  _onKeyUp(e) {
+    const entry = this._sorted[this._indexOfProxy(e.target)];
+    const link = entry && this._entryLink(entry);
+    if (link) this._viewer._featureInteraction?.showLinkPreview(link);
+  }
+
   _onKeyDown(e) {
+    if (this._indexOfProxy(e.target) >= 0) {
+      this._viewer._featureInteraction?.hideLinkPreview();
+    }
     if (!this._sorted.length) return;
     const last = this._sorted.length - 1;
     switch (e.key) {

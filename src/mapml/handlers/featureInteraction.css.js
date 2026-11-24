@@ -156,6 +156,8 @@ export const featureInteractionCss = `
   z-index: 1050;
   max-width: 60%;
   pointer-events: none;
+  /* Leaflet's UI font, which MapML.js's preview inherits from .leaflet-container */
+  font: 12px/1.5 'Helvetica Neue', Arial, Helvetica, sans-serif;
 }
 
 .mapml-link-preview > p {
