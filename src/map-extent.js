@@ -21,7 +21,7 @@ import { toBounds as bounds } from './mapml/geometry/Bounds.js';
 
 export class HTMLExtentElement extends HTMLElement {
   static get observedAttributes() {
-    return ['units', 'checked', 'hidden', 'opacity'];
+    return ['units', 'checked', 'hidden', 'opacity', 'label'];
   }
 
   constructor() {
@@ -33,9 +33,12 @@ export class HTMLExtentElement extends HTMLElement {
     return this.getAttribute('units') || '';
   }
 
-  // Extent name shown in the layer control (falls back to the projection name).
+  // Extent name shown in the layer control; without a label attribute, the
+  // locale's dfExtent ("Sub-layer"). Ported from MapML.js map-extent.js.
   get label() {
-    return this.getAttribute('label') || this.units;
+    return this.hasAttribute('label')
+      ? this.getAttribute('label')
+      : (this.getMapEl()?.locale ?? window.M.options.locale).dfExtent;
   }
 
   get checked() {
@@ -66,9 +69,10 @@ export class HTMLExtentElement extends HTMLElement {
     }
     if (name === 'checked') {
       this._handleChange();
-    } else if (name === 'hidden') {
+    } else if (name === 'hidden' || name === 'label') {
       // `hidden` toggles this extent's presence as a sublayer in the layer
-      // control; rebuild it. Ported from MapML.js map-extent.js.
+      // control, and `label` names it there; rebuild it. Ported from MapML.js
+      // map-extent.js.
       this._viewer?.dispatchEvent(new CustomEvent('mapml:layerschanged'));
     } else if (name === 'opacity') {
       // Ported from MapML.js map-extent.js: record the value and cascade it to
@@ -166,6 +170,11 @@ export class HTMLExtentElement extends HTMLElement {
     if (!this._viewer) {
       return;
     }
+    // Ported from MapML.js map-extent.js: units may name a custom projection
+    // that is yet to be defined; if it never is, report it.
+    await this._viewer.whenProjectionDefined(this.units).catch(() => {
+      throw new Error('Undefined projection:' + this.units);
+    });
     await this._viewer.whenReady();
     if (!this.isConnected) {
       return;
