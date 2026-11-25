@@ -1322,13 +1322,13 @@ instead of painting a grid over the data. Live example:
   mixin (ported 1:1: default `options.projection = this.projection`,
   `Util.geojson2mapml`, `appendChild`). Before this, dropping/pasting GeoJSON
   silently logged "Invalid Input!".
-- Tests: `test/drag-drop.test.js` (12 = 4 upstream scenarios × 2 hosts, + the
-  non-MapML-URL case from drag.test.js + a dragover-is-cancelled case), fixtures
-  `drag-drop.html` / `drag-drop-web-map.html`. Ported from MapML.js
-  dragDrop.test.js + dragDropMap.test.js; drops are delivered with
+- Tests: moved to the cross-port suite, mapml-test test/e2e/core/dragDrop.test.js
+  + dragDropMap.test.js (drops on both hosts, CBMTILE + OSMTILE) and
+  core/drag.test.js (layer-control reorder, drawing order by pixels, a
+  non-MapML URL drop); test/drag-drop.test.js, test/layer-reorder.test.js
+  and their fixtures were deleted. Drops are delivered with
   `page.dispatchEvent(selector,'drop',{dataTransfer})` where the DataTransfer
-  comes from `page.evaluateHandle`. drag.test.js's layer-control reorder cases
-  were already ported as `test/layer-reorder.test.js`.
+  comes from `page.evaluateHandle`.
 - NOT ported from MapML.js `_setUpEvents`: the `layerchange` CustomEvent
   re-dispatch and the host `keyup` handler.
 
