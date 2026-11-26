@@ -484,6 +484,11 @@ export class HTMLLayerElement extends HTMLElement {
     // layers inside this group and won't rebuild them, so keep it (now
     // detached from the map) for `getLayerGroup` to re-attach.
     if (this.src) {
+      // A remote layer's content is its document, so any light-DOM content
+      // (e.g. left by an inline layer that was just given a src) goes, as in
+      // MapML.js layer.js `_onRemove`. Cleared while the group refs are still
+      // set, so disconnecting children don't lazily create new ones.
+      this.innerHTML = '';
       this._layerGroup = null;
       this._mapmlvectors = null;
       this._layerRegistry = null;
