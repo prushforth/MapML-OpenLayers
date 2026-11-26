@@ -1,11 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * The `static` attribute + `controlslist="static"` lock button. Ports MapML.js
- * `staticAttribute.test.js` and `staticControl.test.js`. Setting `static`
- * freezes map interaction (all OL interactions deactivated + the zoom control
- * buttons disabled); the opt-in top-right lock button toggles it and reflects
- * the state via `aria-pressed`.
+ * The `controlslist="static"` lock button, and how a static map's zoom
+ * buttons look. Ports MapML.js `staticControl.test.js`: the opt-in top-right
+ * lock button toggles `static` and reflects the state via `aria-pressed`.
  */
 const FIXTURE = '/test/fixtures/static.html';
 
@@ -24,15 +22,6 @@ function interactionsActive(page) {
       .getArray()
       .map((i) => i.getActive())
   );
-}
-
-function zoomButtonsDisabled(page) {
-  return page.evaluate(() => {
-    const shadow = document.querySelector('mapml-viewer').shadowRoot;
-    return [...shadow.querySelectorAll('.ol-zoom button')].map(
-      (b) => b.disabled
-    );
-  });
 }
 
 // The greyed-out look Leaflet gets from `.leaflet-disabled`; without it the
@@ -55,53 +44,21 @@ test.beforeEach(async ({ page }) => {
   await gotoFixture(page);
 });
 
-test('setting the static attribute freezes interaction and disables zoom', async ({
-  page
-}) => {
+// What the static attribute does to the map is tested in mapml-test's
+// test/e2e/mapml-viewer/staticAttribute.test.js; how the frozen zoom buttons
+// look is this port's styling.
+test('a static map greys its zoom buttons out', async ({ page }) => {
   await page.evaluate(
     () => (document.querySelector('mapml-viewer').static = true)
   );
-
-  const isStatic = await page.evaluate(() =>
-    document.querySelector('mapml-viewer').hasAttribute('static')
-  );
-  expect(isStatic).toBe(true);
-
-  const active = await interactionsActive(page);
-  expect(active.length).toBeGreaterThan(0);
-  expect(active.every((a) => a === false)).toBe(true);
-
-  const disabled = await zoomButtonsDisabled(page);
-  expect(disabled.length).toBe(2);
-  expect(disabled.every((d) => d === true)).toBe(true);
-
   expect(await zoomButtonColors(page)).toEqual([
     ['true', 'rgb(187, 187, 187)', 'rgb(244, 244, 244)'],
     ['true', 'rgb(187, 187, 187)', 'rgb(244, 244, 244)']
   ]);
-});
 
-test('removing the static attribute thaws interaction and enables zoom', async ({
-  page
-}) => {
-  await page.evaluate(
-    () => (document.querySelector('mapml-viewer').static = true)
-  );
   await page.evaluate(
     () => (document.querySelector('mapml-viewer').static = false)
   );
-
-  const isStatic = await page.evaluate(() =>
-    document.querySelector('mapml-viewer').hasAttribute('static')
-  );
-  expect(isStatic).toBe(false);
-
-  const active = await interactionsActive(page);
-  expect(active.every((a) => a === true)).toBe(true);
-
-  const disabled = await zoomButtonsDisabled(page);
-  expect(disabled.every((d) => d === false)).toBe(true);
-
   expect(await zoomButtonColors(page)).toEqual([
     ['false', 'rgb(51, 51, 51)', 'rgb(255, 255, 255)'],
     ['false', 'rgb(51, 51, 51)', 'rgb(255, 255, 255)']

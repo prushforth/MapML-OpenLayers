@@ -258,6 +258,7 @@ export const MapmlViewerMixin = (Base) =>
       if (!view || !extent) return;
       view.setMaxZoom(extent.zoom.maxZoom);
       view.setMinZoom(extent.zoom.minZoom);
+      this._updateZoomButtons();
     }
 
     // Ported from MapML.js mapml-viewer.js: resolves once the named projection is
@@ -832,6 +833,7 @@ export const MapmlViewerMixin = (Base) =>
       this._lastZoom = Math.round(this._view.getZoom());
       this._map.on('moveend', () => {
         this._updateMapCenter();
+        this._updateZoomButtons();
         this.dispatchEvent(
           new CustomEvent('map-moveend', { detail: { target: this } })
         );
@@ -1009,22 +1011,36 @@ export const MapmlViewerMixin = (Base) =>
       this._map.getInteractions().forEach((interaction) => {
         interaction.setActive(active);
       });
-      this._syncZoomControlStatic();
+      this._updateZoomButtons();
     }
 
-    // Reflect the `static` state onto the (optional) zoom control's buttons. OL's
-    // ol/control/Zoom has no disable() (unlike Leaflet's zoom control), so we
-    // toggle the `disabled` property on its two buttons and mirror Leaflet's
-    // `leaflet-disabled` styling hook via `aria-disabled` (see zoomControl.css.js).
-    // Called from _toggleStatic and after (re)creating the zoom control, since it
-    // may be installed while the map is already static.
-    _syncZoomControlStatic() {
+    // Disable the (optional) zoom control's buttons that can't act: both while
+    // the map is static, else zoom in at the maximum zoom and zoom out at the
+    // minimum, as Leaflet's zoom control does (`disable()`, `_updateDisabled`).
+    // OL's ol/control/Zoom does neither, so we set `disabled` on its buttons and
+    // mirror Leaflet's `leaflet-disabled` styling hook via `aria-disabled` (see
+    // zoomControl.css.js). A button can't act when the zoom it would go to,
+    // constrained as ol/control/Zoom constrains it, is the current one. Called
+    // on every move, when the layers change the zoom range, from _toggleStatic,
+    // and after (re)creating the zoom control.
+    _updateZoomButtons() {
       if (!this._zoomControl) return;
       const isStatic = this.hasAttribute('static');
-      this._zoomControl.element.querySelectorAll('button').forEach((button) => {
-        button.disabled = isStatic;
-        button.setAttribute('aria-disabled', String(isStatic));
-      });
+      const view = this._map?.getView();
+      const zoom = view?.getZoom();
+      const atLimit = (delta) =>
+        zoom !== undefined &&
+        Math.abs(view.getConstrainedZoom(zoom + delta) - zoom) < 1e-6;
+      const [zoomIn, zoomOut] =
+        this._zoomControl.element.querySelectorAll('button');
+      for (const [button, delta] of [
+        [zoomIn, 1],
+        [zoomOut, -1]
+      ]) {
+        const disabled = isStatic || atLimit(delta);
+        button.disabled = disabled;
+        button.setAttribute('aria-disabled', String(disabled));
+      }
     }
 
     // The controlslist DOMTokenList (mirrors MapML.js's `controlsList` property).
@@ -1333,7 +1349,7 @@ export const MapmlViewerMixin = (Base) =>
       }
       this._orderControls();
       // A control may have just been created while the map is already static.
-      this._syncZoomControlStatic();
+      this._updateZoomButtons();
     }
 
     // Drop the control references so a reconnect recreates them; the elements
@@ -1536,6 +1552,7 @@ export const MapmlViewerMixin = (Base) =>
       if (layers.length === 1 && layers[0].extent) {
         view.setMinZoom(layers[0].extent.zoom.minZoom);
         view.setMaxZoom(layers[0].extent.zoom.maxZoom);
+        this._updateZoomButtons();
       }
       // Re-assert the view once the layers have settled, so any zoom
       // constraints they brought with them clamp it and the lat/lon/zoom
