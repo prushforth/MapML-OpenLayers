@@ -4,8 +4,8 @@ import { isVisibleTests } from './helpers/isVisible.js';
 /**
  * Phase 5 features slice. Verifies static inline `<map-feature>` rendering:
  * each feature's `<map-geometry>` is parsed into an `ol/Feature` on its
- * `<map-layer>`'s `MapFeatureLayer` (an `ol/layer/Vector`), and the layer's
- * derived extent unions those feature bounds (the `_mapmlvectors` branch).
+ * `<map-layer>`'s `MapFeatureLayer` (an `ol/layer/Vector`). Feature and layer
+ * extents are tested in mapml-test's elements/map-feature/map-feature-extent.
  *
  * Geometry is parsed to PCRS = the view projection, so GCRS-declared features
  * are round-trippable without hard-coded projected magic numbers.
@@ -82,71 +82,6 @@ test('the feature layer is added to the map-layer group and is visible', async (
   });
   expect(info.inGroup).toBe(true);
   expect(info.visible).toBe(true);
-});
-
-test('layer.extent unions feature bounds (the _mapmlvectors branch)', async ({
-  page
-}) => {
-  // #feature-layer has no meta/extent, so its whole extent comes from features.
-  const extent = await page.evaluate(
-    () => document.querySelector('#feature-layer').extent
-  );
-  expect(extent).not.toBeNull();
-  // GCRS features span lon [-100, 40], lat [-40, 50], but #pt is a lone
-  // <map-point>, whose extent is a tile-sized box centred on the point (see
-  // below), so at its zoom=2 it pushes the envelope west to lon -120 and north
-  // to lat ~68.6.
-  expect(extent.topLeft.gcrs.horizontal).toBeCloseTo(-120, 4);
-  expect(extent.bottomRight.gcrs.horizontal).toBeCloseTo(40, 4);
-  expect(extent.topLeft.gcrs.vertical).toBeCloseTo(68.6106, 3);
-  expect(extent.bottomRight.gcrs.vertical).toBeCloseTo(-40, 4);
-});
-
-// Ported from MapML.js map-feature.js `_memoizeExtent`: a feature whose only
-// shape is a <map-point> has no area, so its extent defaults to a tile-sized
-// box centred on the point, at the feature's render zoom.
-test('a lone point feature is a tile wide', async ({ page }) => {
-  const box = await page.evaluate(() => {
-    const feat = document.querySelector('#pt');
-    const layer = document.querySelector('#feature-layer');
-    const olFeature = layer._mapmlvectors._features.find(
-      (f) => f._featureEl === feat
-    );
-    const e = feat.extent;
-    return {
-      width: e.bottomRight.pcrs.horizontal - e.topLeft.pcrs.horizontal,
-      height: e.topLeft.pcrs.vertical - e.bottomRight.pcrs.vertical,
-      centre: [
-        (e.topLeft.pcrs.horizontal + e.bottomRight.pcrs.horizontal) / 2,
-        (e.topLeft.pcrs.vertical + e.bottomRight.pcrs.vertical) / 2
-      ],
-      point: olFeature.getGeometry().getCoordinates(),
-      layerBoundsWidth:
-        layer._mapmlvectors.layerBounds.max.x -
-        layer._mapmlvectors.layerBounds.min.x
-    };
-  });
-  // 256 px at zoom 2 == one tile of OSMTILE PCRS. (Only to within a couple of
-  // millimetres: the box is derived through the projection's resolutions
-  // table, which is rounded, as it is upstream.)
-  const tile = (2 * 20037508.342789244) / Math.pow(2, 2);
-  expect(box.width).toBeCloseTo(tile, 1);
-  expect(box.height).toBeCloseTo(tile, 1);
-  expect(box.centre[0]).toBeCloseTo(box.point[0], 6);
-  expect(box.centre[1]).toBeCloseTo(box.point[1], 6);
-  // and the feature layer's bounds are computed from that padded extent
-  expect(box.layerBoundsWidth).toBeGreaterThan(tile);
-});
-
-test('feature zoom bounds honour min/max attributes', async ({ page }) => {
-  // #pcrs-poly declares zoom=2 min=1 max=8.
-  const zoom = await page.evaluate(
-    () => document.querySelector('#pcrs-layer').extent.zoom
-  );
-  expect(zoom.minZoom).toBe(1);
-  expect(zoom.maxZoom).toBe(8);
-  expect(zoom.minNativeZoom).toBe(2);
-  expect(zoom.maxNativeZoom).toBe(2);
 });
 
 // Ported from MapML.js MapFeatureLayer._validateRendering / geometry
