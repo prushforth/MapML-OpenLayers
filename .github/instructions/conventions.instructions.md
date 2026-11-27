@@ -861,10 +861,6 @@ still live in per-machine repo memory; this section is the committed state.
   whose x/y inputs carry no min/max) falls back to the WHOLE projection bounds,
   so it is never bounds-disabled — only zoom bounds and projection mismatch can
   disable it. Same as MapML.js.
-- STILL NOT PORTED: upstream `map-link-disabled.test.js` (author-set `disabled`
-  on `rel=features`/`rel=stylesheet` links, and the extent bounds excluding a
-  disabled link). The `_disableLink`/`_enableLink` machinery itself IS ported.
-
 ### Author-set `disabled` on `<map-link>` (upstream map-link-disabled) — DONE
 - PORT BUG FIXED: `map-link.connectedCallback` called `_initTemplateVars()`
   UNCONDITIONALLY, so a link carrying an author `disabled` attribute at upgrade
@@ -876,15 +872,11 @@ still live in per-machine repo memory; this section is the committed state.
   called from BOTH connectedCallback (guarded by `!this.disabled`) and
   `_enableLink()` — the latter is why the extraction was needed: re-enabling a
   query link has to rebuild its query vars/shadow root, not just its template.
-- Tests: `test/map-link-disabled.test.js` (5) + fixture `map-link-disabled.html`
-  (upstream's four layers: inline tiles / inline templated+styled features /
-  inline image / remote queryable) + `restaurants/restaurants.{mapml,css}`,
-  `map-link-disabled.mapml` (remote queryable layer doc),
-  `map-link-disabled-query.mapml` (the query response). Upstream asserts with
-  SCREENSHOTS; the port asserts native OL state instead: `link._layer` /
-  `link._featuresLayer` presence, extent-group length, the resolved ol/style
-  colour (author `rgb(255,0,0)` vs MapML.js default `rgb(51,136,255)`), and the
-  query link's emptied shadow root + nulled `_templateVars`.
+- Tests: moved to the cross-port suite, mapml-test
+  test/e2e/elements/map-link/map-link-disabled.test.js (tile, image, features,
+  stylesheet and query links toggled, and links disabled when they connect,
+  judged by pixels, the query popup and `extent`, in OSMTILE and CBMTILE);
+  test/map-link-disabled.test.js and its fixtures were deleted.
 - FIXTURE GOTCHA: a `.mapml` document is parsed with `DOMParser('text/xml')`, so
   boolean attributes MUST be written `checked="checked" hidden="hidden"` — bare
   `checked`/`hidden` is a fatal XML parse error and the layer silently logs
