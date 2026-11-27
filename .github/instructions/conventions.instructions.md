@@ -1262,10 +1262,17 @@ instead of painting a grid over the data. Live example:
   `_createLegendLink()` is commented out), so `_apply()` has no legend branch.
 - CSS was already in place: layerControl.css.js `.mapml-layer-item-name a
   { color: revert }` (undoes the `color:#000` control-link rule).
-- Tests: test/legend.test.js (5) + fixtures legend.html / legend.mapml (inline
-  legend, no legend, `javascript:` legend, remote-doc legend). FIXTURE GOTCHA:
-  the fieldset locator uses `:has-text()` (substring, case-insensitive), so
-  layer labels in one fixture must not be substrings of each other.
+- The license half (map-link.js `formatLicenseLink`) is ported from the same
+  upstream function: `Util.sanitizeUrl` on the href, the `<a>` (or, for an
+  unsafe href, a `<span>` with the title) built with the DOM, `title` and
+  `rel="noopener noreferrer"`. It used to HTML-escape the raw href, which left
+  a `javascript:` license a live `javascript:` link in the attribution. A
+  license is only shown for a layer whose template link (tile/image/features)
+  builds an OL source, since it rides on the source's `attributions`;
+  MapML.js shows it for any checked layer.
+- Tests: the layer control's legend link and plain names and the license
+  anchors are in mapml-test elements/map-link/map-link-security.test.js;
+  test/legend.test.js keeps only `legendLinks` (+ fixture legend.html).
 
 ## Relative `tref` resolves against the LAYER DOCUMENT, not the page
 - A relative `tref` inside a fetched `<map-layer src>` document must resolve

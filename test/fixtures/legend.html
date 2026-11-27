@@ -18,13 +18,6 @@
         display: none;
       }
     </style>
-    <script>
-      // Sentinel for the `javascript:` legend href: any execution sets it to 1.
-      window.__pwn = 0;
-      window.__mark = function () {
-        window.__pwn = 1;
-      };
-    </script>
     <script type="module" src="/src/index.js"></script>
   </head>
   <body>
@@ -38,22 +31,6 @@
           <map-link rel="tile" tref="/tiles/{z}/{x}/{y}.png" type="image/png"></map-link>
         </map-extent>
       </map-layer>
-
-      <map-layer data-testid="plain" label="Plain layer" checked>
-        <map-meta name="projection" content="OSMTILE"></map-meta>
-      </map-layer>
-
-      <map-layer data-testid="js-legend" label="JS legend" checked>
-        <map-meta name="projection" content="OSMTILE"></map-meta>
-        <map-link rel="legend" href="javascript:window.__mark()" title="JS legend"></map-link>
-      </map-layer>
-
-      <map-layer
-        data-testid="remote-legend"
-        label="This should be overridden by the map-title"
-        src="/test/fixtures/legend.mapml"
-        checked
-      ></map-layer>
     </mapml-viewer>
   </body>
 </html>

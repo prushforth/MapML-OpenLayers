@@ -1043,7 +1043,10 @@ export class HTMLLinkElement extends HTMLElement {
       if (!title && !href) {
         continue;
       }
-      parts.push(formatLicenseLink(title, href));
+      const part = formatLicenseLink(title, href);
+      if (part) {
+        parts.push(part);
+      }
     }
     return parts.length > 0 ? parts.join('; ') : undefined;
   }
@@ -1398,19 +1401,27 @@ export class HTMLLinkElement extends HTMLElement {
   }
 }
 
+// Ported from MapML.js MapLayer.js parseLicenseAndLegend: the href is
+// author content, so only an http(s) one becomes a link (a javascript: href
+// would run when clicked), and the element is built with the DOM so that the
+// title and href can't inject markup.
 function formatLicenseLink(title, href) {
-  const text = escapeHtml(title || href);
-  if (!href) {
-    return text;
+  const licenseTitle = title.trim();
+  const licenseUrl = Util.sanitizeUrl(href);
+  const text = licenseTitle || licenseUrl;
+  if (licenseUrl) {
+    const a = document.createElement('a');
+    a.href = licenseUrl;
+    a.title = licenseTitle;
+    a.textContent = text;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a.outerHTML;
   }
-  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${text}</a>`;
-}
-
-function escapeHtml(s) {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  if (text) {
+    const span = document.createElement('span');
+    span.textContent = text;
+    return span.outerHTML;
+  }
+  return undefined;
 }

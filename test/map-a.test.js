@@ -65,23 +65,3 @@ test('following a link marks it visited', async ({ page }) => {
   );
   expect(visited).toBe(true);
 });
-
-test('Util._handleLink ignores an unsafe javascript: URL', async ({ page }) => {
-  const result = await page.evaluate(() => {
-    const viewer = document.querySelector('mapml-viewer');
-    const warnings = [];
-    const orig = console.warn;
-    console.warn = (msg) => warnings.push(msg);
-    const before = viewer.querySelectorAll('map-layer').length;
-    window.M.Util._handleLink(
-      { url: 'javascript:alert(1)' },
-      viewer,
-      viewer.querySelector('#link-layer')
-    );
-    const after = viewer.querySelectorAll('map-layer').length;
-    console.warn = orig;
-    return { warned: warnings.some((w) => /unsafe URL/.test(w)), before, after };
-  });
-  expect(result.warned).toBe(true);
-  expect(result.after).toBe(result.before);
-});
