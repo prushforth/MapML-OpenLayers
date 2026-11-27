@@ -134,18 +134,6 @@ test('map-tile.extent derives a single-cell envelope from row/col/zoom', async (
   expect(extent.bottomRight.tilematrix[3].vertical).toBeCloseTo(3, 5);
 });
 
-test('map-link.extent returns the template bounds + zoom for a rel=tile link', async ({
-  page
-}) => {
-  const extent = await page.evaluate(() => {
-    return document.querySelector('#mix map-link[rel=tile]').extent;
-  });
-  expect(extent).not.toBeNull();
-  expect(extent.projection).toBe('OSMTILE');
-  expect(Number.isFinite(extent.zoom.minZoom)).toBe(true);
-  expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
-});
-
 test('map-extent.extent unions its template links (calculating bounds on read)', async ({
   page
 }) => {

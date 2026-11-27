@@ -116,6 +116,21 @@ export class HTMLLinkElement extends HTMLElement {
       : null;
   }
 
+  // Ported from MapML.js map-link.js `zoomTo`: centre on the extent at the
+  // deepest zoom that shows all of it (Util.getMaxZoom).
+  zoomTo() {
+    const extent = this.extent;
+    if (!extent) return;
+    const tL = extent.topLeft.pcrs,
+      bR = extent.bottomRight.pcrs;
+    Util.zoomToBounds(
+      bounds([tL.horizontal, bR.vertical], [bR.horizontal, tL.vertical]),
+      this.getMapEl(),
+      extent.zoom.minZoom,
+      extent.zoom.maxZoom
+    );
+  }
+
   getMapEl() {
     return Util.getClosest(this, 'mapml-viewer,map[is=web-map]');
   }
