@@ -196,13 +196,15 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   `Map.include`), which walks shadow boundaries for the same reason. Every
   consumer (`toggleFullScreen`, FullscreenButton `_update`, ContextMenu
   `_syncFullscreenLabel`) MUST call `isFullScreen()`.
-- Tests: `test/fullscreen.test.js` + fixture `viewer-in-shadow-root.html`
-  (ported from MapML.js mapml-viewer-in-shadow-root.test.js/.html: two viewers
-  in a `<template shadowrootmode=open>` + one in the light DOM). VERIFIED the
-  shadow-root cases fail with the old check while the light-DOM case passes —
-  that asymmetry is exactly why the bug shipped. Real fullscreen DOES work in
-  this Playwright chromium; the transition is async, so `waitForFunction` on
-  `document.fullscreenElement` before reading it.
+- Tests: moved to the cross-port suite, mapml-test
+  test/e2e/elements/mapml-viewer/mapml-viewer-in-shadow-root.test.js and
+  elements/map/map-in-shadow-root.test.js (two viewers in a
+  `<template shadowrootmode=open>` + one in the light DOM; which viewer is
+  fullscreen is read with `:fullscreen`). test/fullscreen.test.js and its
+  fixture were deleted. That port test VERIFIED the shadow-root cases fail with
+  the old check while the light-DOM case passes — that asymmetry is exactly why
+  the bug shipped. Real fullscreen DOES work in this Playwright chromium; the
+  transition is async, so poll before reading it.
 
 ## Playwright gotcha (this environment)
 - Synthetic mouse COORDINATES (`page.mouse.click(x,y)`) are unreliable here
