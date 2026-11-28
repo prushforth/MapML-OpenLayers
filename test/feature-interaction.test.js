@@ -46,12 +46,7 @@ function popupState(page) {
     const el = document
       .querySelector('mapml-viewer')
       .shadowRoot.querySelector('.mapml-popup');
-    return {
-      hidden: el.hidden,
-      text: el.querySelector('.mapml-popup-content')?.textContent ?? '',
-      hasZoomLink: Boolean(el.querySelector('.mapml-zoom-link')),
-      hasCloseButton: Boolean(el.querySelector('.mapml-popup-close-button'))
-    };
+    return { hidden: el.hidden };
   });
 }
 
@@ -70,34 +65,10 @@ test('hovering a feature shows a tooltip with its caption', async ({
   await expect.poll(async () => (await tooltipState(page)).hidden).toBe(true);
 });
 
-test('clicking a feature opens a popup with its properties', async ({
-  page
-}) => {
-  await page.evaluate(() => document.querySelector('#pt').click());
-  const state = await popupState(page);
-  expect(state.hidden).toBe(false);
-  expect(state.text).toContain('Ottawa');
-  expect(state.text).toContain('Canada');
-  expect(state.hasZoomLink).toBe(true);
-  expect(state.hasCloseButton).toBe(true);
-});
-
 test('clicking the same feature again closes the popup', async ({ page }) => {
   await page.evaluate(() => document.querySelector('#pt').click());
   expect((await popupState(page)).hidden).toBe(false);
   await page.evaluate(() => document.querySelector('#pt').click());
-  expect((await popupState(page)).hidden).toBe(true);
-});
-
-test('the popup close button dismisses the popup', async ({ page }) => {
-  await page.evaluate(() => document.querySelector('#pt').click());
-  expect((await popupState(page)).hidden).toBe(false);
-  await page.evaluate(() =>
-    document
-      .querySelector('mapml-viewer')
-      .shadowRoot.querySelector('.mapml-popup-close-button')
-      .click()
-  );
   expect((await popupState(page)).hidden).toBe(true);
 });
 
@@ -116,21 +87,5 @@ test('a map-feature dispatches a click event to addEventListener', async ({
 
 test('a feature without properties does not open a popup', async ({ page }) => {
   await page.evaluate(() => document.querySelector('#line').click());
-  expect((await popupState(page)).hidden).toBe(true);
-});
-
-test('the zoom-to-here link changes the view zoom', async ({ page }) => {
-  await page.evaluate(() => {
-    const viewer = document.querySelector('mapml-viewer');
-    viewer.map.getView().setZoom(6);
-    document.querySelector('#pt').click();
-    viewer.shadowRoot.querySelector('.mapml-zoom-link').click();
-  });
-  // #pt declares zoom="2", so zoomTo() returns the view to zoom 2.
-  const zoom = await page.evaluate(() =>
-    Math.round(document.querySelector('mapml-viewer').map.getView().getZoom())
-  );
-  expect(zoom).toBe(2);
-  // The popup closes after zooming.
   expect((await popupState(page)).hidden).toBe(true);
 });

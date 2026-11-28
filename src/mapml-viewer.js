@@ -816,6 +816,14 @@ export const MapmlViewerMixin = (Base) =>
         if (e.target.closest('.ol-control')) return;
         viewport.focus({ preventScroll: true });
       });
+      // OL's MapBrowserEventHandler hears pointer events from controls and
+      // popups too: the map ignores the click, but it starts the 250ms
+      // double-click timer, so a map click right after a click on a popup or
+      // control was a dblclick, which zoomed in. Stop them, as Leaflet's
+      // disableClickPropagation does on its controls and popups.
+      this._map
+        .getOverlayContainerStopEvent()
+        .addEventListener('pointerdown', (e) => e.stopPropagation());
       // Create and enable history BEFORE installing controls so its `moveend`
       // listener is registered first. The ReloadButton reads `_history.getState()`
       // on `moveend`; if the button's listener ran before MapHistory updated the
