@@ -176,6 +176,20 @@ export class HTMLTileElement extends HTMLElement {
     }
   }
 
+  // Ported from MapML.js map-tile.js: row/col/zoom are frozen once connected,
+  // src is redrawn.
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (!this._hasConnected || name !== 'src' || oldValue === newValue) return;
+    if (this._extent) {
+      this._calculateExtent();
+    }
+    if (this._tileLayer) {
+      // Removing and adding back refreshes the source, which reads src anew.
+      this._tileLayer.removeMapTile(this);
+      this._tileLayer.addMapTile(this);
+    }
+  }
+
   isFirst() {
     return !this._parentEl._layerRegistry.has(this.position);
   }
