@@ -83,14 +83,15 @@ test('each tile layer resolves its cells to the map-tile src', async ({
       .getArray()
       .filter((l) => l._mapTiles)
       .sort((a, b) => a.getZIndex() - b.getZIndex());
+    // Grid level 0 is each run's only zoom (3).
     const run1 = tileLayers[0].getSource().getTileUrlFunction();
     const run2 = tileLayers[1].getSource().getTileUrlFunction();
     return {
-      run1Col2: typeof run1([3, 2, 2]) === 'string',
-      run1Col3: typeof run1([3, 3, 2]) === 'string',
-      run1Absent: run1([3, 9, 9]),
-      run2Present: typeof run2([3, 2, 3]) === 'string',
-      run2Absent: run2([3, 2, 2])
+      run1Col2: typeof run1([0, 2, 2]) === 'string',
+      run1Col3: typeof run1([0, 3, 2]) === 'string',
+      run1Absent: run1([0, 9, 9]),
+      run2Present: typeof run2([0, 2, 3]) === 'string',
+      run2Absent: run2([0, 2, 2])
     };
   });
   expect(resolved.run1Col2).toBe(true);
