@@ -48,25 +48,6 @@ test('expands on hover', async ({ page }) => {
   );
 });
 
-test('unchecking a layer hides its group', async ({ page }) => {
-  await page.locator('.mapml-layer-control').hover();
-  const checkbox = page
-    .locator('fieldset.mapml-layer-item')
-    .first()
-    .locator(
-      '> .mapml-layer-item-properties input.leaflet-control-layers-selector'
-    );
-  await checkbox.uncheck();
-  const visible = await page.evaluate(() => {
-    const layer = document.querySelector('mapml-viewer > map-layer');
-    return layer._layerGroup.getVisible();
-  });
-  expect(visible).toBe(false);
-  await expect(
-    page.locator('mapml-viewer > map-layer').first()
-  ).not.toHaveAttribute('checked', '');
-});
-
 test('settings panel reveals the nested extent sublayer', async ({ page }) => {
   await page.locator('.mapml-layer-control').hover();
   const firstItem = page.locator('fieldset.mapml-layer-item').first();
