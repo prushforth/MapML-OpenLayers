@@ -1067,6 +1067,23 @@ still live in per-machine repo memory; this section is the committed state.
   polygon fill plus one classed LineString per retained segment; the OL analog is
   a fill-only Polygon feature + a MultiLineString of the non-boundary segments.
 
+### Custom tiles: `<map-link rel="tile">` without a `tref` — DONE
+- MapML.js's "Custom Rendering API": the link fires `tileloadstart`
+  ({x, y, zoom, appendTile(el)}) per tile and the author draws the tile.
+  `src/mapml/layers/CustomTileLayer.js` is an `ol/layer/Layer` whose `render`
+  returns its own DOM container (OL's DOM-layer hook), so the composite
+  renderer gates it on visibility/zoom/extent like any layer; each frame lays
+  out one `div.mapml-tile-group` per tile from the tile grid
+  (`coordinateToPixelTransform` of the tile's corners). Tiles at the map's
+  rounded zoom clamped to the native range (scaled beyond it); kept within
+  Leaflet's keepBuffer (2); dropped when a frame doesn't render the layer
+  (postrender check), so re-showing re-announces them, as Leaflet does.
+- `_initTemplateVars` gives a tref-less TILE link MapML.js's placeholder
+  template (`M.BLANK_TT_TREF` + every extent input), so it has an extent and
+  `isVisible()`. Only `rel=tile`: other rels without a tref must keep a null
+  `extent`. Tiles are NOT clipped to the link's extent (Leaflet doesn't).
+- Cross-port spec: mapml-test layers/clientTemplatedTileLayer.test.js.
+
 ### Layer-scoped styles must reach templated `<map-link>` sub-layers — DONE
 - BUG (fatal for tiled GeoServer content): a `<map-style>`/`<map-link
   rel=stylesheet>` whose host is the `<map-layer>` only ever reached the layer's

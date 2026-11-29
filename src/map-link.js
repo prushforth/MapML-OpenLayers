@@ -21,6 +21,7 @@ import { Util } from './mapml/utils/Util.js';
 import { contentRoot, contentChildren } from './mapml/utils/contentRoot.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
 import { TemplatedTileLayer } from './mapml/layers/TemplatedTileLayer.js';
+import { CustomTileLayer } from './mapml/layers/CustomTileLayer.js';
 import { TemplatedPMTilesLayer } from './mapml/layers/TemplatedPMTilesLayer.js';
 import { _renderStylesTarget } from './map-style.js';
 import { nextControlId } from './mapml/elementSupport/layers/layerControlUtils.js';
@@ -488,6 +489,9 @@ export class HTMLLinkElement extends HTMLElement {
   }
 
   async _applyTile() {
+    if (!this.hasAttribute('tref')) {
+      return this._applyCustomTile();
+    }
     if (this.type === PMTILES_TYPE) {
       return this._applyVectorTile('pmtiles');
     }
@@ -583,6 +587,31 @@ export class HTMLLinkElement extends HTMLElement {
     // No explicit zIndex: renders in the extent group's collection order (see
     // map-extent.getLayerGroup); insert at this link's DOM-order slot among the
     // extent's renderable links.
+    this._targetCollection = this._extent.getLayerGroup().getLayers();
+    insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
+  }
+
+  // `rel="tile"` without a `tref`: tiles drawn by the author, who is sent a
+  // `tileloadstart` event for each (see CustomTileLayer).
+  async _applyCustomTile() {
+    if (!this._extent || !this._viewer || !this._templateVars) {
+      return;
+    }
+    const viewer = this._viewer;
+    await viewer.whenReady();
+    if (!this.isConnected) {
+      return;
+    }
+    this.zIndex = Array.from(
+      this._extent.querySelectorAll(
+        'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
+      )
+    ).indexOf(this);
+    this._layer = new CustomTileLayer(this, {
+      projection: viewer.projection,
+      zoomBounds: this.getZoomBounds(),
+      extentBounds: this.getBounds()
+    });
     this._targetCollection = this._extent.getLayerGroup().getLayers();
     insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
   }
@@ -1063,6 +1092,15 @@ export class HTMLLinkElement extends HTMLElement {
       linkedZoomInput;
 
     var template = this.tref;
+    // A tile link without a tref is drawn by the author (CustomTileLayer); as
+    // in MapML.js, its template references every input of its extent, so it
+    // has the extent and zoom range they give.
+    if (this.rel === 'tile' && !this.hasAttribute('tref')) {
+      template = M.BLANK_TT_TREF;
+      for (let i of this.parentElement.querySelectorAll('map-input')) {
+        template += `{${i.getAttribute('name')}}`;
+      }
+    }
     this.zoomInput = zoomInput;
 
     var v,
