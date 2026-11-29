@@ -368,6 +368,7 @@ export class HTMLLayerElement extends HTMLElement {
       // projection or (single-layer case) ask the map to change projection.
       // May throw `changeprojection`. Ported from MapML.js layer.js.
       await this.selectAlternateOrChangeProjection();
+      this._setLocalizedDefaultLabel();
       this._notifyLayersChanged();
       this._readyResolve();
       // Re-validate the layer's disabled state on every map move (the OL
@@ -553,6 +554,14 @@ export class HTMLLayerElement extends HTMLElement {
       this._titleIsReadOnly = true;
     } else if (this.hasAttribute('label')) {
       this._title = this.getAttribute('label').trim();
+    }
+  }
+
+  // A layer named by neither a `<map-title>` nor `label` is given the
+  // viewer locale's `dfLayer` as its label. Ported from MapML.js layer.js.
+  _setLocalizedDefaultLabel() {
+    if (!this._titleIsReadOnly && !this._title) {
+      this.label = this._viewer?.locale.dfLayer;
     }
   }
 
