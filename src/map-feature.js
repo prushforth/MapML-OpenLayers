@@ -342,10 +342,24 @@ export class HTMLFeatureElement extends HTMLElement {
   // Centre the viewport on this feature's extent, at `getZoomToZoom()`.
   // Ported from MapML.js `map-feature.zoomTo`.
   zoomTo() {
+    const target = this.zoomToTarget();
+    if (!target) return;
+    const viewer = this.getMapEl(),
+      view = viewer._map.getView();
+    view.setCenter(target.center);
+    view.setZoom(target.zoom);
+    viewer._updateMapCenter();
+  }
+
+  // Where zoomTo() goes: the centre of the extent (in the map's CRS, the
+  // view's) and getZoomToZoom(), or null when the feature has no map. A
+  // popup keeps it for its "Zoom to here" link, which must work after the
+  // feature it was opened on is replaced (a templated layer re-fetches when
+  // the popup pans the map into view).
+  zoomToTarget() {
     let extent = this.extent,
-      viewer = this.getMapEl(),
-      view = viewer?._map?.getView();
-    if (!extent || !view) return;
+      viewer = this.getMapEl();
+    if (!extent || !viewer?._map) return null;
     let tL = extent.topLeft.pcrs,
       bR = extent.bottomRight.pcrs,
       bound = bounds(
@@ -353,9 +367,7 @@ export class HTMLFeatureElement extends HTMLElement {
         point(bR.horizontal, bR.vertical)
       ),
       center = bound.getCenter(true);
-    view.setCenter([center.x, center.y]);
-    view.setZoom(this.getZoomToZoom());
-    viewer._updateMapCenter();
+    return { center: [center.x, center.y], zoom: this.getZoomToZoom() };
   }
 
   // Ported 1:1 from MapML.js map-feature.js `getZoomToZoom`.

@@ -19,8 +19,9 @@ import { Transformation } from '../../geometry/Transformation.js';
 import { LatLng } from '../LatLng.js';
 import { Earth } from '../Earth.js';
 
-// Leaflet's SphericalMercator.MAX_LATITUDE.
+// Leaflet's SphericalMercator.MAX_LATITUDE and R.
 const MAX_LATITUDE = 85.0511287798;
+const MERCATOR_R = 6378137;
 
 const Proj = {};
 
@@ -60,23 +61,37 @@ Proj.CRS = class {
   }
 
   // @method project(latlng: LatLng): Point
-  // Only Web Mercator clamps latitude, as MapML.js's OSMTILE (Leaflet's
-  // SphericalMercator) does, to keep the poles finite. Every other CRS is
-  // projected as given, as proj4leaflet does: a gcrs area of use (CBMTILE's
-  // starts at 40.04°N) is not a domain, and clamping to it flattens content
-  // south of it.
+  // Web Mercator is MapML.js's OSMTILE, Leaflet's SphericalMercator, whose
+  // formulas are used as they are: it clamps latitude to keep the poles
+  // finite, and it doesn't wrap longitude, where proj4 does, so a feature
+  // drawn past the antimeridian (Alaska's islands at -188°) keeps its place
+  // in the extent. Every other CRS is projected as given, as proj4leaflet
+  // does: a gcrs area of use (CBMTILE's starts at 40.04°N) is not a domain,
+  // and clamping to it flattens content south of it.
   project(latlng) {
-    let lat = latlng.lat;
     if (this.code === 'EPSG:3857') {
-      lat = Math.max(Math.min(MAX_LATITUDE, lat), -MAX_LATITUDE);
+      const d = Math.PI / 180,
+        lat = Math.max(Math.min(MAX_LATITUDE, latlng.lat), -MAX_LATITUDE),
+        sin = Math.sin(lat * d);
+      return new Point(
+        MERCATOR_R * latlng.lng * d,
+        (MERCATOR_R * Math.log((1 + sin) / (1 - sin))) / 2
+      );
     }
-    const point = this._proj.forward([latlng.lng, lat]);
+    const point = this._proj.forward([latlng.lng, latlng.lat]);
     return new Point(point[0], point[1]);
   }
 
   // @method unproject(point: Point): LatLng
   // 0-over-NaN fallback matches proj4leaflet's handling of out-of-bounds points.
   unproject(point) {
+    if (this.code === 'EPSG:3857') {
+      const d = 180 / Math.PI;
+      return new LatLng(
+        (2 * Math.atan(Math.exp(point.y / MERCATOR_R)) - Math.PI / 2) * d,
+        (point.x * d) / MERCATOR_R
+      );
+    }
     const p = this._proj.inverse([point.x, point.y]);
     return new LatLng(p[1] || 0, p[0] || 0);
   }

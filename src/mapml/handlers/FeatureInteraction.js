@@ -360,14 +360,27 @@ export class FeatureInteraction {
       content.insertAdjacentHTML('afterbegin', properties.innerHTML);
     }
 
+    // As MapML.js, the link calls the feature's zoomTo() and focuses the
+    // map. A templated layer re-fetches when the popup pans the map into
+    // view, replacing the feature, so the destination is taken now, as
+    // MapML.js writes it into the link's href, for a feature gone by then.
+    const target = featureEl.zoomToTarget?.();
     const zoomLink = document.createElement('a');
     zoomLink.href = '#';
     zoomLink.className = 'mapml-zoom-link';
     zoomLink.textContent = locale.popupZoom;
     zoomLink.addEventListener('click', (ev) => {
       ev.preventDefault();
-      featureEl.zoomTo();
+      if (featureEl.isConnected) {
+        featureEl.zoomTo();
+      } else if (target) {
+        const view = this._map.getView();
+        view.setCenter(target.center);
+        view.setZoom(target.zoom);
+        this._viewer._updateMapCenter();
+      }
       this.closePopup();
+      this._viewer.focus();
     });
 
     // the close button is the last stop, as in MapML.js (it is placed by CSS)
