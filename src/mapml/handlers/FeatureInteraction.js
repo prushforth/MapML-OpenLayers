@@ -91,12 +91,27 @@ export class FeatureInteraction {
     this._openFeatureEl = null;
   }
 
-  // The first hit-tested feature that belongs to a <map-feature>, or null.
+  // The topmost interactive feature under a pixel, or null. As in MapML.js
+  // (geometry.js and path.js add `leaflet-interactive` only then), a feature
+  // is interactive when it has <map-properties> or a link, or the pixel is on
+  // one of its linked sub-parts; the pointer goes through any other feature
+  // to what is beneath it.
   _featureAtPixel(pixel) {
     return this._map.forEachFeatureAtPixel(
       pixel,
-      (feature) => (feature._featureEl ? feature : null),
+      (feature) =>
+        feature._featureEl && this._isInteractiveAt(feature, pixel)
+          ? feature
+          : null,
       { hitTolerance: 4 }
+    );
+  }
+
+  _isInteractiveAt(feature, pixel) {
+    return Boolean(
+      feature._featureLink ||
+        feature._featureEl.querySelector('map-properties') ||
+        this._subRingAt(feature, pixel)
     );
   }
 
