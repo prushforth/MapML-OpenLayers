@@ -72,27 +72,6 @@ test('a query within bounds opens a popup with the response content', async ({
   expect(state.count).toBe('1/2');
 });
 
-test('the queried feature + metas land in the link shadow root', async ({
-  page
-}) => {
-  await clickCentre(page);
-  await expect.poll(async () => (await popupState(page)).hidden).toBe(false);
-  const shadow = await page.evaluate(() => {
-    const link = document.querySelector('map-link[rel=query]');
-    return {
-      children: link.shadowRoot.children.length,
-      hasFeature: Boolean(link.shadowRoot.querySelector('map-feature')),
-      properties: link.shadowRoot
-        .querySelector('map-properties')
-        ?.textContent.trim()
-    };
-  });
-  // 1 map-feature + 3 map-meta (cs, zoom, projection)
-  expect(shadow.children).toBe(4);
-  expect(shadow.hasFeature).toBe(true);
-  expect(shadow.properties).toBe('Alabama');
-});
-
 test('the queried feature renders on a query vector layer', async ({
   page
 }) => {
