@@ -12,9 +12,8 @@
 import LayerGroup from 'ol/layer/Group.js';
 import { createLayerControlForLayer } from './mapml/elementSupport/layers/createLayerControlForLayer.js';
 import {
-  calculatePosition,
   insertByPosition,
-  resortByPosition
+  reposition
 } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
@@ -380,7 +379,9 @@ export class HTMLLayerElement extends HTMLElement {
           // OL has no per-layer event binding (Leaflet's getEvents), so the
           // owning <map-layer> drives the static feature layer's zoom-based
           // rendering pruning, the analog of MapML.js's `zoomend` handler.
-          this._mapmlvectors?._validateRendering();
+          for (const layer of this._staticFeatureLayers()) {
+            layer._validateRendering();
+          }
           this._validateDisabled();
         };
         this._viewer.map.on('moveend', this._validateDisabledBound);
@@ -491,7 +492,6 @@ export class HTMLLayerElement extends HTMLElement {
       // set, so disconnecting children don't lazily create new ones.
       this.innerHTML = '';
       this._layerGroup = null;
-      this._mapmlvectors = null;
       this._layerRegistry = null;
       if (this.shadowRoot) {
         this.shadowRoot.innerHTML = '';
@@ -722,44 +722,66 @@ export class HTMLLayerElement extends HTMLElement {
   }
 
   // Re-sort this layer's group collection so every sublayer (extent groups,
-  // the feature layer, tile runs) follows the current DOM order of its owning
+  // feature and tile runs) follows the current DOM order of its owning
   // element. Content layers carry no zIndex, so collection order IS render
-  // order; each sublayer's `_getPos` closure recomputes its live DOM position,
-  // so this picks up a drag/DOM reorder of the `<map-extent>` sublayers.
-  // Called by the layer-control drag-reorder commit after it rewrites the DOM.
+  // order. Called by the layer-control drag-reorder commit after it rewrites
+  // the DOM (with `data-moving`, so the moved extents don't reposition
+  // themselves).
   _reorderExtentGroups() {
-    const collection = this._layerGroup?.getLayers();
-    if (!collection) return;
-    resortByPosition(collection);
+    reposition(this);
   }
 
-  // Lazily create the layer's static-feature vector layer (the `_mapmlvectors`
-  // member, MapML.js MapLayer). One per <map-layer>; child <map-feature>
-  // elements add their ol/Feature to it. Added to the layer's ol/Group so it
-  // inherits visibility/opacity and z-order.
-  _getFeatureLayer() {
-    if (this._mapmlvectors) {
-      return this._mapmlvectors;
-    }
-    this._mapmlvectors = new MapFeatureLayer({
+  // The MapFeatureLayers of this layer's runs of inline <map-feature>s, in
+  // drawing order. MapML.js gives each run (adjacent <map-feature>s) its own
+  // MapFeatureLayer, so a <map-extent> or <map-tile> run between two features
+  // draws between them.
+  _staticFeatureLayers() {
+    return (this._layerGroup?.getLayers().getArray() ?? []).filter(
+      (l) => l instanceof MapFeatureLayer && l._static
+    );
+  }
+
+  // The first run's MapFeatureLayer (the layer's only one when its features
+  // are adjacent), for callers that predate one per run.
+  get _mapmlvectors() {
+    return this._staticFeatureLayers()[0] ?? null;
+  }
+
+  // A MapFeatureLayer for a new run of inline <map-feature>s, styled by the
+  // layer's stylesheets so far and inserted at `getPos`'s place in the layer
+  // group (calculatePosition.js `reposition` keeps it there). == MapML.js
+  // map-feature.js `_createOrGetFeatureLayer` (MAP-LAYER branch).
+  _createFeatureLayer(getPos = () => Infinity) {
+    const layer = new MapFeatureLayer({
       projection: this.getProjection(),
       mapEl: this._viewer,
       static: true
     });
-    // No explicit zIndex: insert the feature layer at its DOM-order slot in the
-    // layer group so it interleaves correctly with sibling <map-extent> /
-    // <map-tile> sublayers (painter's model, earlier document position
-    // underneath). Position is recomputed live from the first <map-feature>.
-    const content = contentRoot(this);
-    insertByPosition(
-      this.getLayerGroup().getLayers(),
-      this._mapmlvectors,
-      () => {
-        const first = content?.querySelector('map-feature');
-        return first ? calculatePosition(first) : 0;
-      }
-    );
-    return this._mapmlvectors;
+    for (const contributor of this._connectedStyleContributors()) {
+      layer.renderStyles(contributor);
+    }
+    insertByPosition(this.getLayerGroup().getLayers(), layer, getPos);
+    return layer;
+  }
+
+  // A MapTileLayer for a run of inline <map-tile>s split off by a move, like
+  // the one map-tile.js `_createOrGetTileLayer` makes for the run's first tile.
+  _createTileLayer(tile) {
+    const layer = new MapTileLayer({
+      projection: this._viewer.projection,
+      nativeZoom: tile.zoom
+    });
+    insertByPosition(this.getLayerGroup().getLayers(), layer, () => Infinity);
+    return layer;
+  }
+
+  // Drop a run's layer once its last element has left it.
+  _removeContentLayer(layer) {
+    this._layerGroup?.getLayers().remove(layer);
+    layer._container?.remove();
+    for (const [position, entry] of this._layerRegistry ?? []) {
+      if (entry.layer === layer) this._layerRegistry.delete(position);
+    }
   }
 
   // Style fan-out for an author `<map-style>`/`<map-link rel=stylesheet>` whose
@@ -771,14 +793,18 @@ export class HTMLLayerElement extends HTMLElement {
   // parent document's <map-head> (GeoServer sends the tiles with
   // `mapmlskipheadstyles:true`), so without this its features paint unstyled.
   renderStyles(styleOrLink) {
-    this._getFeatureLayer().renderStyles(styleOrLink);
+    for (const layer of this._staticFeatureLayers()) {
+      layer.renderStyles(styleOrLink);
+    }
     for (const controller of this._templatedControllers()) {
       controller.renderStyles(styleOrLink);
     }
   }
 
   _restyleFeatures() {
-    this._mapmlvectors?._restyleFeatures();
+    for (const layer of this._staticFeatureLayers()) {
+      layer._restyleFeatures();
+    }
     for (const controller of this._templatedControllers()) {
       controller._restyleFeatures();
     }

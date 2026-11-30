@@ -12,7 +12,8 @@
 import LayerGroup from 'ol/layer/Group.js';
 import {
   calculatePosition,
-  insertByPosition
+  insertByPosition,
+  repositionContent
 } from './mapml/elementSupport/layers/calculatePosition.js';
 import { createLayerControlForExtent } from './mapml/elementSupport/extents/createLayerControlForExtent.js';
 import { Util } from './mapml/utils/Util.js';
@@ -198,6 +199,8 @@ export class HTMLExtentElement extends HTMLElement {
     }
     this._extentGroup = null;
     this._parentCollection = null;
+    repositionContent(this._positionLayerEl);
+    this._positionLayerEl = null;
     this._viewer?.dispatchEvent(new CustomEvent('mapml:layerschanged'));
   }
 
@@ -449,6 +452,9 @@ export class HTMLExtentElement extends HTMLElement {
     // under the viewer) fall back to append.
     if (layerEl) {
       insertByPosition(this._parentCollection, this._extentGroup, () => this.position);
+      // the content after it moved up a place
+      this._positionLayerEl = layerEl;
+      repositionContent(layerEl);
     } else {
       this._parentCollection.push(this._extentGroup);
     }

@@ -16,7 +16,10 @@
 import { Util } from './mapml/utils/Util.js';
 import { toPoint as point } from './mapml/geometry/Point.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
-import { calculatePosition } from './mapml/elementSupport/layers/calculatePosition.js';
+import {
+  calculatePosition,
+  repositionContent
+} from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
 import proj4 from 'proj4';
 import { getCenter } from 'ol/extent.js';
@@ -194,10 +197,14 @@ export class HTMLFeatureElement extends HTMLElement {
         this.addFeature(featureLayer);
       }
     } else {
-      // ensure the layer's ol/Group exists, then attach to its feature layer
+      // ensure the layer's ol/Group exists, then attach to the MapFeatureLayer
+      // of this feature's run, and put the layer's runs back in DOM order
       this._parentEl.getLayerGroup();
-      const featureLayer = this._parentEl._getFeatureLayer();
-      this.addFeature(featureLayer);
+      const featureLayer = this._createOrGetFeatureLayer();
+      if (featureLayer) {
+        this.addFeature(featureLayer);
+      }
+      repositionContent(this._parentEl);
     }
   }
 
@@ -205,24 +212,37 @@ export class HTMLFeatureElement extends HTMLElement {
     return !this._parentEl._layerRegistry.has(this.position);
   }
 
-  // Look up (or create) the MapFeatureLayer for this feature's run. == MapML.js
-  // map-feature.js `_createOrGetFeatureLayer` MAP-LINK branch, adapted to the
-  // controller's ol/layer/Group.
+  // Look up (or create) the MapFeatureLayer for this feature's run, in the
+  // position-keyed registry of its <map-link> (a templated response) or
+  // <map-layer> (inline content). == MapML.js map-feature.js
+  // `_createOrGetFeatureLayer`, adapted to the controller's or layer's
+  // ol/layer/Group.
   _createOrGetFeatureLayer() {
-    const controller = this._parentEl._featuresLayer;
-    const registry = this._parentEl._layerRegistry;
-    if (!controller || !registry) return null;
+    const parent = this._parentEl;
+    const isLink = parent.nodeName === 'MAP-LINK';
+    const controller = parent._featuresLayer;
+    if (isLink && !controller) return null;
+    const registry = isLink
+      ? parent._layerRegistry
+      : (parent._layerRegistry ??= new Map());
+    if (!registry) return null;
     if (this.isFirst()) {
-      const featureLayer = new MapFeatureLayer({
-        projection: this._viewer.projection,
-        mapEl: this._viewer
-      });
-      // No explicit zIndex: the run renders in the controller group's
-      // collection order (runs are registered in DOM/parse order), so it
-      // interleaves correctly with sibling tile runs without a leaf zIndex
-      // leaking into OL's global flat sort.
-      registry.set(this.position, { layer: featureLayer, count: 1 });
-      controller.addLayer(featureLayer);
+      const position = this.position;
+      let featureLayer;
+      if (isLink) {
+        featureLayer = new MapFeatureLayer({
+          projection: this._viewer.projection,
+          mapEl: this._viewer
+        });
+        // No explicit zIndex: the run renders in the controller group's
+        // collection order (runs are registered in DOM/parse order), so it
+        // interleaves correctly with sibling tile runs without a leaf zIndex
+        // leaking into OL's global flat sort.
+        controller.addLayer(featureLayer);
+      } else {
+        featureLayer = parent._createFeatureLayer(() => position);
+      }
+      registry.set(position, { layer: featureLayer, count: 1 });
       return featureLayer;
     }
     const entry = registry.get(this.position);
@@ -258,6 +278,14 @@ export class HTMLFeatureElement extends HTMLElement {
       if (this._featureLayer && this._featureLayer._features.length === 0) {
         this._parentEl._featuresLayer?.removeLayer(this._featureLayer);
       }
+    } else if (this._parentEl?.nodeName === 'MAP-LAYER') {
+      // Inline feature: drop its run's layer once empty, and put the layer's
+      // remaining runs back in DOM order (calculatePosition.js `reposition`
+      // rebuilds the registry).
+      if (this._featureLayer && this._featureLayer._features.length === 0) {
+        this._parentEl._removeContentLayer(this._featureLayer);
+      }
+      repositionContent(this._parentEl);
     }
   }
 

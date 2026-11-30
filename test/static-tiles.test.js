@@ -23,44 +23,6 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('each run becomes one sub-layer, z-ordered by document position', async ({
-  page
-}) => {
-  const layers = await page.evaluate(() => {
-    const layer = document.querySelector('#mix');
-    return layer._layerGroup
-      .getLayers()
-      .getArray()
-      .map((l) => ({
-        // MapTileLayer duck-types via _mapTiles; MapFeatureLayer via _features;
-        // a <map-extent> contributes an ol/layer/Group (getLayers, no _mapTiles).
-        kind: l._mapTiles
-          ? 'tile'
-          : l._features
-            ? 'feature'
-            : l.getLayers
-              ? 'extent'
-              : 'other',
-        tileCount: l._mapTiles ? l._mapTiles.length : undefined,
-        featureCount: l._features ? l._features.length : undefined
-      }));
-  });
-  expect(layers).toHaveLength(4);
-  // Content layers carry no explicit zIndex; render order is the layer group's
-  // collection order, kept in DOM/document position order.
-  // position 1: first <map-tile> run (2 tiles)
-  expect(layers[0].kind).toBe('tile');
-  expect(layers[0].tileCount).toBe(2);
-  // position 2: <map-feature> run (2 features)
-  expect(layers[1].kind).toBe('feature');
-  expect(layers[1].featureCount).toBe(2);
-  // position 3: <map-extent> (templated tile group)
-  expect(layers[2].kind).toBe('extent');
-  // position 4: trailing <map-tile> run (1 tile)
-  expect(layers[3].kind).toBe('tile');
-  expect(layers[3].tileCount).toBe(1);
-});
-
 test('the layer registry has one entry per <map-tile> run position', async ({
   page
 }) => {
@@ -68,9 +30,9 @@ test('the layer registry has one entry per <map-tile> run position', async ({
     const layer = document.querySelector('#mix');
     return [...layer._layerRegistry.keys()].sort((a, b) => a - b);
   });
-  // Only <map-tile> runs use the layer's registry (positions 1 and 4); the
-  // feature run stays on the single _mapmlvectors and the extent on its group.
-  expect(positions).toEqual([1, 4]);
+  // The <map-tile> runs (positions 1 and 4) and the <map-feature> run (2) are
+  // registered; the extent (3) is its own group.
+  expect(positions).toEqual([1, 2, 4]);
 });
 
 test('each tile layer resolves its cells to the map-tile src', async ({

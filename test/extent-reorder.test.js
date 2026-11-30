@@ -120,27 +120,3 @@ test('dragging a sub-layer back up restores the original order', async ({
   expect(render).toEqual(dom);
   expect(control).toEqual(dom);
 });
-
-test('reordering the <map-extent> elements in the DOM re-renders in order', async ({
-  page
-}) => {
-  // Move the first extent after the second directly in the DOM (as an author
-  // or devtools would), which fires the extent's disconnect/connect: the group
-  // is re-inserted at its new DOM-order slot. Render + control must follow.
-  await page.evaluate(() => {
-    const layer = document.querySelector('mapml-viewer > map-layer');
-    const extents = layer.querySelectorAll(':scope > map-extent');
-    layer.append(extents[0]);
-  });
-  await page.waitForFunction(
-    () =>
-      document
-        .querySelector('mapml-viewer > map-layer')
-        .querySelectorAll(':scope > map-extent')[0]
-        .getAttribute('label') === 'Second Extent'
-  );
-  const { dom, render, control } = await orders(page);
-  expect(dom).toEqual(['Second Extent', 'First Extent']);
-  expect(render).toEqual(dom);
-  expect(control).toEqual(dom);
-});

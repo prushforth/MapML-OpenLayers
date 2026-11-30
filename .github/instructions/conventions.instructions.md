@@ -259,8 +259,8 @@ still live in per-machine repo memory; this section is the committed state.
   `map-properties.js`, `map-span.js`. `MapFeatureLayer.js` extends ol/Vector +
   ol/source/Vector; `createGeometry(featureEl, fallbackCS)` → ol/Feature.
   `parseGeometry.js` turns `<map-geometry>` into ol/geom in PCRS (== view proj,
-  drops straight onto the source). `map-layer._getFeatureLayer()` lazily makes ONE
-  `_mapmlvectors` MapFeatureLayer in `_layerGroup`. Inline `<map-tile>` deferred.
+  drops straight onto the source). Each run of adjacent inline `<map-feature>`s
+  gets its own MapFeatureLayer in `_layerGroup` (see "Drawing order").
 - Slice 2 (interactivity): `FeatureInteraction.js` = OL analog of MapML.js SVG-DOM
   interactivity. OL renders to canvas (no per-feature DOM), so it's map-level:
   `forEachFeatureAtPixel` on pointermove → hover tooltip; singleclick →
@@ -931,8 +931,8 @@ still live in per-machine repo memory; this section is the committed state.
   upstream's `featureIndex.cleanIndex()`. Per-feature flag `olFeature._rendered`
   tracks membership; `removeLayer` guards the source removal on it.
 - GATE: upstream only binds this for `_context === 'static'`, so the port takes
-  `new MapFeatureLayer({ static: true })` ONLY from `map-layer._getFeatureLayer()`
-  (the `_mapmlvectors` layer). Query results and templated/tiled runs are
+  `new MapFeatureLayer({ static: true })` ONLY from `map-layer._createFeatureLayer()`
+  (inline feature runs). Query results and templated/tiled runs are
   added/removed wholesale and must NOT prune (a query layer's `isVisible` is
   unconditionally true upstream).
 - TRIGGER: Leaflet binds `zoomend` per layer via `getEvents()`; OL has no
@@ -1085,6 +1085,31 @@ still live in per-machine repo memory; this section is the committed state.
   `isVisible()`. Only `rel=tile`: other rels without a tref must keep a null
   `extent`. Tiles are NOT clipped to the link's extent (Leaflet doesn't).
 - Cross-port spec: mapml-test layers/clientTemplatedTileLayer.test.js.
+
+### Drawing order: one layer per run, kept in DOM order after moves — DONE
+- A `<map-layer>`'s content draws in DOM order: each run of adjacent
+  `<map-tile>`s or `<map-feature>`s is ONE MapTileLayer/MapFeatureLayer, each
+  `<map-extent>` one group, held in `_layerGroup`'s collection in DOM order
+  (no zIndex). Runs are keyed by position in `layerEl._layerRegistry` (tiles
+  AND features), as MapML.js does. Cross-port spec:
+  layers/mixedLayer-zindex-rendering.test.js.
+- The port used to put EVERY inline feature in one `_mapmlvectors`, placed by
+  the first `<map-feature>`, so a feature after a `<map-extent>` drew under it.
+  `_mapmlvectors` is now a getter for the FIRST run's layer (kept for the port
+  tests); iterate `_staticFeatureLayers()` for styles, `_validateRendering`
+  and anything else layer-wide.
+- Content moved or added among what is drawn shifts its siblings' positions
+  and can split or join runs. calculatePosition.js `repositionContent(layerEl)`
+  (queued once per task; `reposition` runs it now) regroups each run into one
+  layer (`_createFeatureLayer`/`_createTileLayer` for a split), rebuilds the
+  registry, sets each run's `_getPos` to its position and re-sorts. Every
+  map-tile/map-feature/map-extent connect and disconnect under a `<map-layer>`
+  schedules it; the layer-control extent drag calls it via
+  `_reorderExtentGroups`. Templated `<map-link>` responses are replaced, not
+  moved, and keep their tiles-under-features tiering.
+- A new feature run seeds its styles from `_connectedStyleContributors()`;
+  an emptied run goes via `_removeContentLayer` (group, style container and
+  registry).
 
 ### Layer-scoped styles must reach templated `<map-link>` sub-layers — DONE
 - BUG (fatal for tiled GeoServer content): a `<map-style>`/`<map-link

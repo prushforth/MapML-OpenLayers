@@ -19,7 +19,8 @@
 import { Util } from './mapml/utils/Util.js';
 import {
   calculatePosition,
-  insertByPosition
+  insertByPosition,
+  repositionContent
 } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapTileLayer } from './mapml/layers/MapTileLayer.js';
 import { toBounds as bounds } from './mapml/geometry/Bounds.js';
@@ -174,6 +175,9 @@ export class HTMLTileElement extends HTMLElement {
       }
       this._tileLayer = null;
     }
+    if (this._parentEl?.nodeName === 'MAP-LAYER') {
+      repositionContent(this._parentEl);
+    }
   }
 
   // Ported from MapML.js map-tile.js: row/col/zoom are frozen once connected,
@@ -245,6 +249,10 @@ export class HTMLTileElement extends HTMLElement {
       this._tileLayer = entry.layer;
       entry.count++;
       this._tileLayer.addMapTile(this);
+    }
+    // put the layer's runs back in DOM order, after content moved among them
+    if (this._parentEl.nodeName === 'MAP-LAYER') {
+      repositionContent(this._parentEl);
     }
   }
 

@@ -1,3 +1,5 @@
+import { contentRoot } from '../../utils/contentRoot.js';
+
 /**
  * Calculate the sequence position for map elements based on their position in a
  * sequence of target elements (map-tile, map-feature, map-extent).
@@ -127,4 +129,100 @@ export function resortByPosition(collection) {
   if (!changed) return;
   for (const l of sorted) collection.remove(l);
   for (const l of sorted) collection.push(l);
+}
+
+// Bring a <map-layer>'s drawing order back in line with its content's DOM
+// order, after a <map-tile>, <map-feature> or <map-extent> connected to it or
+// disconnected from it: content moved or added among what is already drawn
+// shifts its siblings' positions, and can split or join a run of <map-tile>s
+// or <map-feature>s. Regroups each run into one MapTileLayer or
+// MapFeatureLayer, rebuilds the layer's `_layerRegistry`, gives each run's
+// layer its position and re-sorts the layer group. == MapML.js
+// calculatePosition.js `repositionContent` (which sets Leaflet zIndex instead).
+// Calls made in the same task run once, in a microtask.
+export function repositionContent(layerEl) {
+  if (!layerEl || layerEl._repositionQueued) return;
+  layerEl._repositionQueued = true;
+  queueMicrotask(() => {
+    delete layerEl._repositionQueued;
+    reposition(layerEl);
+  });
+}
+
+export function reposition(layerEl) {
+  const group = layerEl._layerGroup;
+  const root = contentRoot(layerEl);
+  if (!group || !root) return;
+  const layers = group.getLayers();
+
+  // the runs of <map-tile>s and <map-feature>s, positioned as calculatePosition does
+  const runs = [];
+  let position = 0;
+  let lastTag = null;
+  let run = null;
+  for (const child of root.children) {
+    const tag = child.nodeName;
+    if (tag === 'MAP-EXTENT') {
+      position++;
+    } else if (tag === 'MAP-TILE' || tag === 'MAP-FEATURE') {
+      if (tag !== lastTag) {
+        position++;
+        run = { tile: tag === 'MAP-TILE', position, members: [] };
+        runs.push(run);
+      }
+      run.members.push(child);
+    } else {
+      continue;
+    }
+    lastTag = tag;
+  }
+
+  const layerOf = (el, tile) => (tile ? el._tileLayer : el._featureLayer);
+  const move = (el, from, to, tile) => {
+    if (tile) {
+      from?.removeMapTile(el);
+      to.addMapTile(el);
+      el._tileLayer = to;
+    } else {
+      if (from && el._olFeature) el.removeFeature(from);
+      el.addFeature(to);
+    }
+  };
+  const registry = (layerEl._layerRegistry ??= new Map());
+  const used = new Set();
+  const seen = new Set();
+  registry.clear();
+  for (const { tile, position, members } of runs) {
+    const rendered = members.filter((el) => layerOf(el, tile));
+    if (rendered.length === 0) continue;
+    for (const el of rendered) seen.add(layerOf(el, tile));
+    let target = rendered
+      .map((el) => layerOf(el, tile))
+      .find((layer) => !used.has(layer));
+    if (!target) {
+      // every layer they're in draws an earlier run: split this one off
+      target = tile
+        ? layerEl._createTileLayer(rendered[0])
+        : layerEl._createFeatureLayer();
+    } else if (!layers.getArray().includes(target)) {
+      layers.push(target);
+    }
+    used.add(target);
+    for (const el of rendered) {
+      const from = layerOf(el, tile);
+      if (from !== target) move(el, from, target, tile);
+      if (tile) el._registryPosition = position;
+    }
+    target._getPos = () => position;
+    registry.set(position, { layer: target, count: rendered.length });
+  }
+  // layers whose content all moved to other runs
+  for (const layer of seen) {
+    if (used.has(layer)) continue;
+    if ((layer._mapTiles ?? layer._features).length === 0) {
+      layers.remove(layer);
+      layer._container?.remove();
+    }
+  }
+  resortByPosition(layers);
 }
