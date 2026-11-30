@@ -11,9 +11,10 @@
  *      MapML.js's `mapSize.x > 400 || mapSize.y > 300` gate);
  *   2. a **tile grid** — an `ol/source/TileDebug` layer drawing each tile's
  *      `col`/`row`/`zoom` in red (the OL analog of MapML.js's `DebugGrid`);
- *   3. **bounds vectors** — an `ol/layer/Vector` with the projection centre and
- *      one rectangle per checked layer's PCRS bounds plus the aggregate
- *      (total) bounds (the analog of MapML.js's `DebugVectors`).
+ *   3. **bounds vectors** — an `ol/layer/Vector` with the projection centre,
+ *      one rectangle per thing a checked layer draws (each run of its own
+ *      features or tiles, each templated link of its enabled extents) plus
+ *      the aggregate (total) bounds (the analog of MapML.js's `DebugVectors`).
  *
  * MapML.js is Leaflet (SVG paths + DOM panes); OpenLayers renders features to a
  * canvas, so the grid and bounds have no per-feature DOM. This follows the same
@@ -36,10 +37,15 @@ import { getProjection, getTileGrid } from '../geo/crs/olcrs.js';
 import { Util } from '../utils/Util.js';
 import { toPoint as point } from '../geometry/Point.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
+import { contentChildren } from '../utils/contentRoot.js';
+import { MapFeatureLayer } from './MapFeatureLayer.js';
+import { MapTileLayer } from './MapTileLayer.js';
 
-// Per-layer bounds rectangle colours, cycled in order (ported from MapML.js
+// Bounds rectangle colours, cycled in order (ported from MapML.js
 // DebugVectors `colors`).
 const BOUNDS_COLORS = ['#FF5733', '#8DFF33', '#3397FF', '#E433FF', '#F3FF33'];
+// The template links that put a layer on the map, and so get a rectangle.
+const DRAWN_RELS = ['tile', 'image', 'features'];
 
 export class DebugOverlay {
   constructor(viewer) {
@@ -239,7 +245,8 @@ export class DebugOverlay {
 
   // ---- Bounds vectors -----------------------------------------------------
   // Ported from MapML.js DebugVectors (onAdd + _addBounds): projection centre,
-  // one rectangle per checked layer's PCRS bounds, and the aggregate bounds.
+  // one rectangle per thing a checked layer draws (see _drawnBounds), and the
+  // aggregate bounds.
   _rebuildVectors() {
     if (!this._vectors) return;
     const source = this._vectors.getSource();
@@ -262,28 +269,24 @@ export class DebugOverlay {
     let i = 0;
     for (const layerEl of this._viewer.layers) {
       if (!layerEl.checked) continue;
-      // `layerEl.extent` runs _calculateBounds() (a bare `layerEl.bounds` read
-      // does not); convert the resulting envelope to a PCRS Bounds the way
-      // AnnounceMovement does.
-      const extent = layerEl.extent;
-      const b = extent ? Util.extentToBounds(extent, 'pcrs') : null;
-      if (!b) continue;
-      const rect = this._boundsFeature(b);
-      const color = BOUNDS_COLORS[i % BOUNDS_COLORS.length];
       // Tag with the layer's data-testid (MapML.js's `boundsTestTag`) so the
       // rectangle is identifiable in tests / when debugging.
       const testid = layerEl.getAttribute('data-testid');
-      rect.set('debugClass', testid || 'layer-bounds');
-      rect.set('title', layerEl.label || '');
-      rect.setStyle(
-        new Style({
-          stroke: new Stroke({ color, width: 2 }),
-          fill: new Fill({ color: 'rgba(0, 0, 0, 0.01)' })
-        })
-      );
-      source.addFeature(rect);
-      i++;
-      total = total ? total.extend(b) : bounds(b.min, b.max);
+      for (const b of this._drawnBounds(layerEl)) {
+        const rect = this._boundsFeature(b);
+        const color = BOUNDS_COLORS[i % BOUNDS_COLORS.length];
+        rect.set('debugClass', testid || 'layer-bounds');
+        rect.set('title', layerEl.label || '');
+        rect.setStyle(
+          new Style({
+            stroke: new Stroke({ color, width: 2 }),
+            fill: new Fill({ color: 'rgba(0, 0, 0, 0.01)' })
+          })
+        );
+        source.addFeature(rect);
+        i++;
+        total = total ? total.extend(b) : bounds(b.min, b.max);
+      }
     }
 
     if (total) {
@@ -296,6 +299,31 @@ export class DebugOverlay {
       );
       source.addFeature(totalRect);
     }
+  }
+
+  // The PCRS bounds of what a layer draws, in drawing order: MapML.js draws
+  // one rectangle per map layer with `layerBounds` (each run of the layer's own
+  // features or tiles) or `extentBounds` (each templated link of a map-extent
+  // that is on the map, i.e. checked and not disabled).
+  _drawnBounds(layerEl) {
+    const out = [];
+    const extents = contentChildren(layerEl, 'map-extent');
+    for (const l of layerEl._layerGroup?.getLayers().getArray() ?? []) {
+      if (l instanceof MapFeatureLayer || l instanceof MapTileLayer) {
+        if (l.layerBounds) out.push(l.layerBounds);
+        continue;
+      }
+      const extentEl = extents.find((e) => e._extentGroup === l);
+      if (!extentEl || !extentEl.checked || extentEl.disabled) continue;
+      for (const link of extentEl.querySelectorAll(':scope > map-link')) {
+        if (!DRAWN_RELS.includes(link.getAttribute('rel')) || link.disabled) {
+          continue;
+        }
+        const extent = link.extent;
+        if (extent) out.push(Util.extentToBounds(extent, 'pcrs'));
+      }
+    }
+    return out;
   }
 
   // A rectangle ol/Feature from a PCRS Bounds (min/max Points). PCRS coords drop

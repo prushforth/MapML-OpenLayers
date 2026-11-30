@@ -836,13 +836,12 @@ still live in per-machine repo memory; this section is the committed state.
   extent under a CBMTILE view requests OSMTILE URLs at CBMTILE coords). Also
   routed the `checked` attributeChangedCallback branch through `_handleChange`.
   Layer media-query early-return (`_mql`) still deferred (matchMedia).
-- Tests: test/disabled-cascade.test.js (7) + fixture disabled-cascade.html — two
-  visible CBMTILE `rel=query` extents (east lon −85..−75 / west −125..−115, both
-  lat 40..50) over query-response.mapml; ported from MapML.js
-  multipleExtents.test.js (individual-extent + whole-layer disable, font-style
-  italic) + map-link.test.js (queryable out-of-bounds) + layerAttributes.test.js
-  (author disabled reset on move). Known-good views: both in ⇒ (45,−100,z1);
-  east-only ⇒ (45,−80,z4); west-only ⇒ (45,−120,z4); neither ⇒ (45,20,z4).
+- Tests: moved to the cross-port suite, mapml-test
+  test/e2e/layers/multipleExtents.test.js (one extent out of bounds, all out,
+  back in, an extent out of its zoom range; the layer control's italics and
+  disabled checkboxes/sliders), elements/map-link/map-link.test.js (queryable
+  out of bounds) and core/layerAttributes.test.js (author disabled reset on
+  move); test/disabled-cascade.test.js and its fixture were deleted.
   Also test/templated-features.test.js gained a "layer disabled when panned out
   of bounds" case (port of templatedFeatures.test.js). Projection-mismatch
   branch already covered by custom-projection-disable.test.js.
@@ -1525,6 +1524,24 @@ instead of painting a grid over the data. Live example:
 - `zoomTo()` = MapML.js: centre of `this.extent` (pcrs) at `getZoomToZoom()`
   (zoom attr, else `Util.getMaxZoom` clamped to min/max; then the layer's zoom
   range), integer zoom, no `view.fit`.
+
+## Debug overlay bounds: one rectangle per thing a layer draws
+- `DebugOverlay._drawnBounds(layerEl)` mirrors MapML.js `DebugVectors`, which
+  draws a rectangle for every Leaflet layer with `layerBounds`/`extentBounds`:
+  walk the layer's `_layerGroup` in order; each `MapFeatureLayer`/
+  `MapTileLayer` run gives its `layerBounds`, each `_extentGroup` of a
+  `checked`, non-`disabled` extent gives one per `tile`/`image`/`features`
+  link that isn't disabled (`Util.extentToBounds(link.extent, 'pcrs')`).
+  It USED to draw one rectangle per layer on `layerEl.extent`, so unchecking
+  an extent changed nothing. Like MapML.js, the overlay isn't redrawn when an
+  extent is (un)checked; specs turn debug off and on. CONTRACT.md "Debug mode".
+
+## Layer control: hovering must not move focus
+- `_expand` moves focus to the first layer checkbox only for a keyboard
+  `click` (`event.type === 'click' && event.detail === 0`). A `mouseenter`
+  also has `detail === 0`; testing only `instanceof MouseEvent` stole focus
+  from the map on hover, so arrow keys stopped panning (cross-port
+  layers/multipleExtents keyboard test).
 
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.

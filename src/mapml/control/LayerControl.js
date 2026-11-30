@@ -47,8 +47,9 @@ export class LayerControl extends Control {
       container.classList.add('leaflet-control-layers-expanded');
       // Keyboard-triggered "clicks" have detail === 0; move focus to the
       // first checkbox so the list is immediately navigable (MapML.js's
-      // _focusFirstLayer).
-      if (event instanceof MouseEvent && event.detail === 0) {
+      // _focusFirstLayer). A mouseenter has detail 0 too, but hovering leaves
+      // focus where it is (on the map, whose arrow keys keep panning).
+      if (event?.type === 'click' && event.detail === 0) {
         setTimeout(() => this._focusFirstCheckbox(), 0);
       }
     };
