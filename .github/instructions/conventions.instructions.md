@@ -241,18 +241,20 @@ still live in per-machine repo memory; this section is the committed state.
   `this._opacity = this.opacity || 1.0` then `new LayerGroup({..., opacity:
   this._opacity})`. `<map-extent>` ALSO wasn't observing `opacity` at all — add
   it to `observedAttributes` (it's already there for `<map-layer>`).
-- attributeChangedCallback `opacity` branch records `this._opacity = +newValue`
-  then `group.setOpacity(this._opacity)`; `setOpacity()` (layer-control slider
+- attributeChangedCallback `opacity` branch records `this._opacity = +newValue`,
+  then `group.setOpacity(this._opacity)` and sets `_opacitySlider.value` in
+  place (MapML.js `changeOpacity` does all three; the `<map-extent>` branch
+  missed the slider until the cross-port layers/multipleExtentsOpacity commit);
+  `setOpacity()` (layer-control slider
   handler, on the `input` event) ALSO records `_opacity` so the getter and the
   slider stay in sync. The slider seeds its value from
   `getLayerGroup().getOpacity()`, so applying opacity at group creation makes it
   reflect the initial attribute.
-- Tests: the `<map-layer>` half moved to the cross-port suite, mapml-test
-  test/e2e/layers/layerOpacityAttribute.test.js (property, slider both ways,
-  and the drawing blended by pixels); test/layer-opacity.test.js and its
-  fixture were deleted. extent-opacity.test.js (+ fixture), ported from
-  MapML.js multipleExtentsOpacity.test.js, still asserts native OL
-  `group.getOpacity()`.
+- Tests: moved to the cross-port suite, mapml-test
+  test/e2e/layers/layerOpacityAttribute.test.js (`<map-layer>`) and
+  layers/multipleExtentsOpacity.test.js (`<map-extent>`): property, slider
+  both ways, and the drawing blended by pixels. test/layer-opacity.test.js,
+  test/extent-opacity.test.js and their fixtures were deleted.
 
 ### Phase 5 — inline `<map-feature>` (DONE)
 - Slice 1 (render): `map-feature.js` (HTMLFeatureElement), `map-geometry.js`,

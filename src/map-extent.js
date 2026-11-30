@@ -77,9 +77,11 @@ export class HTMLExtentElement extends HTMLElement {
       this._viewer?.dispatchEvent(new CustomEvent('mapml:layerschanged'));
     } else if (name === 'opacity') {
       // Ported from MapML.js map-extent.js: record the value and cascade it to
-      // the extent group (the OL analog of `_extentLayer.changeOpacity`).
+      // the extent group and the layer-control slider (the OL analog of
+      // `_extentLayer.changeOpacity`).
       this._opacity = +newValue;
       this._extentGroup?.setOpacity(this._opacity);
+      if (this._opacitySlider) this._opacitySlider.value = newValue;
     }
   }
 
