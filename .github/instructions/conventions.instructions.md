@@ -247,10 +247,12 @@ still live in per-machine repo memory; this section is the committed state.
   slider stay in sync. The slider seeds its value from
   `getLayerGroup().getOpacity()`, so applying opacity at group creation makes it
   reflect the initial attribute.
-- Tests: layer-opacity.test.js / extent-opacity.test.js (+ fixtures), ported from
-  MapML.js layerOpacityAttribute.test.js / multipleExtentsOpacity.test.js but
-  asserting native OL `group.getOpacity()` instead of Leaflet container
-  `style.opacity`.
+- Tests: the `<map-layer>` half moved to the cross-port suite, mapml-test
+  test/e2e/layers/layerOpacityAttribute.test.js (property, slider both ways,
+  and the drawing blended by pixels); test/layer-opacity.test.js and its
+  fixture were deleted. extent-opacity.test.js (+ fixture), ported from
+  MapML.js multipleExtentsOpacity.test.js, still asserts native OL
+  `group.getOpacity()`.
 
 ### Phase 5 — inline `<map-feature>` (DONE)
 - Slice 1 (render): `map-feature.js` (HTMLFeatureElement), `map-geometry.js`,
