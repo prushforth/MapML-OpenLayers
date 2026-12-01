@@ -99,6 +99,19 @@ export class HTMLTileElement extends HTMLElement {
     return Util.getClosest(this, 'map-layer,layer-');
   }
 
+  // The URL of the document this tile is in, which a relative src is resolved
+  // against: the <map-link> response it was copied from (_responseURL, set
+  // when it was), a <map-layer src> document, or the page. Ported from
+  // MapML.js map-tile.js.
+  getBase() {
+    if (this._responseURL) return this._responseURL;
+    const host = this.getRootNode().host;
+    return host?.src ? new URL(host.src, host.baseURI).href : this.baseURI;
+  }
+  _resolvedSrc() {
+    return this.src && new URL(this.src, this.getBase()).href;
+  }
+
   // row/col/zoom identify a fixed tilematrix cell and are immutable once
   // connected; only src may change (re-point the same cell). Ported from
   // MapML.js map-tile.js getAttribute/setAttribute overrides.

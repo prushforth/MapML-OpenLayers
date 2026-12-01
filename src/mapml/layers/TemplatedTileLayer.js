@@ -138,23 +138,30 @@ export class TemplatedTileLayer extends TemplatedFeaturesOrTilesLayer {
   }
 
   // Fetch + parse one tile's MapML document, memoised per cell so a revisited
-  // view replays the parse instead of refetching. Never rejects: a failed cell
-  // simply contributes nothing.
+  // view replays the parse instead of refetching. Resolves to `{ doc, url }`
+  // (the response's URL, which its <map-tile> srcs are relative to). Never
+  // rejects: a failed cell simply contributes nothing.
   _fetchTileDoc(tileCoord) {
     const [z, x, y] = tileCoord;
     const key = `${z}/${x}/${y}`;
     const cached = this._docCache.get(key);
     if (cached) return cached;
     const url = this._linkEl._tileUrl(this._tileVars, tileCoord, this._tileGrid);
+    let responseURL;
     const pending = fetch(url, {
       redirect: 'follow',
       headers: new Headers({ Accept: 'text/mapml' })
     })
-      .then((response) => (response.ok ? response.text() : null))
+      .then((response) => {
+        responseURL = response.url;
+        return response.ok ? response.text() : null;
+      })
       .then((text) => {
         if (text === null) return null;
         const doc = new DOMParser().parseFromString(text, 'application/xml');
-        return doc.querySelector('parsererror') ? null : doc;
+        return doc.querySelector('parsererror')
+          ? null
+          : { doc, url: responseURL };
       })
       .catch((error) => {
         console.log(error);
@@ -184,11 +191,15 @@ export class TemplatedTileLayer extends TemplatedFeaturesOrTilesLayer {
       return;
     }
     let grafted = 0;
-    for (const doc of docs) {
-      if (!doc) continue;
+    for (const tileDoc of docs) {
+      if (!tileDoc) continue;
       // Only the first document contributes <map-meta> (cs/projection/zoom are
       // per-document constants; map-feature reads the first match anyway).
-      this._graft(doc, { includeMeta: grafted === 0, clone: true });
+      this._graft(tileDoc.doc, {
+        includeMeta: grafted === 0,
+        clone: true,
+        url: tileDoc.url
+      });
       grafted++;
     }
   }

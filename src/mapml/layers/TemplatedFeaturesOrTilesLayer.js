@@ -293,12 +293,13 @@ export class TemplatedFeaturesOrTilesLayer {
       return;
     }
     const url = this._buildUrl();
-    let text;
+    let text, responseURL;
     try {
       const response = await fetch(url, {
         redirect: 'follow',
         headers: new Headers({ Accept: 'text/mapml' })
       });
+      responseURL = response.url;
       text = await response.text();
     } catch (error) {
       console.log(error);
@@ -311,7 +312,7 @@ export class TemplatedFeaturesOrTilesLayer {
     if (mapml.querySelector('parsererror')) {
       return;
     }
-    this._graft(mapml);
+    this._graft(mapml, { url: responseURL });
   }
 
   // Move the renderable content of a parsed response into the link's shadow
@@ -320,7 +321,8 @@ export class TemplatedFeaturesOrTilesLayer {
   // MAP-LINK branch of map-feature.js/map-tile.js). The controller only
   // fetches + grafts, matching MapML.js. `clone` imports copies instead of
   // moving the originals, so a cached parse can be grafted more than once.
-  _graft(mapml, { includeMeta = true, clone = false } = {}) {
+  // `url` is the response's, which a <map-tile>'s src is relative to.
+  _graft(mapml, { includeMeta = true, clone = false, url } = {}) {
     if (!this._linkEl.shadowRoot) {
       return;
     }
@@ -332,7 +334,11 @@ export class TemplatedFeaturesOrTilesLayer {
       'map-head > map-style, map-body > map-style, ' +
       'map-tile, map-feature';
     for (const el of mapml.querySelectorAll(selector)) {
-      frag.appendChild(clone ? document.importNode(el, true) : el);
+      const node = clone ? document.importNode(el, true) : el;
+      if (node.localName === 'map-tile') {
+        node._responseURL = url;
+      }
+      frag.appendChild(node);
     }
     this._linkEl.shadowRoot.appendChild(frag);
   }

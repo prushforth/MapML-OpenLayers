@@ -56,7 +56,7 @@ export class MapTileLayer extends TileLayer {
     source.setTileUrlFunction((tileCoord) => {
       if (!tileCoord) return undefined;
       const [z, x, y] = tileCoord;
-      return this._tileMap[`${x}:${y}:${z}`]?.src;
+      return this._tileMap[`${x}:${y}:${z}`]?._resolvedSrc();
     });
     this.setSource(source);
     this._updateBounds();
