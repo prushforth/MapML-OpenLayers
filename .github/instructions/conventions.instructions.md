@@ -105,7 +105,11 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   its `movestart` collapse only after `map.once('moveend')`, else a layer
   control opened during load snaps shut (flaked cross-port
   map-change-event.test.js under load). Any new "collapse/close on movestart"
-  must do the same.
+  must do the same. Likewise TemplatedFeaturesOrTilesLayer `_onMoveEnd`
+  skips a moveend whose view (centre, resolution, rotation, size) is the one
+  it last loaded for, else a `rel=features` link fetched its tref twice at
+  load (cross-port layers/templatedFeaturesFilter). Anything that refetches
+  on moveend needs the same guard.
 - Number-key handler is on `this._map.getViewport()` (FeatureIndexOverlay.enable)
   PLUS the viewer host, filtered to `e.composedPath()[0] === viewer`: Tab rests
   focus on the HOST (outside the viewport), where Leaflet's container would

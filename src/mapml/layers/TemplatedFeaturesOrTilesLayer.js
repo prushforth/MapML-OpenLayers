@@ -89,7 +89,26 @@ export class TemplatedFeaturesOrTilesLayer {
     this._map.on('moveend', this._onMoveEnd);
     // Deferred a microtask so a subclass constructor finishes initialising its
     // own fields before the (overridable) first `_load` reads them.
-    void Promise.resolve().then(() => this._load());
+    void Promise.resolve().then(() => {
+      this._loadedView = this._viewKey();
+      void this._load();
+    });
+  }
+
+  // The view a load is made for: centre, resolution, rotation and map size.
+  // Null before the map has a size.
+  _viewKey() {
+    const view = this._map.getView();
+    const size = this._map.getSize();
+    if (!size || !view.getCenter()) {
+      return null;
+    }
+    return [
+      ...view.getCenter(),
+      view.getResolution(),
+      view.getRotation(),
+      ...size
+    ].join();
   }
 
   // The ol/layer/Group nested into the extent's group.
@@ -172,6 +191,14 @@ export class TemplatedFeaturesOrTilesLayer {
   }
 
   _onMoveEnd() {
+    // OL's first moveend, at the map's first rendered frame, comes with
+    // nothing moved. Leaflet fires none, so MapML.js fetches only once, when
+    // the layer is added; fetching again would replace that response.
+    const view = this._viewKey();
+    if (view !== null && view === this._loadedView) {
+      return;
+    }
+    this._loadedView = view;
     if (this._zoomedWithinStep()) {
       return;
     }
