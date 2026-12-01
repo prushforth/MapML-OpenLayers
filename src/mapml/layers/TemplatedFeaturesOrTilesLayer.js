@@ -42,6 +42,25 @@ function template(str, data) {
   });
 }
 
+/**
+ * What a templated features or image link fetches for when its zoom input
+ * has a `step` (MapML.js TemplatedFeaturesOrTilesLayer `_onMoveEnd`,
+ * TemplatedImageLayer `_onAdd`/`_onMoveEnd`): the multiple of `step` at or
+ * below the map's zoom, and the map's size around the view's centre at that
+ * zoom's resolution, so between multiples it takes in more than the view.
+ * Null without a step.
+ */
+export function steppedView(view, size, step) {
+  if (!(step > 1)) {
+    return null;
+  }
+  const zoom = Math.floor(Math.round(view.getZoom()) / step) * step;
+  const resolution = view.getResolutionForZoom(zoom);
+  const [x, y] = view.getCenter();
+  const [w, h] = [(size[0] / 2) * resolution, (size[1] / 2) * resolution];
+  return { zoom, resolution, extent: [x - w, y - h, x + w, y + h] };
+}
+
 export class TemplatedFeaturesOrTilesLayer {
   constructor(linkEl, templateVars, options) {
     this._linkEl = linkEl;
@@ -65,6 +84,7 @@ export class TemplatedFeaturesOrTilesLayer {
     // which a tiled response relies on entirely when, as GeoServer's, its tile
     // documents carry no styles.
     this._styleContributors = this._layerStyleContributors();
+    this._lastZoom = Math.round(this._map.getView().getZoom());
     this._onMoveEnd = this._onMoveEnd.bind(this);
     this._map.on('moveend', this._onMoveEnd);
     // Deferred a microtask so a subclass constructor finishes initialising its
@@ -152,7 +172,26 @@ export class TemplatedFeaturesOrTilesLayer {
   }
 
   _onMoveEnd() {
+    if (this._zoomedWithinStep()) {
+      return;
+    }
     void this._load();
+  }
+
+  // Whether the move changed the zoom within one step of the zoom input, to a
+  // zoom that isn't its multiple: MapML.js `_onMoveEnd` then fetches nothing,
+  // and the features already fetched stay.
+  _zoomedWithinStep() {
+    const step = this._template.step;
+    const zoom = Math.round(this._map.getView().getZoom());
+    const last = this._lastZoom;
+    this._lastZoom = zoom;
+    return (
+      step > 1 &&
+      zoom !== last &&
+      Math.floor(zoom / step) === Math.floor(last / step) &&
+      zoom % step !== 0
+    );
   }
 
   // Discard the previously rendered content and empty the link's shadow root,
@@ -184,8 +223,11 @@ export class TemplatedFeaturesOrTilesLayer {
   _buildUrl() {
     const view = this._map.getView();
     const size = this._map.getSize();
-    const zoom = Math.round(view.getZoom());
-    const [minX, minY, maxX, maxY] = view.calculateExtent(size);
+    const stepped = steppedView(view, size, this._template.step);
+    const zoom = stepped ? stepped.zoom : Math.round(view.getZoom());
+    const [minX, minY, maxX, maxY] = stepped
+      ? stepped.extent
+      : view.calculateExtent(size);
     const p = this._param;
     const obj = {};
     if (p.zoom) obj[p.zoom] = zoom;

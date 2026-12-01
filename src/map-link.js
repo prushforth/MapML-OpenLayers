@@ -19,7 +19,10 @@ import { getHeight, getWidth } from 'ol/extent.js';
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
 import { contentRoot, contentChildren } from './mapml/utils/contentRoot.js';
-import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
+import {
+  TemplatedFeaturesOrTilesLayer,
+  steppedView
+} from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
 import {
   TemplatedTileLayer,
   templatedTileGrid
@@ -786,6 +789,17 @@ export class HTMLLinkElement extends HTMLElement {
       projection: getProjection(mProj),
       attributions: this._attribution(),
       loader: (extent, resolution) => {
+        // With a zoom input `step`, the image of the stepped zoom, which OL
+        // draws scaled (MapML.js TemplatedImageLayer `_scaleImage`). OL asks
+        // again at every resolution, but within a step that's the same URL.
+        const stepped = steppedView(
+          viewer.map.getView(),
+          viewer.map.getSize(),
+          this._templateVars?.step
+        );
+        if (stepped) {
+          ({ extent, resolution } = stepped);
+        }
         const url = this._imageUrl(extentVars, extent, resolution);
         const image = new Image();
         return decode(image, url).then((img) => {

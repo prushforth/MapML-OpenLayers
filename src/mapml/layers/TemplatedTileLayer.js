@@ -92,6 +92,11 @@ export class TemplatedTileLayer extends TemplatedFeaturesOrTilesLayer {
     this._docCache = new Map();
   }
 
+  // Tiles are stepped by their tile zoom (`clampZoom`), not by skipping moves.
+  _zoomedWithinStep() {
+    return false;
+  }
+
   // The tilematrix zoom to request. OL's view zoom is continuous, so take the
   // level a MapTileLayer draws at this resolution (the documents' <map-tile>s
   // are drawn only there), then clamp into the template's declared zoom range.

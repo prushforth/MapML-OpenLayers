@@ -1103,6 +1103,28 @@ still live in per-machine repo memory; this section is the committed state.
   level up and not drawn. TemplatedTileLayer `_tileZoom` uses the same
   direction. Any new code choosing a `<map-tile>` zoom must too.
 
+### Zoom input `step` on `rel=features` / `rel=image` — DONE
+- MapML.js fetches a features or image link for the STEPPED zoom
+  (`floor(zoom/step)*step`): zoom input = that zoom, location inputs = the
+  map's size around the view centre at that zoom's resolution (bigger than
+  the view between multiples). One helper, `steppedView(view, size, step)`
+  in TemplatedFeaturesOrTilesLayer.js (null without a step), feeds both.
+  Tiles step differently (`clampZoom`, capped by native min/max); don't mix.
+- Features: `_zoomedWithinStep()` (tracks `_lastZoom`) skips the moveend
+  fetch when the zoom changed inside one step to a non-multiple, keeping
+  the grafted features, as MapML.js `_onMoveEnd`'s early return.
+  `TemplatedTileLayer` (text/mapml tiles) overrides it to `false`.
+- Images: the ImageSource loader swaps in the stepped extent/resolution, so
+  OL draws the image scaled. It is computed from `view.getCenter()`, not the
+  loader's extent, so every zoom of a step builds the SAME URL string: OL
+  calls the loader again at each resolution, and the browser serves the
+  repeat from cache (a float-noise URL would be a real refetch).
+- OL reuses an image that still covers the view at the same requested
+  resolution, so a short pan inside the stepped box fetches nothing
+  (MapML.js refetches on every pan). The contract allows it; the cross-port
+  imageStep pan test moves far enough to leave the box.
+- Cross-port specs: mapml-test layers/step/featureStep + imageStep.
+
 ### Drawing order: one layer per run, kept in DOM order after moves — DONE
 - A `<map-layer>`'s content draws in DOM order: each run of adjacent
   `<map-tile>`s or `<map-feature>`s is ONE MapTileLayer/MapFeatureLayer, each
