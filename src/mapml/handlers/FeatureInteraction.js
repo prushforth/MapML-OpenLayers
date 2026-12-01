@@ -150,7 +150,12 @@ export class FeatureInteraction {
 
   _onPointerMove(e) {
     if (e.dragging) return;
-    const feature = this._featureAtPixel(e.pixel);
+    // A pointer over a popup or a control is not over the features beneath
+    // it, though OL relays its moves (it only stops presses there).
+    const overOverlay = this._map
+      .getOverlayContainerStopEvent()
+      .contains(e.originalEvent.target);
+    const feature = overOverlay ? null : this._featureAtPixel(e.pixel);
     const target = this._map.getTargetElement();
     if (feature) {
       if (target) target.style.cursor = 'pointer';

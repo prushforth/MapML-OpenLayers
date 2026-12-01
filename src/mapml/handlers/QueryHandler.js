@@ -482,8 +482,11 @@ export class QueryHandler {
       paginate: {
         index: i,
         total,
+        // stops at the first and last feature, as MapML.js's
+        // _previousFeature/_nextFeature
         onNavigate: (delta) => {
-          const next = (i + delta + total) % total;
+          const next = i + delta;
+          if (next < 0 || next >= total) return;
           this._showFeature(next, coordinate);
         }
       }
