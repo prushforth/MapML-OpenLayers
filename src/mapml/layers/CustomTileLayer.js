@@ -16,13 +16,14 @@
 import Layer from 'ol/layer/Layer.js';
 import { apply as applyTransform } from 'ol/transform.js';
 import { getTileGrid } from '../geo/crs/olcrs.js';
+import { clampZoom } from './TemplatedTileLayer.js';
 
 // As Leaflet's GridLayer `keepBuffer`: tiles this many rows/columns outside
 // the view are kept, so a small pan doesn't create them again.
 const KEEP_BUFFER = 2;
 
 export class CustomTileLayer extends Layer {
-  constructor(linkEl, { projection, zoomBounds, extentBounds }) {
+  constructor(linkEl, { projection, zoomBounds, extentBounds, step = 1 }) {
     super({
       // OL's layer minZoom is exclusive, MapML's inclusive (see map-link
       // _applyTile).
@@ -37,6 +38,7 @@ export class CustomTileLayer extends Layer {
     });
     this._linkEl = linkEl;
     this._zoomBounds = zoomBounds;
+    this._step = step;
     this._tileGrid = getTileGrid(window.M[projection]);
     // Only OSMTILE wraps (Leaflet's EPSG3857 `wrapLng`; MapML.js's other CRSs
     // are proj4leaflet CRSs that don't).
@@ -74,15 +76,13 @@ export class CustomTileLayer extends Layer {
     this._renderedFrame = frameState.index;
     const map = this.getMapInternal();
     const { resolution } = frameState.viewState;
-    const { minNativeZoom, maxNativeZoom } = this._zoomBounds;
-    // Leaflet's tile zoom: the map's, rounded, clamped to the native range,
-    // so beyond it the nearest native tiles are drawn scaled.
-    const z = Math.min(
-      Math.max(
-        Math.round(map.getView().getZoomForResolution(resolution)),
-        minNativeZoom
-      ),
-      maxNativeZoom
+    // Leaflet's tile zoom: the map's, rounded, clamped to the native range
+    // and stepped, so beyond it, or within a step, tiles of another zoom are
+    // drawn scaled.
+    const z = clampZoom(
+      Math.round(map.getView().getZoomForResolution(resolution)),
+      this._zoomBounds,
+      this._step
     );
     const grid = this._tileGrid;
     const full = grid.getFullTileRange(z);

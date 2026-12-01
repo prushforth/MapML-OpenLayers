@@ -20,7 +20,10 @@ import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
 import { contentRoot, contentChildren } from './mapml/utils/contentRoot.js';
 import { TemplatedFeaturesOrTilesLayer } from './mapml/layers/TemplatedFeaturesOrTilesLayer.js';
-import { TemplatedTileLayer } from './mapml/layers/TemplatedTileLayer.js';
+import {
+  TemplatedTileLayer,
+  templatedTileGrid
+} from './mapml/layers/TemplatedTileLayer.js';
 import { CustomTileLayer } from './mapml/layers/CustomTileLayer.js';
 import { TemplatedPMTilesLayer } from './mapml/layers/TemplatedPMTilesLayer.js';
 import { _renderStylesTarget } from './map-style.js';
@@ -525,7 +528,13 @@ export class HTMLLinkElement extends HTMLElement {
         'map-link[rel=image],map-link[rel=tile],map-link[rel=features]'
       )
     ).indexOf(this);
-    const tileGrid = getTileGrid(mProj);
+    const tileGrid = this._templateVars
+      ? templatedTileGrid(
+          mProj,
+          this._tileZoomBounds(),
+          this._templateVars.step
+        )
+      : getTileGrid(mProj);
     const sourceOptions = {
       projection: getProjection(mProj),
       tileGrid,
@@ -609,7 +618,8 @@ export class HTMLLinkElement extends HTMLElement {
     ).indexOf(this);
     this._layer = new CustomTileLayer(this, {
       projection: viewer.projection,
-      zoomBounds: this.getZoomBounds(),
+      zoomBounds: this._tileZoomBounds(),
+      step: this._templateVars.step,
       extentBounds: this.getBounds()
     });
     this._targetCollection = this._extent.getLayerGroup().getLayers();
@@ -1082,9 +1092,9 @@ export class HTMLLinkElement extends HTMLElement {
 
   // Scoped port of MapML.js map-link.js _initTemplateVars: associates the
   // <map-input>/<map-select> variables referenced by tref (plus the extent's
-  // zoom input) to this link. The full URL/template/step/inputsReady fields are
+  // zoom input) to this link. The full URL/template/inputsReady fields are
   // built separately by _toOLTemplate, so only the bounds-relevant fields
-  // (values, zoom, projection) are populated here.
+  // (values, zoom, projection) and the zoom input's `step` are populated here.
   _initTemplateVars() {
     var varNamesRe = new RegExp('(?:{)(.*?)(?:})', 'g'),
       zoomInput = this.parentElement.querySelector('map-input[type="zoom" i]'),
@@ -1127,13 +1137,16 @@ export class HTMLLinkElement extends HTMLElement {
         inputs.push(zoomInput);
         linkedZoomInput = zoomInput;
       }
+      let step = zoomInput ? zoomInput.getAttribute('step') : 1;
+      if (!step || step === '0' || isNaN(step)) step = 1;
       this._templateVars = {
         // Resolved here, so a relative tref in a remote layer document resolves
         // against that document and not against the embedding page.
         template: decodeURI(new URL(template, this.getBase())),
         values: inputs,
         zoom: linkedZoomInput,
-        projection: this.parentElement.units
+        projection: this.parentElement.units,
+        step: +step
       };
     }
   }
@@ -1247,6 +1260,18 @@ export class HTMLLinkElement extends HTMLElement {
       }
     }
     return queryVarNames;
+  }
+
+  // The native zooms a tile link's tiles are drawn from (see clampZoom).
+  // MapML.js takes a zoom input without `max` to have a native maximum of 0,
+  // which would draw its zoom 0 tiles at every zoom; here such an input's
+  // native maximum is the link's maximum zoom.
+  _tileZoomBounds() {
+    const zoomBounds = this.getZoomBounds();
+    if (!this._templateVars.zoom?.hasAttribute('max')) {
+      zoomBounds.maxNativeZoom = zoomBounds.maxZoom;
+    }
+    return zoomBounds;
   }
 
   getZoomBounds() {

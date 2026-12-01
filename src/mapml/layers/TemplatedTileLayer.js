@@ -25,9 +25,56 @@
  * WMS-GetMap per-tile `{bbox}` corner tokens.
  */
 import { getIntersection, isEmpty } from 'ol/extent.js';
+import TileGrid from 'ol/tilegrid/TileGrid.js';
 import { TemplatedFeaturesOrTilesLayer } from './TemplatedFeaturesOrTilesLayer.js';
 import { getTileGrid } from '../geo/crs/olcrs.js';
 import { roundedZoom } from './MapTileLayer.js';
+
+/**
+ * The tile zoom a templated tile link draws at map zoom `zoom` (a whole
+ * zoom). Port of MapML.js TemplatedTileLayer `_clampZoom`: Leaflet's
+ * GridLayer clamp to the native zooms (the zoom input's min/max), then,
+ * within them, the multiple of the zoom input's `step` at or below.
+ */
+export function clampZoom(zoom, { minNativeZoom, maxNativeZoom }, step = 1) {
+  const clamp = Math.min(Math.max(zoom, minNativeZoom), maxNativeZoom);
+  if (zoom !== clamp) return clamp;
+  // MapML.js caps the step at the native maximum (and a step of 0 or less
+  // would be no step at all).
+  step = Math.max(1, Math.min(step, maxNativeZoom));
+  return zoom % step !== 0 ? Math.floor(zoom / step) * step : zoom;
+}
+
+/**
+ * The projection's tile grid, with its zoom for a resolution the link's tile
+ * zoom (`clampZoom`). OL's tile renderer picks every zoom it requests and
+ * draws through `getZForResolution`, so it then requests only those tiles
+ * and draws them scaled at the zooms between.
+ */
+class TemplatedTileGrid extends TileGrid {
+  constructor(grid, zoomBounds, step) {
+    super({
+      extent: grid.getExtent(),
+      origin: grid.getOrigin(0),
+      resolutions: grid.getResolutions(),
+      tileSize: grid.getTileSize(0)
+    });
+    this._zoomBounds = zoomBounds;
+    this._step = step;
+  }
+
+  getZForResolution(resolution, direction) {
+    return clampZoom(
+      super.getZForResolution(resolution, direction),
+      this._zoomBounds,
+      this._step
+    );
+  }
+}
+
+export function templatedTileGrid(mProj, zoomBounds, step) {
+  return new TemplatedTileGrid(getTileGrid(mProj), zoomBounds, step);
+}
 
 // Upper bound on parsed tile documents kept for replay, and on the number of
 // cells fetched for one view. The first keeps a long pan session from pinning
