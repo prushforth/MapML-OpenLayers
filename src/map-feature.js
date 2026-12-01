@@ -51,9 +51,30 @@ export class HTMLFeatureElement extends HTMLElement {
   // Native zoom the feature's coordinates are authored at. For static features:
   // the `zoom` attribute, else the map's zoom when the feature connected.
   get zoom() {
-    return +(this.hasAttribute('zoom')
-      ? this.getAttribute('zoom')
-      : this._initialZoom);
+    // for templated or queried features ** native zoom is only used for zoomTo() **
+    let meta = {},
+      metaEl = this.getMeta('zoom');
+    if (metaEl)
+      meta = Util._metaContentToObject(metaEl.getAttribute('content'));
+    if (this._parentEl?.nodeName === 'MAP-LINK') {
+      // nativeZoom = zoom attribute || (sd.map-meta zoom 'value'  || 'max') || this._initialZoom
+      return +(this.hasAttribute('zoom')
+        ? this.getAttribute('zoom')
+        : meta.value
+        ? meta.value
+        : meta.max
+        ? meta.max
+        : this._initialZoom);
+    } else {
+      // for "static" features
+      // nativeZoom zoom attribute || this._initialZoom
+      // NOTE we don't use map-meta here, because the map-meta is the minimum
+      // zoom bounds for the layer, and is extended by additional features
+      // if added / removed during layer lifetime
+      return +(this.hasAttribute('zoom')
+        ? this.getAttribute('zoom')
+        : this._initialZoom);
+    }
   }
   set zoom(val) {
     var parsedVal = parseInt(val, 10);

@@ -293,6 +293,15 @@ still live in per-machine repo memory; this section is the committed state.
   null is not iterable". Pixels are only for `_reposition`/`_reflowFocusRing`,
   which run per rendered frame and already guard null.
 
+- A FETCHED feature's native zoom (`map-feature` `get zoom()`, ported 1:1
+  from MapML.js): `zoom` attribute, else — when `_parentEl` is a `<map-link>`
+  — its response's `<map-meta name="zoom">` `value`, else `max`, else
+  `_initialZoom`. It feeds tcrs/tilematrix parsing (MapFeatureLayer
+  `createGeometry`), a lone point's tile-sized `extent` and `zoomTo()`. The
+  port used to skip the map-meta step, so a restaurant of mapml-test
+  layers/templatedFeatures zoomed to 17 instead of 22. Static features still
+  ignore map-meta (it is the layer's zoom range, not a native zoom).
+
 ### Phase 6 — FeatureIndexOverlay (DONE)
 - MapML.js's "crosshair/reticle" + "feature-index a11y overlay" are ONE feature
   (`FeatureIndexOverlay.js` draws reticle box AND aria-live announcer), gated on
@@ -844,9 +853,11 @@ still live in per-machine repo memory; this section is the committed state.
   disabled checkboxes/sliders), elements/map-link/map-link.test.js (queryable
   out of bounds) and core/layerAttributes.test.js (author disabled reset on
   move); test/disabled-cascade.test.js and its fixture were deleted.
-  Also test/templated-features.test.js gained a "layer disabled when panned out
-  of bounds" case (port of templatedFeatures.test.js). Projection-mismatch
-  branch already covered by custom-projection-disable.test.js.
+  The templated-features case (disabled out of bounds, enabled and fetched
+  again back in) is in mapml-test layers/templatedFeatures.test.js;
+  test/templated-features.test.js and its fixtures were deleted.
+  Projection-mismatch branch already covered by
+  custom-projection-disable.test.js.
 - RE-VERIFIED end-to-end (probe across every layer type): layer + extent
   `disabled` reflection, label italic, checkbox/opacity-slider disabled,
   `<map-select>` details italic+disabled (`_selectdetails`) and the alternate-
@@ -855,7 +866,7 @@ still live in per-machine repo memory; this section is the committed state.
   tiles and MVT. `test/helpers/isVisible.js` is the port of MapML.js
   `test/e2e/layers/general/isVisible.js` (its shared "label goes italic out of
   zoom range" spec), invoked at the foot of feature/static-tiles/
-  templated-features/templated-image/templated-tiles .test.js — it reuses each
+  templated-image/templated-tiles .test.js — it reuses each
   suite's own `beforeEach` navigation and takes `{layerSelector, lat, lon,
   zoomOk, zoomIn, zoomOut}`. `zoomOk` must be a zoom INSIDE the layer's range
   (the re-enable assertion); `zoomOut` is omitted where the fixture's min zoom
