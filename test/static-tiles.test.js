@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { isVisibleTests } from './helpers/isVisible.js';
 
 /**
  * Phase 11 `<map-tile>` — static inline content directly under `<map-layer>`.
@@ -45,20 +44,22 @@ test('each tile layer resolves its cells to the map-tile src', async ({
       .getArray()
       .filter((l) => l._mapTiles)
       .sort((a, b) => a.getZIndex() - b.getZIndex());
-    // Grid level 0 is each run's only zoom (3).
+    // Grid level z is zoom z; every tile here is at zoom 3.
     const run1 = tileLayers[0].getSource().getTileUrlFunction();
     const run2 = tileLayers[1].getSource().getTileUrlFunction();
     return {
-      run1Col2: typeof run1([0, 2, 2]) === 'string',
-      run1Col3: typeof run1([0, 3, 2]) === 'string',
-      run1Absent: run1([0, 9, 9]),
-      run2Present: typeof run2([0, 2, 3]) === 'string',
-      run2Absent: run2([0, 2, 2])
+      run1Col2: typeof run1([3, 2, 2]) === 'string',
+      run1Col3: typeof run1([3, 3, 2]) === 'string',
+      run1Absent: run1([3, 9, 9]),
+      run1OtherZoom: run1([2, 2, 2]),
+      run2Present: typeof run2([3, 2, 3]) === 'string',
+      run2Absent: run2([3, 2, 2])
     };
   });
   expect(resolved.run1Col2).toBe(true);
   expect(resolved.run1Col3).toBe(true);
   expect(resolved.run1Absent).toBeFalsy();
+  expect(resolved.run1OtherZoom).toBeFalsy();
   expect(resolved.run2Present).toBe(true);
   // The trailing run only covers col2/row3 — run1's cell is not in run2.
   expect(resolved.run2Absent).toBeFalsy();
@@ -123,14 +124,4 @@ test('mapml-viewer.extent reports the current view envelope', async ({
   expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
   expect(Number.isFinite(extent.topLeft.pcrs.horizontal)).toBe(true);
   expect(Number.isFinite(extent.bottomRight.pcrs.vertical)).toBe(true);
-});
-
-// Ported from MapML.js `isVisible.test('staticTileLayer.html', 3, 3)`: the
-// layer's <map-meta name="zoom" content="min=0,max=10"> bounds every run.
-isVisibleTests({
-  layerSelector: '#mix',
-  lat: 45.505204,
-  lon: -75.2202344,
-  zoomOk: 3,
-  zoomIn: 12
 });

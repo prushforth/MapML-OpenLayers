@@ -27,6 +27,7 @@
 import { getIntersection, isEmpty } from 'ol/extent.js';
 import { TemplatedFeaturesOrTilesLayer } from './TemplatedFeaturesOrTilesLayer.js';
 import { getTileGrid } from '../geo/crs/olcrs.js';
+import { roundedZoom } from './MapTileLayer.js';
 
 // Upper bound on parsed tile documents kept for replay, and on the number of
 // cells fetched for one view. The first keeps a long pan session from pinning
@@ -44,12 +45,15 @@ export class TemplatedTileLayer extends TemplatedFeaturesOrTilesLayer {
     this._docCache = new Map();
   }
 
-  // The tilematrix zoom to request. OL's view zoom is continuous, so defer to
-  // the tile grid's own resolution -> z choice (what a raster tile source would
-  // request), then clamp into the template's declared zoom range.
+  // The tilematrix zoom to request. OL's view zoom is continuous, so take the
+  // level a MapTileLayer draws at this resolution (the documents' <map-tile>s
+  // are drawn only there), then clamp into the template's declared zoom range.
   _tileZoom() {
     const view = this._map.getView();
-    const z = this._tileGrid.getZForResolution(view.getResolution());
+    const z = this._tileGrid.getZForResolution(
+      view.getResolution(),
+      roundedZoom
+    );
     return Math.min(
       Math.max(z, this.zoomBounds.minZoom),
       this.zoomBounds.maxZoom

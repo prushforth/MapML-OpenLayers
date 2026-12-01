@@ -1087,6 +1087,22 @@ still live in per-machine repo memory; this section is the committed state.
   `extent`. Tiles are NOT clipped to the link's extent (Leaflet doesn't).
 - Cross-port spec: mapml-test layers/clientTemplatedTileLayer.test.js.
 
+### `<map-tile>` draws only at its own zoom (MapTileLayer) — DONE
+- As in MapML.js (a Leaflet GridLayer looking tiles up at its tile zoom), a
+  `<map-tile>` is drawn only at the map zoom equal to its `zoom`. MapTileLayer's
+  source is on the projection's FULL tile grid (`getTileGrid`), so cell
+  `[z,x,y]` is the `<map-tile>` at zoom z and every other level is blank (OL
+  skips EMPTY tiles, no alt-zoom fallback). It used to have one grid level per
+  tile zoom and scale the nearest at every other zoom (cross-port
+  layers/staticTileLayer).
+- OL's view zoom is continuous, so the source's `zDirection` is
+  `roundedZoom` (MapTileLayer.js): the level `Math.round(view.getZoom())`
+  names, i.e. the geometric mean of two resolutions. OL's default (nearer
+  resolution) differs between about x.41 and x.5, where a `rel=features`
+  response (requested at `Math.round(zoom)`) would have been looked for one
+  level up and not drawn. TemplatedTileLayer `_tileZoom` uses the same
+  direction. Any new code choosing a `<map-tile>` zoom must too.
+
 ### Drawing order: one layer per run, kept in DOM order after moves — DONE
 - A `<map-layer>`'s content draws in DOM order: each run of adjacent
   `<map-tile>`s or `<map-feature>`s is ONE MapTileLayer/MapFeatureLayer, each

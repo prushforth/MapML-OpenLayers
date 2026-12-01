@@ -202,7 +202,7 @@ export function reposition(layerEl) {
     if (!target) {
       // every layer they're in draws an earlier run: split this one off
       target = tile
-        ? layerEl._createTileLayer(rendered[0])
+        ? layerEl._createTileLayer()
         : layerEl._createFeatureLayer();
     } else if (!layers.getArray().includes(target)) {
       layers.push(target);

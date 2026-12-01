@@ -19,71 +19,52 @@
  */
 import TileLayer from 'ol/layer/Tile.js';
 import TileImage from 'ol/source/TileImage.js';
-import TileGrid from 'ol/tilegrid/TileGrid.js';
 import { getProjection, getTileGrid } from '../geo/crs/olcrs.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 import { toPoint as point } from '../geometry/Point.js';
 
-const TILE_SIZE = 256;
+// An ol/source zDirection choosing, between two tile grid levels, the one
+// `Math.round(view.getZoom())` names: OL's view zoom is log-interpolated
+// between resolutions, so the halfway zoom is at their geometric mean. That
+// is Leaflet's tile zoom (`Math.round(zoom)`), and the zoom a templated
+// request carries, so a response's tiles are found at the level drawn.
+// (OL's default picks the nearer resolution, which differs between about
+// x.41 and x.5.)
+// OL passes the resolution and the two levels' resolutions, the lower zoom's
+// first; a positive result picks the lower zoom.
+export function roundedZoom(resolution, lowerZoomRes, higherZoomRes) {
+  return resolution > Math.sqrt(lowerZoomRes * higherZoomRes) ? 1 : -1;
+}
 
 export class MapTileLayer extends TileLayer {
   constructor(options = {}) {
     super({});
     this._projection = options.projection;
-    // Full pyramid, kept only for PCRS bounds math in _updateBounds.
     this._tileGrid = getTileGrid(window.M[options.projection]);
     // <map-tile> elements added to this run, and a col:row:zoom -> element map.
     this._mapTiles = options.mapTiles || [];
     this._tileMap = {};
     this._buildTileMap();
-    this._zooms = [];
-    this._updateSource(options.nativeZoom ?? 0);
+    // The projection's tile grid, so a cell at grid level z is the
+    // <map-tile> at zoom z: as in MapML.js, a tile is drawn only at the map
+    // zoom equal to its own, and at any other the cells are left blank.
+    const source = new TileImage({
+      projection: getProjection(window.M[options.projection]),
+      tileGrid: this._tileGrid,
+      zDirection: roundedZoom
+    });
+    source.setTileUrlFunction((tileCoord) => {
+      if (!tileCoord) return undefined;
+      const [z, x, y] = tileCoord;
+      return this._tileMap[`${x}:${y}:${z}`]?.src;
+    });
+    this.setSource(source);
     this._updateBounds();
   }
 
-  // A run's <map-tile>s are pre-addressed at tilematrix zooms that need NOT
-  // equal the map's current integer zoom (GeoServer picks the tilematrix for
-  // the request scale). The source's grid has one level per zoom the run's
-  // tiles have, sharing the projection origin, so tile [i,x,y] === col=x,row=y
-  // at the run's i-th zoom. At one of those zooms OL draws that zoom's tiles,
-  // as MapML.js does; at any other it SCALES the nearest level's, so a
-  // fixed-zoom mosaic renders at any map zoom instead of only when view-z
-  // happens to equal the tile z. Rebuilt when the set of zooms changes.
-  _updateSource(fallbackZoom) {
-    let zooms = [...new Set(this._mapTiles.map((t) => +t.zoom))];
-    if (!zooms.length) zooms = this._zooms.length ? this._zooms : [fallbackZoom];
-    zooms.sort((a, b) => a - b);
-    if (
-      this.getSource() &&
-      zooms.length === this._zooms.length &&
-      zooms.every((z, i) => z === this._zooms[i])
-    ) {
-      // Drop the cached tiles so OL re-requests the run's cells.
-      this.getSource().refresh();
-      return;
-    }
-    this._zooms = zooms;
-    const mProj = window.M[this._projection];
-    const projection = getProjection(mProj);
-    const resolutions = mProj.options.resolutions;
-    const source = new TileImage({
-      projection,
-      tileGrid: new TileGrid({
-        extent: projection.getExtent(),
-        origin: mProj.options.origin,
-        resolutions: zooms.map((z) => resolutions[z] ?? resolutions[0]),
-        tileSize: TILE_SIZE
-      })
-    });
-    // Resolve a cell at grid level i against the run's i-th zoom to the
-    // matching <map-tile>'s src (undefined = blank).
-    source.setTileUrlFunction((tileCoord) => {
-      if (!tileCoord) return undefined;
-      const [i, x, y] = tileCoord;
-      const mapTile = this._tileMap[`${x}:${y}:${zooms[i]}`];
-      return mapTile ? mapTile.src : undefined;
-    });
-    this.setSource(source);
+  // Drop the cached tiles so OL re-requests the run's cells.
+  _updateSource() {
+    this.getSource().refresh();
   }
 
   addMapTile(mapTile) {

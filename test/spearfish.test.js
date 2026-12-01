@@ -145,15 +145,18 @@ test('a large author-CSS point radius is not honoured (fixed marker size)', asyn
   expect(radius).toBe(6);
 });
 
-test('the fixed-zoom mosaic renders at a different map zoom (single-res grid)', async ({
+test('the mosaic is drawn at the level the rounded map zoom names', async ({
   page
 }) => {
-  // The <map-tile>s are zoom 13 but the map may sit at another integer zoom.
-  // The source uses a single-resolution grid at the tiles' native zoom, so OL
-  // requests those cells (grid z 0) and scales them at any view resolution —
-  // rather than only when the view's tile-z equals 13 (the old blank-tile bug).
+  // As in MapML.js, a <map-tile> is drawn only at the map zoom equal to its
+  // own (cross-port layers/staticTileLayer). OL's view zoom is continuous, so
+  // the source's grid level must be Math.round(zoom), the zoom the rel=features
+  // request carries, else between about x.41 and x.5 the response's tiles
+  // would be looked for one level up and not drawn.
   const info = await page.evaluate(() => {
     const crs = window.M.OSMTILE;
+    const viewer = document.querySelector('mapml-viewer');
+    const view = viewer._map.getView();
     const link = document
       .querySelector('map-layer')
       .shadowRoot.querySelector('map-link[rel=features]');
@@ -164,22 +167,19 @@ test('the fixed-zoom mosaic renders at a different map zoom (single-res grid)', 
       .find((l) => l._mapTiles)
       .getSource();
     const grid = src.getTileGrid();
-    const res11 = crs.options.resolutions[11];
-    const res15 = crs.options.resolutions[15];
+    const levelAt = (zoom) =>
+      grid.getZForResolution(view.getResolutionForZoom(zoom), src.zDirection);
+    const url = src.getTileUrlFunction();
     return {
       resolutionCount: grid.getResolutions().length,
-      nativeRes: grid.getResolutions()[0],
-      expectedNativeRes: crs.options.resolutions[13],
-      zAtZoom11: grid.getZForResolution(res11),
-      zAtZoom15: grid.getZForResolution(res15),
-      resolvesCell:
-        typeof src.getTileUrlFunction()([0, 1734, 2964]) === 'string'
+      expectedResolutionCount: crs.options.resolutions.length,
+      levels: [12.45, 12.55, 13.45].map(levelAt),
+      atOwnZoom: typeof url([13, 1734, 2964]) === 'string',
+      atOtherZooms: [url([12, 1734, 2964]), url([14, 1734, 2964])]
     };
   });
-  // One level, at zoom 13's resolution; every view resolution maps to it.
-  expect(info.resolutionCount).toBe(1);
-  expect(info.nativeRes).toBe(info.expectedNativeRes);
-  expect(info.zAtZoom11).toBe(0);
-  expect(info.zAtZoom15).toBe(0);
-  expect(info.resolvesCell).toBe(true);
+  expect(info.resolutionCount).toBe(info.expectedResolutionCount);
+  expect(info.levels).toEqual([12, 13, 13]);
+  expect(info.atOwnZoom).toBe(true);
+  expect(info.atOtherZooms).toEqual([undefined, undefined]);
 });

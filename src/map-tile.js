@@ -238,8 +238,7 @@ export class HTMLTileElement extends HTMLElement {
     if (!registry.has(position)) {
       this._tileLayer = new MapTileLayer({
         projection: viewer.projection,
-        zIndex,
-        nativeZoom: this.zoom
+        zIndex
       });
       this._tileLayer.addMapTile(this);
       registry.set(position, { layer: this._tileLayer, count: 1 });

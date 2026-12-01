@@ -766,10 +766,9 @@ export class HTMLLayerElement extends HTMLElement {
 
   // A MapTileLayer for a run of inline <map-tile>s split off by a move, like
   // the one map-tile.js `_createOrGetTileLayer` makes for the run's first tile.
-  _createTileLayer(tile) {
+  _createTileLayer() {
     const layer = new MapTileLayer({
-      projection: this._viewer.projection,
-      nativeZoom: tile.zoom
+      projection: this._viewer.projection
     });
     insertByPosition(this.getLayerGroup().getLayers(), layer, () => Infinity);
     return layer;
