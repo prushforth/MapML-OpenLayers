@@ -133,9 +133,8 @@ export class AttributionControl extends Attribution {
         dialog.close();
       }
     });
-    // Shortcuts listed reflect this port's MapKeyboard handler: arrow pan,
-    // +/- whole-level zoom, Shift = 3×, Ctrl = 0.25× pan increment. (Feature
-    // navigation is added when map-feature lands.)
+    // MapML.js's list (AttributionButton.js): MapKeyboard's pan and zoom
+    // keys, and FeatureIndex's arrow keys between features.
     dialog.innerHTML =
       `<b>${locale.kbdShortcuts} </b>` +
       `<button type="button" aria-label="Close" class="shortcuts-close mapml-button"><span aria-hidden="true">&#10005;</span></button>` +
@@ -147,7 +146,12 @@ export class AttributionControl extends Attribution {
       `<li><kbd>+</kbd> ${locale.btnZoomIn}</li>` +
       `<li><kbd>-</kbd> ${locale.btnZoomOut}</li>` +
       `<li><kbd>shift</kbd> + <kbd>&#8592;/&#8593;/&#8594;/&#8595;</kbd> 3x ${locale.kbdPanIncrement}</li>` +
-      `<li><kbd>ctrl</kbd> + <kbd>&#8592;/&#8593;/&#8594;/&#8595;</kbd> 0.25x ${locale.kbdPanIncrement}</li>` +
+      `<li><kbd>ctrl</kbd> + <kbd>&#8592;/&#8593;/&#8594;/&#8595;</kbd> 0.2x ${locale.kbdPanIncrement}</li>` +
+      `<li><kbd>shift</kbd> + <kbd>+/-</kbd> ${locale.kbdZoom}</li>` +
+      `</ul>` +
+      `<ul><b>${locale.kbdFeature}</b>` +
+      `<li><kbd>&#8592;/&#8593;</kbd> ${locale.kbdPrevFeature}</li>` +
+      `<li><kbd>&#8594;/&#8595;</kbd> ${locale.kbdNextFeature}</li>` +
       `</ul>`;
     target.appendChild(dialog);
     this._shortcutsDialog = dialog;

@@ -9,7 +9,8 @@
  *     history back/forward (context menu) and Meta is left to the browser,
  *     so both are ignored here.
  *   - `+`/`=` zoom in, `-`/`_` zoom out, snapping to whole zoom levels the way
- *     Leaflet/MapML.js do (OpenLayers' KeyboardZoom leaves fractional zooms).
+ *     Leaflet/MapML.js do (OpenLayers' KeyboardZoom leaves fractional zooms);
+ *     with Shift, by three levels (MapML.js handlers/keyboard.js).
  *
  * The interaction only acts when the event target is not an editable field, so
  * typing into inputs (e.g. the layer control) is never intercepted.
@@ -83,13 +84,14 @@ export class MapKeyboard extends Interaction {
 
     // Zoom. Only the unmodified keys zoom, so Ctrl/Meta +/- stays the browser's.
     if (!keyEvent.ctrlKey && !keyEvent.metaKey && !keyEvent.altKey) {
+      const levels = keyEvent.shiftKey ? 3 : 1;
       if (ZOOM_IN_KEYS.includes(key)) {
-        this._zoom(mapBrowserEvent.map, 1);
+        this._zoom(mapBrowserEvent.map, levels);
         keyEvent.preventDefault();
         return false;
       }
       if (ZOOM_OUT_KEYS.includes(key)) {
-        this._zoom(mapBrowserEvent.map, -1);
+        this._zoom(mapBrowserEvent.map, -levels);
         keyEvent.preventDefault();
         return false;
       }
