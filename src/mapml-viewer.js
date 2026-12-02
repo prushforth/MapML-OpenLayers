@@ -935,12 +935,12 @@ export const MapmlViewerMixin = (Base) =>
     // overriding the default object size. Ported from MapML.js mapml-viewer.js
     // _changeWidth/_changeHeight (which poke the :host rule + container, then
     // invalidateSize); OL's equivalent of Leaflet invalidateSize is updateSize.
+    // Unlike MapML.js, the container is not given the attribute's size too:
+    // `.mapml-container` fills the host, and author CSS on the host beats
+    // the attribute, as it does an <img>'s.
     _changeWidth(width) {
       if (this._sizeStyle?.sheet) {
         this._sizeStyle.sheet.cssRules[0].style.width = width + 'px';
-      }
-      if (this._container) {
-        this._container.style.width = width + 'px';
       }
       this._map?.updateSize();
     }
@@ -948,9 +948,6 @@ export const MapmlViewerMixin = (Base) =>
     _changeHeight(height) {
       if (this._sizeStyle?.sheet) {
         this._sizeStyle.sheet.cssRules[0].style.height = height + 'px';
-      }
-      if (this._container) {
-        this._container.style.height = height + 'px';
       }
       this._map?.updateSize();
     }
