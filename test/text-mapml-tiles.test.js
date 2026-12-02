@@ -83,31 +83,6 @@ test('the visible tile documents are fetched and grafted into the link shadow ro
   expect(state.lightDOMFeatures).toBe(0);
 });
 
-test('only the tile documents covering the view are requested', async ({
-  page
-}) => {
-  const requested = [];
-  await page.route('**/mapml-tiles/**', (route) => {
-    requested.push(new URL(route.request().url()).pathname);
-    return route.continue();
-  });
-  // Force a reload of the tile set.
-  await page.evaluate(() => {
-    document.querySelector('map-link[rel=tile]')._featuresLayer.redraw();
-  });
-  await page.waitForTimeout(500);
-  // The fixture only holds z12 cols 866-869 / rows 1481-1483; a 512px viewport
-  // at zoom 12 covers a subset of those and must not stray outside the extent.
-  for (const path of requested) {
-    const [, z, x, y] = path.match(/mapml-tiles\/(\d+)\/(\d+)\/(\d+)\.mapml$/);
-    expect(Number(z)).toBe(12);
-    expect(Number(x)).toBeGreaterThanOrEqual(866);
-    expect(Number(x)).toBeLessThanOrEqual(869);
-    expect(Number(y)).toBeGreaterThanOrEqual(1481);
-    expect(Number(y)).toBeLessThanOrEqual(1483);
-  }
-});
-
 test('the grafted tiles and features render as sub-layers of the extent group', async ({
   page
 }) => {

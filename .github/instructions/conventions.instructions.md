@@ -1039,6 +1039,11 @@ still live in per-machine repo memory; this section is the committed state.
 - Clipping the enumeration to `extentBounds` is LOAD-BEARING, not an
   optimisation: MapLibre omitted it and out-of-extent tiles' unstyled features
   drew a halo around the real data. Caps: 256 cached docs, 128 cells per view.
+- The documents' zoom is `clampZoom` of the map's (the link's native zooms
+  `_tileZoomBounds()` and `step`), as for image and custom tiles. It used to
+  clamp to the link's whole zoom range, so past the zoom input's `max` it
+  fetched documents that don't exist and drew nothing (cross-port
+  layers/templatedMapMLTileLayer).
 - `TemplatedFeaturesOrTilesLayer` gained two small subclass affordances: the
   first `_load()` is deferred a microtask (so a subclass constructor finishes
   before the overridden `_load` reads its fields), and the graft step is factored

@@ -99,17 +99,16 @@ export class TemplatedTileLayer extends TemplatedFeaturesOrTilesLayer {
 
   // The tilematrix zoom to request. OL's view zoom is continuous, so take the
   // level a MapTileLayer draws at this resolution (the documents' <map-tile>s
-  // are drawn only there), then clamp into the template's declared zoom range.
+  // are drawn only there), then the link's tile zoom for it (`clampZoom`):
+  // beyond the native zooms, or within a step, another zoom's documents are
+  // drawn, as MapML.js's GridLayer draws them scaled.
   _tileZoom() {
     const view = this._map.getView();
     const z = this._tileGrid.getZForResolution(
       view.getResolution(),
       roundedZoom
     );
-    return Math.min(
-      Math.max(z, this.zoomBounds.minZoom),
-      this.zoomBounds.maxZoom
-    );
+    return clampZoom(z, this._linkEl._tileZoomBounds(), this._template.step);
   }
 
   // Row-major list of `[z, x, y]` covering the view, clipped to the template's
