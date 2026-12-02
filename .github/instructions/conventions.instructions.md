@@ -863,8 +863,9 @@ still live in per-machine repo memory; this section is the committed state.
   The templated-features case (disabled out of bounds, enabled and fetched
   again back in) is in mapml-test layers/templatedFeatures.test.js;
   test/templated-features.test.js and its fixtures were deleted.
-  Projection-mismatch branch already covered by
-  custom-projection-disable.test.js.
+  Projection-mismatch branch is covered by mapml-test
+  mapml-viewer/customTCRS.test.js (custom-projection-disable.test.js was
+  deleted).
 - RE-VERIFIED end-to-end (probe across every layer type): layer + extent
   `disabled` reflection, label italic, checkbox/opacity-slider disabled,
   `<map-select>` details italic+disabled (`_selectdetails`) and the alternate-
@@ -1558,6 +1559,19 @@ instead of painting a grid over the data. Live example:
   (expected OSMTILE, received CBMTILE); passes in isolation. `beforeEach` now
   gates on `getProjection() === 'OSMTILE'` as well as the attribute. Wait on
   the grafted CONTENT, never on `src` alone.
+
+## A remote layer's load can outlive the layer: `_contentGeneration`
+- `_onRemove()` bumps `this._contentGeneration`; `_onAdd()` captures it and
+  `_loadRemoteContent(stale)` drops its document (and `_onAdd` returns
+  without settling whenReady) once it has changed. WHY: a projection change
+  (`_changeProjection`) removes and re-appends every layer, possibly while a
+  `<map-layer src>` fetch from the first connect is still in flight; both
+  loads then grafted, leaving the document TWICE in the shadow root (two
+  `<map-extent>`s), and the stale `_onAdd` called `_readyResolve`, which by
+  then belonged to the NEW ready promise. MapML.js has the same unguarded
+  shape and just wins the race. Any new await in the add path must re-check
+  `stale()` before touching the element. Regression: mapml-test
+  mapml-viewer/customTCRS.test.js (the CBMT layer's extent `toHaveCount(1)`).
 
 ## `Proj.CRS.project` clamps latitude ONLY for EPSG:3857
 - Upstream parity: MapML.js's OSMTILE is Leaflet's `CRS.EPSG3857`, whose

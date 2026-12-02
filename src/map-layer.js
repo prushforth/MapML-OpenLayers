@@ -353,12 +353,18 @@ export class HTMLLayerElement extends HTMLElement {
   async _onAdd() {
     this.getLayerGroup();
     this._attachLayerGroup();
+    // `_onRemove` starts a new generation: a load still in flight when the
+    // layer was removed (e.g. re-attached by a projection change) must not
+    // graft its document next to the new load's, nor settle its whenReady.
+    const generation = this._contentGeneration;
+    const stale = () => generation !== this._contentGeneration;
     try {
       if (this.src) {
         // Remote layer: fetch the MapML document and graft its head/body
         // children into this element's shadow root, then let those grafted
         // custom elements self-register. Ported from MapML.js layer.js _onAdd.
-        await this._loadRemoteContent();
+        await this._loadRemoteContent(stale);
+        if (stale()) return;
       } else {
         // Inline layer: read the accessible name from a child `<map-title>`.
         this._setLayerTitle(this);
@@ -369,6 +375,7 @@ export class HTMLLayerElement extends HTMLElement {
       // projection or (single-layer case) ask the map to change projection.
       // May throw `changeprojection`. Ported from MapML.js layer.js.
       await this.selectAlternateOrChangeProjection();
+      if (stale()) return;
       this._setLocalizedDefaultLabel();
       this._notifyLayersChanged();
       this._readyResolve();
@@ -399,6 +406,7 @@ export class HTMLLayerElement extends HTMLElement {
         new CustomEvent('loadedmetadata', { detail: { target: this } })
       );
     } catch (error) {
+      if (stale()) return;
       if (error.message === 'changeprojection') {
         await this._handleChangeProjection(error);
         return;
@@ -472,6 +480,7 @@ export class HTMLLayerElement extends HTMLElement {
   // shadow content) so it can be reloaded. Ported from MapML.js layer.js
   // `_onRemove`.
   _onRemove() {
+    this._contentGeneration = (this._contentGeneration ?? 0) + 1;
     if (this._layerGroup && this._viewer?.map) {
       this._viewer.map.removeLayer(this._layerGroup);
     }
@@ -571,7 +580,7 @@ export class HTMLLayerElement extends HTMLElement {
   // <map-head>/<map-body> children into the shadow root, and wait for those
   // grafted extents/features to register. Ported from MapML.js layer.js
   // (_onAdd remote branch + copyRemoteContentToShadowRoot).
-  async _loadRemoteContent() {
+  async _loadRemoteContent(stale = () => false) {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: 'open' });
     }
@@ -583,14 +592,16 @@ export class HTMLLayerElement extends HTMLElement {
     try {
       response = await fetch(url, { headers });
     } catch (error) {
-      this._fetchError = true;
+      if (!stale()) this._fetchError = true;
       throw error;
     }
+    if (stale()) return;
     if (!response.ok) {
       this._fetchError = true;
       throw new Error(`HTTP error! Status: ${response.status}`);
     }
     const mapmlText = await response.text();
+    if (stale()) return;
     const content = new DOMParser().parseFromString(mapmlText, 'text/xml');
     if (
       content.querySelector('parsererror') ||
