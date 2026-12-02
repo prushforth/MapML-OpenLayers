@@ -815,19 +815,14 @@ export class HTMLLinkElement extends HTMLElement {
       }
     });
     const layerOptions = { source };
-    // Constrain display zoom + geographic extent from the extent's derived
-    // bounds, mirroring the tile branch (see _applyTile).
+    // Constrain display zoom from the extent's derived bounds, as the tile
+    // branch does (see _applyTile). Not the layer `extent`: OL would clip the
+    // image request to it, where MapML.js fetches and draws the whole view
+    // while the link is in view (which the disabled cascade decides).
     if (this._templateVars) {
       const zoomBounds = this.getZoomBounds();
-      const extentBounds = this.getBounds();
       layerOptions.minZoom = zoomBounds.minZoom - 1;
       layerOptions.maxZoom = zoomBounds.maxZoom;
-      layerOptions.extent = [
-        extentBounds.min.x,
-        extentBounds.min.y,
-        extentBounds.max.x,
-        extentBounds.max.y
-      ];
     }
     this._layer = new ImageLayer(layerOptions);
     this._targetCollection = this._extent.getLayerGroup().getLayers();
