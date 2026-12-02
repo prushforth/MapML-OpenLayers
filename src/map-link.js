@@ -676,7 +676,9 @@ export class HTMLLinkElement extends HTMLElement {
   // branch) + TemplatedPMTilesLayer, adopting the MapML-MapLibre style-JSON
   // contract (see TemplatedPMTilesLayer.js).
   async _applyVectorTile(kind) {
-    if (!this.tref || !this._extent || !this._viewer) {
+    // A tref naming a variable no <map-input> gives isn't a template (no
+    // `_templateVars`): MapML.js draws nothing for it.
+    if (!this.tref || !this._templateVars || !this._extent || !this._viewer) {
       return;
     }
     const viewer = this._viewer;
@@ -730,6 +732,8 @@ export class HTMLLinkElement extends HTMLElement {
     this._layer = this._pmtilesLayer.getLayer();
     this._targetCollection = this._extent.getLayerGroup().getLayers();
     insertByPosition(this._targetCollection, this._layer, () => this.zIndex);
+    // Built only now, after its stylesheet loaded: it may have come into view.
+    this.getLayerEl()?._validateDisabled?.();
   }
 
   // Locate the sibling `application/vnd.maplibre-style+json` stylesheet link a
@@ -1411,6 +1415,15 @@ export class HTMLLinkElement extends HTMLElement {
   isVisible() {
     if (this.disabled) return false;
     if (!this._templateVars) return false;
+    // A vector tile link is drawn only once it has a stylesheet (MapML.js
+    // `isVisible` asks its `_templatedLayer`, which it creates only then).
+    if (
+      this.rel === 'tile' &&
+      (this.type === PMTILES_TYPE || this.type === MVT_TYPE) &&
+      !this._pmtilesLayer
+    ) {
+      return false;
+    }
     const map = this._viewer?.map;
     const size = map?.getSize();
     if (!map || !size) return false;

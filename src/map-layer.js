@@ -176,6 +176,8 @@ export class HTMLLayerElement extends HTMLElement {
       }
       // MapML.js (un)indexes the features as the layer is added or removed.
       this._viewer?._featureIndex?.scheduleRefresh();
+      // MapML.js validates on `layeradd`, not only on `moveend`.
+      if (this._hasConnected && this.checked) this._validateDisabled();
     } else if (name === 'hidden') {
       // `hidden` toggles the layer's presence in the layer control (rendering
       // follows `checked`, not `hidden`); rebuild it. Ported from MapML.js

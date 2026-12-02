@@ -720,20 +720,25 @@ still live in per-machine repo memory; this section is the committed state.
   TemplatedPMTilesLayer.isVisible) — `_applyVectorTile` warns+skips otherwise.
 - `declutter:true` on the VectorTile layer (label/symbol dedup). `getDeclutter()`
   returns a truthy GROUP-ID STRING, not `true` (test asserts truthy).
-- Fixture: test/fixtures/pmtiles.html + pmtiles-style.json (fill/line only, NO
-  symbol layers → hermetic, avoids ol-mapbox-style web-font fetches) + vendored
-  test/fixtures/spearfish.pmtiles (copied from mapml.js; it's actually a
-  PROTOMAPS-SCHEMA basemap: earth/water/landuse/roads/boundaries/places/pois/…,
-  NOT the GeoServer streams/roads/restricted data — read the header to confirm
-  source-layers). Vite dev server serves `.pmtiles` with `206 Partial Content` +
-  Accept-Ranges (pmtiles needs HTTP range requests) — works out of the box.
-- Tests: test/pmtiles.test.js (4): VectorTile-on-PMTilesVectorSource wiring +
-  nested in extent group; `mapbox-layers` == every style-JSON layer id;
-  tileloadend → `tile.getFeatures().length > 0` (force `source.refresh()` +
-  `renderSync()` to observe the load lifecycle deterministically);
-  missing-stylesheet warns + builds no layer. Full suite 212 passing (+1
-  pre-existing templated-features moveend flake that passes solo), lint clean
-  (bar the pre-existing scripts/copy-to-experiments.js `process` no-undef).
+- The pmtiles archive (PROTOMAPS-SCHEMA basemap: earth/water/landuse/roads/
+  boundaries/places/pois/…, NOT the GeoServer streams/roads/restricted data —
+  read the header to confirm source-layers) is served with HTTP range requests
+  (`206 Partial Content`), which pmtiles needs.
+- NO CLIPPING: the VectorTile layer gets no `setExtent` (user decision, MapML.js
+  parity: protomaps-leaflet gets no bounds). The link's extent only decides
+  `isVisible`, and every tile in view is drawn. Clipping made a pmtiles link
+  with a `<map-meta name="extent">` draw nothing at z0 (the box was <1px).
+- `isVisible()` is false for a vector tile link until `_pmtilesLayer` exists
+  (MapML.js asks its `_templatedLayer`), so a link with no stylesheet, or whose
+  stylesheet failed to load, leaves its extent/layer `disabled`;
+  `_applyVectorTile` re-runs the layer's `_validateDisabled` once the layer is
+  built. It also builds nothing without `_templateVars` (a tref naming a
+  variable no `<map-input>` gives).
+- Tests: moved to the cross-port suite, mapml-test
+  test/e2e/layers/templatedPMTilesMVTLayer.test.js (drawing with the style
+  JSON judged by colours, missing/failed stylesheet, CBMTILE, out of bounds,
+  unbound variables, custom MVT styles); test/pmtiles.test.js and its fixtures
+  were deleted.
 - DEFERRED: XYZ MVT (`application/vnd.mapbox-vector-tile`, `{z}/{x}/{y}.mvt`) —
   map-link.js has the type branch stubbed with a warn; the follow-up reuses the
   same style-JSON pipeline with `ol/source/VectorTile`+`ol/format/MVT` instead of
@@ -754,9 +759,10 @@ still live in per-machine repo memory; this section is the committed state.
   tilematrix zoom == map zoom (1:1), same as the RASTER tile path. This DIFFERS
   from pmtiles (ol-pmtiles builds a 512px grid from the archive header → data
   zoom = display-1). So GeoServer WMTS MVT tiles at tilematrix z render at map
-  zoom z (NOT z+1 like Leaflet/protomaps' 512px quirk). Experiment corollary:
-  z11-only tiles must be viewed at map zoom 11 (the Leaflet demo showed them at
-  z12 purely because of protomaps-leaflet's 512px offset).
+  zoom z (NOT z+1 like Leaflet/protomaps' 512px quirk). Corollary: data must
+  exist at the tilematrix zoom; the experiment and the cross-port test data
+  carry the Spearfish tiles at z11 and z12 so every port draws at map zoom 12
+  (which tile `{z}` names is mapml-test docs/OPEN-ISSUES.md issue 3).
 - url: `_toOLTemplate(tref, extent.getInputs())` rewrites author var names to OL
   `{z}/{x}/{y}` (order preserved, so `{z}/{y}/{x}.mvt` stays valid — OL fills
   placeholders by name). pmtiles url stays `new URL(tref, getBase())` (archive).
@@ -765,13 +771,10 @@ still live in per-machine repo memory; this section is the committed state.
   `:host` does NOT match in ShadowRoot.querySelector — replaced with
   `root.querySelector(s)` (the grafted `<map-head>` stylesheet is a shadow-root
   child). Inline branch (Util.getClosest `:has()`) unchanged.
-- Tests: test/mvt.test.js (3) + fixtures mvt.html + mvt-style.json + vendored
-  test/fixtures/mvt/11/{740,741}/{433,434}.mvt (GeoServer Spearfish z11:
-  streams/roads/restricted/archsites/bugsites + `str1` label prop, copied from
-  experiments). Asserts VectorTile-on-VectorTileSource (NOT PMTiles), url
-  template `{z}/{y}/{x}`, `mapbox-layers` == style ids, tileloadend features>0.
-  Vite serves `.mvt` as static (no range needed — plain tile files). Full vector
-  suite 7/7 (mvt+pmtiles); lint clean.
+- Tests: moved to the cross-port suite with pmtiles' (above);
+  test/mvt.test.js and its fixtures were deleted. Its data has the Spearfish
+  MVT tiles at z11 AND z12, since MapML.js/MapLibre ask for z11 at map zoom 12
+  and OL for z12 (mapml-test docs/OPEN-ISSUES.md, issue 3).
 - EXPERIMENT (experiments/vector-tiles/pmtiles/ol/): OL twin of the leaflet demo.
   light.mapml/dark.mapml are REMOTE themed layers (`rel=self style`/`rel=style`
   switch the `<map-layer src>`), each linking a MapLibre style JSON
@@ -779,8 +782,8 @@ still live in per-machine repo memory; this section is the committed state.
   the pmtiles archive (`tref="../spearfish.pmtiles"`). spearfish-vectors.json is
   the hand-translated pmtilesRules.js (protomaps-leaflet symbolizers →
   fill/line/circle + a `str1` symbol label; square archsites became a circle —
-  no MapLibre square without a sprite). Viewer pinned zoom=11 (the z11 MVT tiles
-  render 1:1). NOTE: experiment rule/style keying uses `import.meta.url` in the
+  no MapLibre square without a sprite). Viewer starts at zoom 12, like the other
+  ports' (z12 MVT tiles added for OL). NOTE: experiment rule/style keying uses `import.meta.url` in the
   leaflet/ theme .js so it matches on any origin (localhost + maps4html.org);
   the OL side uses relative `href` on the style link (resolved via getBase), so
   no origin hard-coding. Live-server can't serve pmtiles (no HTTP Range) — use a

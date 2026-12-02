@@ -59,21 +59,15 @@ export class TemplatedPMTilesLayer {
       source,
       zIndex: options.zIndex
     });
-    // Constrain display zoom + geographic extent from the extent's derived
-    // bounds, mirroring the raster tile path in map-link.js `_applyTile`. OL's
-    // layer minZoom is exclusive, so subtract 1 to keep the inclusive MapML
-    // minZoom visible.
+    // Constrain display zoom from the extent's derived zoom bounds, mirroring
+    // the raster tile path in map-link.js `_applyTile`. OL's layer minZoom is
+    // exclusive, so subtract 1 to keep the inclusive MapML minZoom visible.
+    // The layer is NOT clipped to `extentBounds`: as in MapML.js, the link's
+    // bounds only decide whether it is in view (`isVisible`), and whole tiles
+    // are drawn.
     if (this.zoomBounds) {
       layer.setMinZoom(this.zoomBounds.minZoom - 1);
       layer.setMaxZoom(this.zoomBounds.maxZoom);
-    }
-    if (this.extentBounds) {
-      layer.setExtent([
-        this.extentBounds.min.x,
-        this.extentBounds.min.y,
-        this.extentBounds.max.x,
-        this.extentBounds.max.y
-      ]);
     }
     this._applyGlStyle(layer, options.glStyle);
     this._layer = layer;
