@@ -1620,6 +1620,19 @@ instead of painting a grid over the data. Live example:
   from the map on hover, so arrow keys stopped panning (cross-port
   layers/multipleExtents keyboard test).
 
+## Locate control follows leaflet.locatecontrol's defaults
+- `GeolocationButton` rebuilds MapML.js's plugin on `ol/Geolocation`:
+  each fix while following fits the accuracy circle at most at zoom 16
+  (`_setView`); a pan (`pointerdrag`) or a zoom (`change:resolution`,
+  rebound on `change:view`) that isn't the control's own (`_settingView`)
+  goes to last known; a click stops while the location is on the map and
+  otherwise goes back to it and follows (`clickBehavior` defaults).
+- Listen to the Geolocation's `change`, NOT `change:position`: OL sets
+  `accuracyGeometry` AFTER `position`, so on `change:position` the geometry
+  is the previous fix's (null on the first), and the map never zoomed in.
+- Tests: cross-port mapml-test mapml-viewer/locateButton.test.js (and
+  api/locateApi.test.js); test/locate.test.js was deleted.
+
 ## Suite flakiness is CPU contention, not logic (diagnostic recipe)- On a loaded box (vite dev server + the VS Code Playwright test-server process +
   an IDE) a default 4-worker `npx playwright test` run can fail 30-40 specs.
   DIAGNOSTIC: `grep -c 'expect(received)' <log>` — if it is ZERO and every

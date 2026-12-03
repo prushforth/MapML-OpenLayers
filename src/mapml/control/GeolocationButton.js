@@ -32,6 +32,7 @@ import VectorSource from 'ol/source/Vector.js';
 import Feature from 'ol/Feature.js';
 import { Style, Fill, Stroke } from 'ol/style.js';
 import { transform } from 'ol/proj.js';
+import { containsCoordinate } from 'ol/extent.js';
 
 // FontAwesome `location-arrow` / Material `near_me` paper-airplane arrow — the
 // same silhouette MapML.js (via leaflet.locatecontrol) and MapML-MapLibre use.
@@ -73,12 +74,17 @@ export class GeolocationButton extends Control {
     };
     this._onPosition = () => this._handlePosition();
     this._onError = (error) => this._handleError(error);
-    // A real pointer drag (never our own programmatic recentre) drops FOLLOWING
-    // to BACKGROUND — the OL analog of leaflet.locatecontrol's stop-on-drag.
-    this._onPointerDrag = () => {
-      if (this._state === STATE.FOLLOWING) {
+    // A pan or a zoom that isn't the control's own drops FOLLOWING to
+    // BACKGROUND: leaflet.locatecontrol's default setView 'untilPanOrZoom'
+    // (its dragstart and zoomstart handlers).
+    this._onUserMove = () => {
+      if (this._state === STATE.FOLLOWING && !this._settingView) {
         this._setState(STATE.BACKGROUND);
       }
+    };
+    this._onViewChange = (event) => {
+      event?.oldValue?.un('change:resolution', this._onUserMove);
+      this.getMap()?.getView().on('change:resolution', this._onUserMove);
     };
 
     button.addEventListener('click', this._onClick);
@@ -92,20 +98,31 @@ export class GeolocationButton extends Control {
 
   // --- state machine -----------------------------------------------------
 
+  // leaflet.locatecontrol's default clickBehavior: a click stops tracking
+  // while the location is on the map (following it or not), and goes back to
+  // it, following again, when it is off the map.
   _toggle() {
     if (this._state === STATE.OFF) {
       this._start();
-    } else if (this._state === STATE.BACKGROUND) {
-      this._resumeFollowing();
-    } else {
+    } else if (!this._lastPosition || this._locationInView()) {
       this.stop();
+    } else {
+      this._resumeFollowing();
     }
+  }
+
+  _locationInView() {
+    const map = this.getMap();
+    if (!map) return false;
+    const extent = map.getView().calculateExtent(map.getSize());
+    return containsCoordinate(extent, this._lastPosition);
   }
 
   _start() {
     const map = this.getMap();
     if (!map) return;
-    this._firstFix = true;
+    this._lastPosition = null;
+    this._lastAccuracyGeometry = null;
     this._geolocation = new Geolocation({
       tracking: true,
       projection: map.getView().getProjection(),
@@ -115,9 +132,13 @@ export class GeolocationButton extends Control {
         timeout: 60000
       }
     });
-    this._geolocation.on('change:position', this._onPosition);
+    // 'change' comes after every property of a fix is set; on
+    // 'change:position' the accuracy geometry is still the previous fix's.
+    this._geolocation.on('change', this._onPosition);
     this._geolocation.on('error', this._onError);
-    map.on('pointerdrag', this._onPointerDrag);
+    map.on('pointerdrag', this._onUserMove);
+    map.on('change:view', this._onViewChange);
+    this._onViewChange();
     this._setState(STATE.FOLLOWING);
     // MapML.js focuses the map after start/stop so that the feature index
     // overlay is displayed.
@@ -138,12 +159,14 @@ export class GeolocationButton extends Control {
     const map = this.getMap();
     if (this._geolocation) {
       this._geolocation.setTracking(false);
-      this._geolocation.un('change:position', this._onPosition);
+      this._geolocation.un('change', this._onPosition);
       this._geolocation.un('error', this._onError);
       this._geolocation = null;
     }
     if (map) {
-      map.un('pointerdrag', this._onPointerDrag);
+      map.un('pointerdrag', this._onUserMove);
+      map.un('change:view', this._onViewChange);
+      map.getView().un('change:resolution', this._onUserMove);
     }
     this._removeMarker();
     this._setState(STATE.OFF);
@@ -151,9 +174,26 @@ export class GeolocationButton extends Control {
 
   _resumeFollowing() {
     this._setState(STATE.FOLLOWING);
+    this._setView();
+  }
+
+  // Fit the accuracy circle, at most LOCATE_MAX_ZOOM: leaflet.locatecontrol's
+  // setView (fitBounds with locateOptions.maxZoom). It is not a user zoom.
+  _setView() {
     const map = this.getMap();
-    if (map && this._lastPosition) {
-      map.getView().setCenter(this._lastPosition);
+    if (!map || !this._lastPosition) return;
+    const view = map.getView();
+    this._settingView = true;
+    try {
+      if (this._lastAccuracyGeometry) {
+        view.fit(this._lastAccuracyGeometry.getExtent(), {
+          maxZoom: LOCATE_MAX_ZOOM
+        });
+      } else {
+        view.setCenter(this._lastPosition);
+      }
+    } finally {
+      this._settingView = false;
     }
   }
 
@@ -171,19 +211,12 @@ export class GeolocationButton extends Control {
     if (!map || !position) return;
     this._lastPosition = position;
     const accuracyGeometry = this._geolocation.getAccuracyGeometry();
+    this._lastAccuracyGeometry = accuracyGeometry;
     this._renderMarker(position, accuracyGeometry);
 
     if (this._state === STATE.FOLLOWING) {
-      const view = map.getView();
-      if (this._firstFix && accuracyGeometry) {
-        // Fit the accuracy circle, capped at LOCATE_MAX_ZOOM — the OL analog of
-        // Leaflet locate()'s setView(bounds, maxZoom).
-        view.fit(accuracyGeometry.getExtent(), { maxZoom: LOCATE_MAX_ZOOM });
-      } else {
-        view.setCenter(position);
-      }
+      this._setView();
     }
-    this._firstFix = false;
 
     // Dispatch maplocationfound with EPSG:4326 lat/lng (like Leaflet's event).
     const [lon, lat] = transform(
