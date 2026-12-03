@@ -658,11 +658,32 @@ export const MapmlViewerMixin = (Base) =>
       event.dataTransfer.dropEffect = 'copy';
     }
 
+    // Ctrl+V pastes the clipboard as the map menu's Paste does. Ported from
+    // MapML.js mapml-viewer.js _setUpEvents; a key in a text field (the
+    // search input) is left to that field.
+    _pasteKeydownHandler(e) {
+      if (e.keyCode !== 86 || !e.ctrlKey) return;
+      const target = e.composedPath()[0];
+      if (
+        target?.isContentEditable ||
+        target?.localName === 'input' ||
+        target?.localName === 'textarea'
+      ) {
+        return;
+      }
+      navigator.clipboard
+        .readText()
+        .then((text) => Util._pasteLayer(this, text))
+        .catch(() => {});
+    }
+
     _setUpEvents() {
       this._boundDropHandler = this._dropHandler.bind(this);
       this._boundDragoverHandler = this._dragoverHandler.bind(this);
+      this._boundPasteKeydownHandler = this._pasteKeydownHandler.bind(this);
       this.addEventListener('drop', this._boundDropHandler, false);
       this.addEventListener('dragover', this._boundDragoverHandler, false);
+      this.addEventListener('keydown', this._boundPasteKeydownHandler, false);
     }
 
     _removeEvents() {
@@ -673,6 +694,14 @@ export const MapmlViewerMixin = (Base) =>
       if (this._boundDragoverHandler) {
         this.removeEventListener('dragover', this._boundDragoverHandler, false);
         this._boundDragoverHandler = null;
+      }
+      if (this._boundPasteKeydownHandler) {
+        this.removeEventListener(
+          'keydown',
+          this._boundPasteKeydownHandler,
+          false
+        );
+        this._boundPasteKeydownHandler = null;
       }
     }
 
@@ -1455,6 +1484,41 @@ export const MapmlViewerMixin = (Base) =>
       this._view.setCenter(center);
       this._view.setZoom(zoom);
       this._updateMapCenter();
+    }
+
+    // Fit the map to a longitude/latitude box. Ported from MapML.js
+    // mapml-viewer.js `zoomToExtent`, i.e. Leaflet's `fitBounds`: the deepest
+    // whole zoom level, within the map's zoom range, at which the box's
+    // projected north-west to south-east corners fit in the map, centred on
+    // the middle of its projected south-west and north-east corners.
+    zoomToExtent(west, south, east, north) {
+      if (!this._view || !this._map) return;
+      const projection = this._view.getProjection();
+      const project = (lon, lat) =>
+        transform([+lon, +lat], 'EPSG:4326', projection);
+      const nw = project(west, north);
+      const se = project(east, south);
+      const sw = project(west, south);
+      const ne = project(east, north);
+      const [width, height] = this._map.getSize();
+      const resolution = Math.max(
+        Math.abs(se[0] - nw[0]) / width,
+        Math.abs(nw[1] - se[1]) / height
+      );
+      const minZoom = Math.ceil(this._view.getMinZoom());
+      const maxZoom = Math.floor(this._view.getMaxZoom());
+      let zoom = minZoom;
+      for (let z = minZoom; z <= maxZoom; z++) {
+        if (this._view.getResolutionForZoom(z) >= resolution * (1 - 1e-9)) {
+          zoom = z;
+        }
+      }
+      const [lon, lat] = transform(
+        [(sw[0] + ne[0]) / 2, (sw[1] + ne[1]) / 2],
+        projection,
+        'EPSG:4326'
+      );
+      this.zoomTo(lat, lon, zoom);
     }
 
     // Reflect the map centre/zoom onto the lat/lon/zoom attributes (ported from
