@@ -6,7 +6,7 @@
  *
  * The wrapper keeps `.ol-control` only for OL's absolute corner positioning; its
  * translucent ol.css chrome is reset so only the scale line shows. The inner
- * `.ol-scale-line` (rendered into the wrapper via ScaleLine's `target`) has its
+ * `.ol-scale-line` (the bar's own markup, see ScaleBar.js) has its
  * ol.css absolute bottom-left positioning neutralized so it flows inside the
  * wrapper instead of pinning to the wrapper's own corner.
  *
