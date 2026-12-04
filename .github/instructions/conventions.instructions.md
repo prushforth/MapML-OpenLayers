@@ -416,9 +416,9 @@ still live in per-machine repo memory; this section is the committed state.
 - DEFERRED: `media` attribute on `<map-style>`/`<map-link>` (needs
   `map.matchMedia`, Phase 10/12). `<map-extent>`-child styles: see "Layer-scoped
   styles must reach templated `<map-link>` sub-layers".
-- Tests: map-style.test.js, map-link-stylesheet.test.js, map-link-style.test.js
-  (+ fixtures, `feature-style.css`, style-light/dark `.mapml`). Full suite 134
-  passing, lint clean.
+- Tests: map-style.test.js, map-link-style.test.js (+ fixtures,
+  style-light/dark `.mapml`). map-link-stylesheet.test.js was deleted,
+  superseded by mapml-test core/styleParsing.test.js.
 
 ### Phase 9 — projection negotiation `<map-link rel=alternate projection>` (Path A DONE)
 - `map-layer.selectAlternateOrChangeProjection()` (ported from MapML.js layer.js)
@@ -578,11 +578,10 @@ still live in per-machine repo memory; this section is the committed state.
   (customized built-in) and index.js imports it → same bundle as MapML.js.
   Usage is `<map is="web-map">`; the element is Chromium-only (customized
   built-ins are unsupported in WebKit — fine for the Playwright suite).
-- Tests: test/web-map.test.js (9) + fixture web-map.html, ported from MapML.js
-  test/e2e/api/domApi-web-map.test.js (+ test/e2e/web-map fixtures), asserting
-  native OL state. Playwright CSS locators pierce the OPEN shadow on the child
-  div, so the same `.ol-viewport` / `.mapml-layer-control` selectors as the
-  `<mapml-viewer>` specs work; in-page reads use `el.renderRoot` or
+- Tests: moved to the cross-port suite, mapml-test api/domApi-web-map.test.js
+  and the web-map/ specs; test/web-map.test.js and its fixture were deleted.
+  Playwright CSS locators pierce the OPEN shadow on the child div; in-page
+  reads use `el.renderRoot` or
   `el.querySelector('div.mapml-web-map').shadowRoot`.
 - DEFERRED: `<area>`/`usemap` poster-image integration (the client-side
   image-map story) and web-map's extra Leaflet-event re-dispatch surface
