@@ -1130,6 +1130,18 @@ still live in per-machine repo memory; this section is the committed state.
   level up and not drawn. TemplatedTileLayer `_tileZoom` uses the same
   direction. Any new code choosing a `<map-tile>` zoom must too.
 
+### Image tile links: the extent picks tiles, it never clips them — DONE
+- As MapML.js `TemplatedTileLayer.getTileUrl` (no URL for a cell outside the
+  extent's tilematrix bounds), `_applyTile` wraps the XYZ source's tile URL
+  function so a tile is requested only if
+  `tileGrid.getTileRangeForExtentAndZ(extent, z)` contains it, and that tile
+  is drawn WHOLE. Do NOT set the TileLayer's `extent`: OL clips the drawing to
+  it, which cut the CBMT tiles off at the link's extent and left the bottom
+  of a 600px map blank (cross-port web-map/mapCssNoDomination). Nor shrink the
+  tile grid's extent: `_tileUrl` and OL's `{-y}` invert TMS rows with
+  `getFullTileRange(z)`. With no layer extent, a sub-world link repeats across
+  worlds, as Leaflet's wrapped tiles do.
+
 ### Zoom input `step` on `rel=features` / `rel=image` — DONE
 - MapML.js fetches a features or image link for the STEPPED zoom
   (`floor(zoom/step)*step`): zoom input = that zoom, location inputs = the

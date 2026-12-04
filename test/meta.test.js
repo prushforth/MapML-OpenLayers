@@ -158,17 +158,38 @@ test('tile layer applies derived display-zoom range (OL exclusive min)', async (
   expect(zoom.max).toBe(7);
 });
 
-test('tile layer applies a finite, ordered extent from map-input bounds', async ({
+test('tile layer requests only the tiles its map-input bounds span, unclipped', async ({
   page
 }) => {
-  const extent = await page.$eval('#input-layer map-link[rel=tile]', (link) =>
-    link._layer.getExtent()
-  );
-  expect(Array.isArray(extent)).toBe(true);
-  expect(extent).toHaveLength(4);
-  expect(extent.every((n) => Number.isFinite(n))).toBe(true);
-  expect(extent[2]).toBeGreaterThan(extent[0]);
-  expect(extent[3]).toBeGreaterThan(extent[1]);
+  // As MapML.js's getTileUrl: the bounds pick the tiles, which are drawn
+  // whole, so the layer has no `extent` (OL would clip the drawing to it).
+  const info = await page.$eval('#input-layer map-link[rel=tile]', (link) => {
+    const { min, max } = link.getBounds();
+    const source = link._layer.getSource();
+    const grid = source.getTileGrid();
+    const url = source.getTileUrlFunction();
+    const z = 5;
+    const inside = grid.getTileCoordForCoordAndZ(
+      [(min.x + max.x) / 2, (min.y + max.y) / 2],
+      z
+    );
+    const outside = [z, 0, 0];
+    const [x0, y0, x1, y1] = grid.getTileCoordExtent(outside);
+    return {
+      bounds: [min.x, min.y, max.x, max.y],
+      layerExtent: link._layer.getExtent(),
+      outsideMissesBounds: x1 < min.x || x0 > max.x || y1 < min.y || y0 > max.y,
+      insideUrl: url(inside, 1, source.getProjection()),
+      outsideUrl: url(outside, 1, source.getProjection())
+    };
+  });
+  expect(info.bounds.every((n) => Number.isFinite(n))).toBe(true);
+  expect(info.bounds[2]).toBeGreaterThan(info.bounds[0]);
+  expect(info.bounds[3]).toBeGreaterThan(info.bounds[1]);
+  expect(info.layerExtent).toBeUndefined();
+  expect(info.outsideMissesBounds).toBe(true);
+  expect(info.insideUrl).toMatch(/\/tiles\/5\/\d+\/\d+\.png$/);
+  expect(info.outsideUrl).toBeUndefined();
 });
 
 test('a whole-projection global tile layer leaves its extent unset so it wraps', async ({

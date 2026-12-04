@@ -566,34 +566,28 @@ export class HTMLLinkElement extends HTMLElement {
     }
     const source = new XYZ(sourceOptions);
     const layerOptions = { source };
-    // Constrain display zoom + geographic extent from the extent's derived
-    // bounds, mirroring MapML.js's TemplatedTileLayer (zoomBounds -> GridLayer
-    // min/maxZoom; extentBounds -> visibility). OL's layer minZoom is
-    // exclusive, so subtract 1 to keep the inclusive MapML minZoom visible.
+    // Constrain display zoom from the extent's derived bounds, mirroring
+    // MapML.js's TemplatedTileLayer (zoomBounds -> GridLayer min/maxZoom).
+    // OL's layer minZoom is exclusive, so subtract 1 to keep the inclusive
+    // MapML minZoom visible.
     if (this._templateVars) {
       const zoomBounds = this.getZoomBounds();
-      const extentBounds = this.getBounds();
       layerOptions.minZoom = zoomBounds.minZoom - 1;
       layerOptions.maxZoom = zoomBounds.maxZoom;
-      // A full-world layer on a wrapping (global) projection must NOT be clipped
-      // to one world, or the wrapped tiles can't repeat across worlds (the OL
-      // layer `extent` is a hard, non-wrapping rectangle). Leave `extent`
-      // unset in that case (the tile grid still bounds tiles) so the earth
-      // repeats like Leaflet; otherwise clip to the layer's own bounds.
-      const proj = getProjection(mProj);
-      const [wx0, , wx2] = proj.getExtent();
-      const worldWidth = wx2 - wx0;
-      const spansWorld =
-        extentBounds.min.x <= wx0 + worldWidth * 1e-6 &&
-        extentBounds.max.x >= wx2 - worldWidth * 1e-6;
-      if (!(proj.isGlobal() && spansWorld)) {
-        layerOptions.extent = [
-          extentBounds.min.x,
-          extentBounds.min.y,
-          extentBounds.max.x,
-          extentBounds.max.y
-        ];
-      }
+      // As MapML.js's getTileUrl, a tile is requested only if it overlaps the
+      // link's extent, and then drawn whole. Not the layer `extent`: OL would
+      // clip the drawing to it, cutting off the tiles along its edges. Nor the
+      // tile grid's: TMS rows are inverted with the grid's full tile range.
+      const { min, max } = this.getBounds();
+      const extent = [min.x, min.y, max.x, max.y];
+      const tileUrl = source.getTileUrlFunction();
+      source.setTileUrlFunction((tileCoord, pixelRatio, projection) =>
+        tileGrid
+          .getTileRangeForExtentAndZ(extent, tileCoord[0])
+          .containsXY(tileCoord[1], tileCoord[2])
+          ? tileUrl(tileCoord, pixelRatio, projection)
+          : undefined
+      );
     }
     this._layer = new TileLayer(layerOptions);
     // No explicit zIndex: renders in the extent group's collection order (see
