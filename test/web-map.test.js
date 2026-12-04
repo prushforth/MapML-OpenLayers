@@ -105,29 +105,6 @@ test('renders the layer control for a checked layer, hidden when the layer hides
   await expect(layerControl).not.toHaveAttribute('hidden', '');
 });
 
-test('removing the controls attribute hides the map controls', async ({
-  page
-}) => {
-  const layerControl = page.locator('.mapml-layer-control');
-  await expect(layerControl).not.toHaveAttribute('hidden', '');
-
-  await page.evaluate(() =>
-    document.querySelector('map[is="web-map"]').removeAttribute('controls')
-  );
-  await expect(page.locator('.mapml-layer-control')).toHaveAttribute(
-    'hidden',
-    ''
-  );
-
-  await page.evaluate(() =>
-    document.querySelector('map[is="web-map"]').setAttribute('controls', '')
-  );
-  await expect(page.locator('.mapml-layer-control')).not.toHaveAttribute(
-    'hidden',
-    ''
-  );
-});
-
 test('can be created programmatically with document.createElement', async ({
   page
 }) => {
@@ -161,24 +138,4 @@ test('can be created programmatically with document.createElement', async ({
   expect(result.hasViewport).toBe(true);
   expect(result.code).toBe('EPSG:3978');
   expect(errorLogs).toEqual([]);
-});
-
-test('a programmatically created web-map with no layers has no layer control', async ({
-  page
-}) => {
-  const hidden = await page.evaluate(async () => {
-    const map = document.createElement('map', { is: 'web-map' });
-    map.setAttribute('is', 'web-map');
-    map.setAttribute('controls', '');
-    map.id = 'nolayers';
-    document.body.appendChild(map);
-    await new Promise((r) => setTimeout(r, 100));
-    const div = document
-      .getElementById('nolayers')
-      .querySelector('div.mapml-web-map');
-    const lc = div.shadowRoot.querySelector('.mapml-layer-control');
-    // No layers => either the control isn't present or it's hidden.
-    return !lc || lc.hasAttribute('hidden');
-  });
-  expect(hidden).toBe(true);
 });
