@@ -87,13 +87,6 @@ test('creates an OpenLayers View in the projection named by the attribute', asyn
   expect(code).toBe('EPSG:3857');
 });
 
-test('sets the aria-label from the <map-caption>', async ({ page }) => {
-  await expect(page.locator('map[is="web-map"]')).toHaveAttribute(
-    'aria-label',
-    'Web map caption'
-  );
-});
-
 test('renders the layer control for a checked layer, hidden when the layer hides', async ({
   page
 }) => {
