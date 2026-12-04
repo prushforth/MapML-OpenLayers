@@ -763,8 +763,10 @@ export const MapmlViewerMixin = (Base) =>
     // overrides this (it sizes the `<map>` element itself, not the shadow host).
     _createSizeStyle(shadow) {
       const sizeStyle = document.createElement('style');
+      // The size rule stays first: _changeWidth/_changeHeight mutate cssRules[0].
       sizeStyle.textContent =
-        ':host { display: inline-block; contain: layout size; width: 300px; height: 150px; }';
+        ':host { display: inline-block; contain: layout size; width: 300px; height: 150px; border-width: 2px; border-style: inset; }\n' +
+        ':host([frameborder="0"]) { border-width: 0; }';
       this._sizeStyle = sizeStyle;
       shadow.append(sizeStyle);
     }

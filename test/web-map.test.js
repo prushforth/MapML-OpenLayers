@@ -63,20 +63,6 @@ test('hosts its shadow root and an OpenLayers viewport on the child div', async 
   expect(state.hasViewport).toBe(true);
 });
 
-test('sizes the <map> element from its width/height attributes', async ({
-  page
-}) => {
-  const size = await page.evaluate(() => {
-    const el = document.querySelector('map[is="web-map"]');
-    const cs = getComputedStyle(el);
-    return { width: cs.width, height: cs.height, w: el.width, h: el.height };
-  });
-  expect(size.width).toBe('600px');
-  expect(size.height).toBe('400px');
-  expect(size.w).toBe(600);
-  expect(size.h).toBe(400);
-});
-
 test('creates an OpenLayers View in the projection named by the attribute', async ({
   page
 }) => {

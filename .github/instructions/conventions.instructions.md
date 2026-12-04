@@ -43,8 +43,11 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
 
 ## Viewer host sizing (default object size)
 - Ported from MapML.js mapml-viewer.js host CSS: the viewer shadow root has a
-  DEDICATED `<style>` (`this._sizeStyle`) with ONE rule
-  `:host{display:inline-block; contain:layout size; width:300px; height:150px}`.
+  DEDICATED `<style>` (`this._sizeStyle`) whose FIRST rule is
+  `:host{display:inline-block; contain:layout size; width:300px; height:150px;
+  border-width:2px; border-style:inset}`, followed by
+  `:host([frameborder="0"]){border-width:0}` (the iframe-like default border,
+  as MapML.js; cross-port mapml-viewer/mapml-viewerHeightAndWidthAttributes).
   It's separate from the big joined shadow `<style>` so `_changeWidth`/
   `_changeHeight` can mutate `this._sizeStyle.sheet.cssRules[0].style` (the OL
   analog of MapML.js poking `styleSheets[0].cssRules[0]`; MapML.js's
