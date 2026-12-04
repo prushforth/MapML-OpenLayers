@@ -171,6 +171,7 @@ export class HTMLLayerElement extends HTMLElement {
       }
     } else if (name === 'checked') {
       this._layerGroup?.setVisible(this.checked);
+      if (!this.checked) this._viewer?._featureInteraction?.closePopupIn(this);
       if (this._layerControlCheckbox) {
         this._layerControlCheckbox.checked = this.checked;
       }
@@ -481,6 +482,7 @@ export class HTMLLayerElement extends HTMLElement {
   // `_onRemove`.
   _onRemove() {
     this._contentGeneration = (this._contentGeneration ?? 0) + 1;
+    this._viewer?._featureInteraction?.closePopupIn(this);
     if (this._layerGroup && this._viewer?.map) {
       this._viewer.map.removeLayer(this._layerGroup);
     }

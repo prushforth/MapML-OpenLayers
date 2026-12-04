@@ -142,6 +142,14 @@ export class FeatureIndex {
     return caption ? caption.textContent : this._viewer.locale.dfFeatureCaption;
   }
 
+  // Only a feature with a popup or a link is a stop (MapML.js geometry.js
+  // `updateInteraction` indexes `onEachFeature || link`).
+  _isStop(olFeature, featureEl) {
+    return Boolean(
+      olFeature._featureLink || featureEl.querySelector('map-properties')
+    );
+  }
+
   _createProxy(featureEl, segment) {
     const proxy = document.createElement('button');
     proxy.type = 'button';
@@ -218,7 +226,8 @@ export class FeatureIndex {
           _dist: dx * dx + dy * dy
         });
       };
-      add(olFeature.getGeometry(), null);
+      if (this._isStop(olFeature, featureEl))
+        add(olFeature.getGeometry(), null);
       // A sub-part (a <map-span>/<map-a> run inside <map-coordinates>, or a
       // <map-a>-wrapped collection member) is its own focus stop when it
       // carries a tabindex, authored or synthesized for a link (MapML.js
@@ -379,7 +388,13 @@ export class FeatureIndex {
     const entry = this._collectFeatures().find(
       (f) => f.featureEl === featureEl
     );
-    if (!entry || zoom < featureEl.min || zoom > featureEl.max) return false;
+    if (
+      !entry ||
+      !this._isStop(entry.olFeature, featureEl) ||
+      zoom < featureEl.min ||
+      zoom > featureEl.max
+    )
+      return false;
     let proxy = this._proxies.get(featureEl);
     if (!proxy) {
       proxy = this._createProxy(featureEl, null);

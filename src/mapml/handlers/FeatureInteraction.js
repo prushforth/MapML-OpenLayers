@@ -285,6 +285,13 @@ export class FeatureInteraction {
     return this._openFeatureEl === featureEl;
   }
 
+  // Close the popup of a feature of `layerEl`, which is being unchecked or
+  // removed: Leaflet closes the popup of a layer it removes from the map.
+  closePopupIn(layerEl) {
+    const featureEl = this._openFeatureEl;
+    if (featureEl && featureEl.getLayerEl?.() === layerEl) this.closePopup();
+  }
+
   // Keys that leave an open popup (MapML.js MapLayer.js `focusFeature`):
   // Escape, Enter on the close button, Tab from the close button (the last
   // stop), and Shift+Tab from the content or its first link (the first

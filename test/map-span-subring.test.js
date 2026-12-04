@@ -90,6 +90,8 @@ test('a plain map-span is neither restyled nor a focus stop', async ({
   // no inline style anywhere on the feature: the layer DEFAULT_STYLE still
   // applies (no per-feature style resolution), exactly as before this slice
   expect(await featureStyles(page, 'plain-room')).toBeNull();
-  await expect(page.getByRole('button', { name: 'Plain' })).toHaveCount(1);
+  // (and, with neither <map-properties> nor a link, the feature isn't a stop
+  // either: MapML.js geometry.js `updateInteraction`)
+  await expect(page.getByRole('button', { name: 'Plain' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'edge' })).toHaveCount(0);
 });

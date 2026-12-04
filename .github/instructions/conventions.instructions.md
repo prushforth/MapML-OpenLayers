@@ -70,7 +70,7 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   full-window map via `mapml-viewer{display:block; height:100vh}` now renders
   300px WIDE (the `:host` rule specifies width, so block auto-width doesn't
   apply). Add an explicit `width:100%` (or a width attr) when a test hovers/
-  clicks by pixel (e.g. feature.html for feature-interaction.test.js). Most
+  clicks by pixel. Most
   centre-of-map tests are robust at 300px so they didn't need it.
 
 ## Shadow-root styles (`*.css.js`)
@@ -100,8 +100,9 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   dead. FIX in `src/mapml-viewer.js`: right after `new Map(...)`, give the
   viewport `tabindex=-1` and on `pointerdown` (excluding `.ol-control` targets)
   call `viewport.focus({preventScroll:true})`. Pointer focus is NOT :focus-visible
-  so it doesn't trip the focus ring. Regression test in `test/feature-index.test.js`
-  ("a pointerdown on the map surface refocuses...").
+  so it doesn't trip the focus ring. Regression test: cross-port mapml-test
+  core/featureIndexOverlayResults.test.js ("After a mouse drag on the map, a
+  number key opens a popup"); test/feature-index.test.js was deleted.
 - OL's FIRST `movestart` (+`moveend`) comes on the map's SECOND frame (when
   tiles arrive, ~250-500ms after `whenLayersReady()`), with nothing moved;
   Leaflet's is synchronous at map creation. LayerControl therefore subscribes
@@ -146,7 +147,9 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
 - Fixed per-corner ANCHOR (mapmlOrder 0) leads each corner for SR predictability:
   top-right=Layer control, bottom-right=Attribution, bottom-left=Scale bar,
   top-left=Fullscreen (under evaluation) else Zoom. Fullscreen-as-top-left-anchor
-  = DE-2 in `DESIGN-EXPERIMENTS.md`. Tab-order test in feature-index.test.js.
+  = DE-2 in `DESIGN-EXPERIMENTS.md`. Tab-order tests: cross-port mapml-test
+  core/featureIndexControl.test.js ("Tab reaches the control in its corner")
+  and core/popupTabNavigation.test.js.
 
 ## Focus-ring rendering (whole-map + features + controls) — one owned colour
 - ALL focus rings share `--mapml-focus-ring-color: #e59700` (ochre), defined on
@@ -276,6 +279,9 @@ still live in per-machine repo memory; this section is the committed state.
   re-dispatch cancelable `click` on the `<map-feature>`, then toggle a properties
   popup if `<map-properties>` present and not preventDefault'd.
   `ol/Feature._featureEl` links canvas feature → element.
+  A feature's popup closes when its `<map-layer>` is unchecked or removed
+  (`FeatureInteraction.closePopupIn(layerEl)`, from map-layer's `checked`
+  branch and `_onRemove`; Leaflet closes a removed layer's popup).
 - Slice 3 (a11y): `FeatureIndex.js` builds a DOM overlay of 1×1 focusable
   `<button.mapml-feature-focus-proxy>` per in-view feature (nearest-to-centre gets
   tabindex 0). Arrows nav with wrap; Enter/Space → `featureEl.click()`; Escape →
@@ -290,7 +296,13 @@ still live in per-machine repo memory; this section is the committed state.
   tabindex -1 proxy, dropped at the next refresh; outside its zoom range or in
   a hidden layer it is a no-op. blur() only acts while the proxy holds
   `viewer.shadowRoot.activeElement`, then returns focus via `viewer.focus()`.
-  Tests in feature-a11y.test.js. See also "`<map-feature>` events" below.
+  Tests: cross-port mapml-test core/mapFeature.test.js and
+  core/featureNavigation.test.js (feature-a11y.test.js was deleted). See also
+  "`<map-feature>` events" below.
+- Only a feature with `<map-properties>` or a link is a stop
+  (`FeatureIndex._isStop`, MapML.js geometry.js `updateInteraction`); an
+  inert feature has no proxy and so isn't listed by the feature index overlay
+  either. Cross-port layers/featureLayer.test.js.
 - `FeatureIndex._refresh` computes in-view membership + centre distance in MAP
   (PCRS/view) COORDINATES, mirroring MapML.js FeatureIndex (`_mapPCRSBounds` +
   centre distance): `view.calculateExtent(size)` + `ol/extent.containsCoordinate`
@@ -357,7 +369,8 @@ still live in per-machine repo memory; this section is the committed state.
   (`map-style`/`rel=stylesheet`/`rel=style` DONE — see Phase 9 below.)
 - FLAKE NOTE: full single-worker suite intermittently fails 3 timing-sensitive
   moveend specs (context-menu "Back is enabled after a move", history "reload()
-  collapses", feature-a11y "ArrowDown distance order"); all pass in isolation /
+  collapses", the since-deleted feature-a11y "ArrowDown distance order"); all
+  pass in isolation /
   with parallel workers. Pre-existing.
 
 ### Phase 9 — styles (DONE): map-style, rel=stylesheet, rel=style/self style
@@ -471,12 +484,11 @@ still live in per-machine repo memory; this section is the committed state.
   `mapmlOrder`, SKIPS hidden controls and assigns an accumulated `top`, so the
   gap left by an excluded control collapses (zoom bar 80px, single buttons 40px,
   8px gap).
-- Tab-order test: feature-index.test.js "the tab order is host -> one feature ->
-  controls in corner order" expects 10 control elements (top-left×4,
-  top-right×3, bottom-left, bottom-right×2 — EVERY control exists, see below)
-  and walks the real Tab sequence asserting each stop's corner is non-decreasing
-  in CONTROL_CORNER_ORDER (robust to localized labels / native-zoom's 2 buttons,
-  and to hidden controls, which are not focusable).
+- Tab-order test (was feature-index.test.js, now cross-port mapml-test
+  core/featureIndexControl.test.js "Tab reaches the control in its corner"):
+  walks the real Tab sequence asserting each stop's corner (from where it is
+  on the map) is non-decreasing (robust to localized labels / native-zoom's 2
+  buttons, and to hidden controls, which are not focusable).
 
 ## The map's zoom range is its layers' (MapML.js `setMapMinAndMaxZoom`)
 - Ported 1:1: `_createMap` waits for `whenLayersReady()`, then
@@ -934,8 +946,8 @@ still live in per-machine repo memory; this section is the committed state.
   three implementations (OL differs in the 10th significant digit because it
   goes through the rounded resolutions table).
 - FIXTURE COROLLARY: any test asserting a layer's extent must account for the
-  padding of its point features (feature.test.js "layer.extent unions feature
-  bounds" moved from lon -100..40/lat -40..50 to -120..40 / -40..68.61).
+  padding of its point features (now cross-port
+  elements/map-feature/map-feature-extent.test.js).
 
 ### Per-zoom feature RENDERING pruning (`_validateRendering`) — DONE
 - MISSING-PORT BUG: `disabled` (a layer-control STYLE) and `rendered` are two
@@ -967,9 +979,9 @@ still live in per-machine repo memory; this section is the committed state.
   `map-feature`'s min/max getters already fold `map-meta name=zoom` into), so
   per-feature granularity works: at z19 on the inline experiment only the
   `max=22` lake renders while the `max=18` features drop out.
-- Test: feature.test.js "a feature out of its zoom range stops rendering"
-  (`#pcrs-layer`, `min=1 max=8`): at z10 `getSource().getFeatures().length === 0`
-  while `_features.length === 1`; restored at z4.
+- Test: cross-port mapml-test elements/map-feature/map-feature-rendering.test.js
+  "A feature outside its min and max zoom is not drawn" (pixels and focus
+  stop); test/feature.test.js was deleted.
 
 ### Live Projection Switch (Path B) — DONE
 - Setting the viewer `projection` attribute now RE-RENDERS the OL map in the new
