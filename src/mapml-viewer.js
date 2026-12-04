@@ -604,7 +604,39 @@ export const MapmlViewerMixin = (Base) =>
       // (ported from MapML.js mapml-viewer.js connectedCallback's trailing
       // _toggleStatic()).
       this._toggleStatic();
+      this._observeMapCaption();
       this._resolveReady(this._map);
+    }
+
+    // Ported from MapML.js mapml-viewer.js connectedCallback: once the first
+    // <map-caption> has named the map (map-caption.js), the name goes when
+    // that caption is no longer the first, e.g. removed. An author's
+    // aria-label is left alone. MapML.js runs this from a promise
+    // continuation, after the captions' own setTimeout(0) are queued; the
+    // microtask keeps that order, since _connect can run synchronously
+    // before <map-caption> is defined.
+    _observeMapCaption() {
+      let mapcaption = this.querySelector('map-caption');
+      if (mapcaption === null) {
+        return;
+      }
+      Promise.resolve().then(() =>
+        setTimeout(() => {
+          if (!this._map) {
+            return;
+          }
+          let ariaupdate = this.getAttribute('aria-label');
+          if (ariaupdate === mapcaption.innerHTML) {
+            this.mapCaptionObserver = new MutationObserver(() => {
+              let mapcaptionupdate = this.querySelector('map-caption');
+              if (mapcaptionupdate !== mapcaption) {
+                this.removeAttribute('aria-label');
+              }
+            });
+            this.mapCaptionObserver.observe(this, { childList: true });
+          }
+        }, 0)
+      );
     }
 
     disconnectedCallback() {
@@ -633,6 +665,8 @@ export const MapmlViewerMixin = (Base) =>
         this._debug = null;
         this._history?.disable();
         this._history = null;
+        this.mapCaptionObserver?.disconnect();
+        this.mapCaptionObserver = null;
         this._map.setTarget(null);
         this._map = null;
         // Ported from MapML.js mapml-viewer.js disconnectedCallback: emptying
