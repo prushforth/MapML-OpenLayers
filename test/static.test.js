@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * The `controlslist="static"` lock button, and how a static map's zoom
- * buttons look. Ports MapML.js `staticControl.test.js`: the opt-in top-right
- * lock button toggles `static` and reflects the state via `aria-pressed`.
+ * How a static map's zoom buttons look. The static attribute and the
+ * `controlslist="static"` control are tested in mapml-test's
+ * test/e2e/mapml-viewer/staticAttribute.test.js and staticControl.test.js.
  */
 const FIXTURE = '/test/fixtures/static.html';
 
@@ -11,16 +11,6 @@ async function gotoFixture(page) {
   await page.goto(FIXTURE, { waitUntil: 'load' });
   await page.waitForFunction(() =>
     Boolean(document.querySelector('mapml-viewer')?.map)
-  );
-}
-
-function interactionsActive(page) {
-  return page.evaluate(() =>
-    document
-      .querySelector('mapml-viewer')
-      .map.getInteractions()
-      .getArray()
-      .map((i) => i.getActive())
   );
 }
 
@@ -63,108 +53,4 @@ test('a static map greys its zoom buttons out', async ({ page }) => {
     ['false', 'rgb(51, 51, 51)', 'rgb(255, 255, 255)'],
     ['false', 'rgb(51, 51, 51)', 'rgb(255, 255, 255)']
   ]);
-});
-
-test('the static button shows with the token and hides without it', async ({
-  page
-}) => {
-  const hidden = () =>
-    page.evaluate(
-      () =>
-        document
-          .querySelector('mapml-viewer')
-          .shadowRoot.querySelector('.mapml-static-button')?.hidden
-    );
-  expect(await hidden()).toBe(false);
-
-  await page.evaluate(
-    () => (document.querySelector('mapml-viewer').controlsList = '')
-  );
-  expect(await hidden()).toBe(true);
-});
-
-test('clicking the button toggles the static attribute and interaction', async ({
-  page
-}) => {
-  const button = page
-    .locator('mapml-viewer')
-    .locator('.mapml-static-button button');
-
-  expect(
-    await page.evaluate(() =>
-      document.querySelector('mapml-viewer').hasAttribute('static')
-    )
-  ).toBe(false);
-
-  await button.click();
-
-  expect(
-    await page.evaluate(() =>
-      document.querySelector('mapml-viewer').hasAttribute('static')
-    )
-  ).toBe(true);
-  expect((await interactionsActive(page)).every((a) => a === false)).toBe(true);
-  expect(await button.getAttribute('aria-pressed')).toBe('true');
-
-  await button.click();
-
-  expect(
-    await page.evaluate(() =>
-      document.querySelector('mapml-viewer').hasAttribute('static')
-    )
-  ).toBe(false);
-  expect((await interactionsActive(page)).every((a) => a === true)).toBe(true);
-  expect(await button.getAttribute('aria-pressed')).toBe('false');
-});
-
-test('the button pressed state reflects programmatic attribute changes', async ({
-  page
-}) => {
-  const button = page
-    .locator('mapml-viewer')
-    .locator('.mapml-static-button button');
-  expect(await button.getAttribute('aria-pressed')).toBe('false');
-
-  await page.evaluate(
-    () => (document.querySelector('mapml-viewer').static = true)
-  );
-  expect(await button.getAttribute('aria-pressed')).toBe('true');
-
-  await page.evaluate(
-    () => (document.querySelector('mapml-viewer').static = false)
-  );
-  expect(await button.getAttribute('aria-pressed')).toBe('false');
-});
-
-test('static stacks above feature-index without overlap when both are enabled', async ({
-  page
-}) => {
-  // Order matches MapML-MapLibre's top-right stack: layer control, static,
-  // feature-index. Cross-port tests can rely on this relative order.
-  await page.evaluate(
-    () =>
-      (document.querySelector('mapml-viewer').controlsList =
-        'static featureindex')
-  );
-
-  const boxes = await page.evaluate(() => {
-    const shadow = document.querySelector('mapml-viewer').shadowRoot;
-    const rect = (sel) => {
-      const el = shadow.querySelector(sel);
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom };
-    };
-    return {
-      layer: rect('.mapml-layer-control'),
-      static: rect('.mapml-static-button'),
-      index: rect('.mapml-feature-index-button')
-    };
-  });
-
-  // Vertical order: layer control, then static, then feature-index.
-  expect(boxes.layer.top).toBeLessThan(boxes.static.top);
-  expect(boxes.static.top).toBeLessThan(boxes.index.top);
-  // No overlap between the stacked controls.
-  expect(boxes.static.top).toBeGreaterThanOrEqual(boxes.layer.bottom - 0.5);
-  expect(boxes.index.top).toBeGreaterThanOrEqual(boxes.static.bottom - 0.5);
 });
