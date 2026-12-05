@@ -142,14 +142,6 @@ export class FeatureIndex {
     return caption ? caption.textContent : this._viewer.locale.dfFeatureCaption;
   }
 
-  // Only a feature with a popup or a link is a stop (MapML.js geometry.js
-  // `updateInteraction` indexes `onEachFeature || link`).
-  _isStop(olFeature, featureEl) {
-    return Boolean(
-      olFeature._featureLink || featureEl.querySelector('map-properties')
-    );
-  }
-
   _createProxy(featureEl, segment) {
     const proxy = document.createElement('button');
     proxy.type = 'button';
@@ -174,9 +166,18 @@ export class FeatureIndex {
   // A <map-a>-wrapped feature or sub-ring is a hyperlink, not a button: expose
   // it as such (MapML.js geometry.js sets role="link" on the feature's SVG
   // group, and path.js adds the link handler to a linked sub-ring's path).
+  // A feature with neither a link nor a popup is still a stop (MapML.js
+  // geometry.js `updateInteraction` indexes every feature, `onEachFeature`
+  // being always set), whose `<g>` has an aria-label and no role, which
+  // Chromium exposes as a group.
   _applyProxyRole(proxy, entry) {
     if (this._entryLink(entry)) {
       proxy.setAttribute('role', 'link');
+    } else if (
+      !entry.segment &&
+      !entry.featureEl.querySelector('map-properties')
+    ) {
+      proxy.setAttribute('role', 'group');
     } else {
       proxy.removeAttribute('role');
     }
@@ -226,8 +227,7 @@ export class FeatureIndex {
           _dist: dx * dx + dy * dy
         });
       };
-      if (this._isStop(olFeature, featureEl))
-        add(olFeature.getGeometry(), null);
+      add(olFeature.getGeometry(), null);
       // A sub-part (a <map-span>/<map-a> run inside <map-coordinates>, or a
       // <map-a>-wrapped collection member) is its own focus stop when it
       // carries a tabindex, authored or synthesized for a link (MapML.js
@@ -388,13 +388,7 @@ export class FeatureIndex {
     const entry = this._collectFeatures().find(
       (f) => f.featureEl === featureEl
     );
-    if (
-      !entry ||
-      !this._isStop(entry.olFeature, featureEl) ||
-      zoom < featureEl.min ||
-      zoom > featureEl.max
-    )
-      return false;
+    if (!entry || zoom < featureEl.min || zoom > featureEl.max) return false;
     let proxy = this._proxies.get(featureEl);
     if (!proxy) {
       proxy = this._createProxy(featureEl, null);

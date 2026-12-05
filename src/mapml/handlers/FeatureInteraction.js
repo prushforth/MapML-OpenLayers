@@ -18,16 +18,9 @@
  * feature index) belongs with the deferred a11y focus-proxy overlay slice.
  */
 import Overlay from 'ol/Overlay.js';
-import Style from 'ol/style/Style.js';
-import Stroke from 'ol/style/Stroke.js';
-import CircleStyle from 'ol/style/Circle.js';
 import { Util } from '../utils/Util.js';
 import { subParts } from '../features/parseGeometry.js';
-
-// Visited-link recolour (MapML.js path.js sets stroke #6c00a2 + class
-// map-a-visited on the SVG path; OL has no per-feature DOM so we restyle the
-// ol/Feature instead).
-const VISITED_COLOR = '#6c00a2';
+import { VISITED_COLOR } from '../layers/MapFeatureLayer.js';
 
 // Pixel radius within which a pointer counts as being on a sub-ring.
 const SUB_RING_TOLERANCE = 8;
@@ -254,15 +247,12 @@ export class FeatureInteraction {
     if (segment) {
       this._markSubRingVisited(feature, segment);
     } else {
-      feature.setStyle(
-        new Style({
-          stroke: new Stroke({ color: VISITED_COLOR, width: 3 }),
-          image: new CircleStyle({
-            radius: 6,
-            stroke: new Stroke({ color: VISITED_COLOR, width: 3 })
-          })
-        })
-      );
+      // the feature's style probe takes the visited colour (MapML.js path.js)
+      const layer = featureEl?._featureLayer;
+      if (layer?._applyStyle) {
+        layer._applyStyle(feature);
+        layer.changed();
+      }
     }
     Util._handleLink(link, this._viewer, featureEl.getLayerEl());
   }

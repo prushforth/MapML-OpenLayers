@@ -299,10 +299,14 @@ still live in per-machine repo memory; this section is the committed state.
   Tests: cross-port mapml-test core/mapFeature.test.js and
   core/featureNavigation.test.js (feature-a11y.test.js was deleted). See also
   "`<map-feature>` events" below.
-- Only a feature with `<map-properties>` or a link is a stop
-  (`FeatureIndex._isStop`, MapML.js geometry.js `updateInteraction`); an
-  inert feature has no proxy and so isn't listed by the feature index overlay
-  either. Cross-port layers/featureLayer.test.js.
+- EVERY drawn feature is a stop, as in MapML.js (geometry.js
+  `updateInteraction` indexes `onEachFeature || link`, and map-feature.js
+  ALWAYS sets `onEachFeature`). `_applyProxyRole`: a link when linked, a
+  button (the `<button>` itself) with `<map-properties>`, else
+  `role="group"` (MapML.js's `<g aria-label>` has no role). Batch 1 had taken
+  inert features out (an `_isStop` gate), misreading geometry.js:28 (pointer
+  interactivity) for the index rule; batch 2 put them back. Cross-port
+  layers/featureLayer.test.js.
 - `FeatureIndex._refresh` computes in-view membership + centre distance in MAP
   (PCRS/view) COORDINATES, mirroring MapML.js FeatureIndex (`_mapPCRSBounds` +
   centre distance): `view.calculateExtent(size)` + `ol/extent.containsCoordinate`
@@ -684,14 +688,21 @@ still live in per-machine repo memory; this section is the committed state.
   exposed `M.Util = Util` in GlobalM.js.
 - Click routing (both FeatureInteraction._onSingleClick and map-feature.click()):
   dispatch cancelable `click`, then if `_featureLink` && !defaultPrevented ->
-  link.visited=true + recolour ol/Feature purple + Util._handleLink, RETURN (no
-  popup). Links and popups are mutually exclusive (MapML.js role=link vs
+  `FeatureInteraction.activateLink` (link.visited=true, re-resolve the style,
+  Util._handleLink), RETURN (no popup). Links and popups are mutually exclusive (MapML.js role=link vs
   role=button). Hover shows `.mapml-link-preview > p` toast (resolved href)
   INSTEAD of the caption tooltip for link features; CSS ported 1:1 from mapml.css
   into featureInteraction.css.js, toast in map.getViewport() toggled via `hidden`.
-- Tests: map-a.test.js (5) + map-a.html fixture (OSMTILE gcrs: link-html
-  [text/html _blank+props], link-pan [#6,-63,46 hash-pan], link-poly, plain).
-  Full suite 188 passing, lint clean.
+- LINK COLOURS (cross-port CONTRACT "Link colours"): a linked feature's style
+  probe gets MapML.js's link presentation attributes in `_ensureProbe`
+  (`stroke` `#0000EE`, `#6c00a2` once `link.visited`, 1px, opaque, solid;
+  classes `map-a`/`map-a-visited`), so author CSS still wins, and
+  `_isStyled` is true for any `_featureLink` (no DEFAULT_STYLE). Following a
+  link just re-resolves the style (`activateLink` -> `_applyStyle`).
+- Tests: moved to the cross-port suite, mapml-test core/featureLinks.test.js
+  (pointer and link colours on featureLinksPointer*.html),
+  elements/map-a/map-a-api.test.js and core/linkTypes.test.js;
+  test/map-a.test.js and its fixture were deleted.
 - DEFERRED: `_parent` projection-change traversal (untested here). Inline
   sub-ring `<map-a>` INSIDE `<map-coordinates>` + tabindex is DONE — see the
   `<map-a>` section further down.
@@ -1326,9 +1337,9 @@ instead of painting a grid over the data. Live example:
 - Enter/Space on an UNLINKED sub-ring proxy intentionally does nothing
   (`activateLink` no-ops without a link) — upstream's non-link sub path is not
   `leaflet-interactive` and its group's `_handleFocus` ignores keyCode 13.
-- No upstream test exists for this (upstream renders real SVG so it can't
-  regress); `test/map-span-subring.test.js` + fixture own it, and the fixture
-  reproduces the sportsplex door markup.
+- Tests: moved to the cross-port suite, mapml-test core/mapSpan.test.js
+  (#styled: an inline-styled, focusable span; #plain);
+  test/map-span-subring.test.js and its fixture were deleted.
 
 ## `<map-a>` — feature links, remote/templated parity, sub-rings — DONE
 - `map-a-inline-or-remote-templated`: a `<map-a href>` wrapping a
@@ -1374,9 +1385,10 @@ instead of painting a grid over the data. Live example:
   not the whole feature. `getInboundEntries` (the reticle overlay) and
   `focusFeature`/`blurFeature`/`previousFeature`/`nextFeature` filter
   `!e.segment` — sub-rings are focus stops only, as upstream.
-- Tests: `test/map-a-subring.test.js` (5) + `test/fixtures/map-a-subring.html`
-  (a polygon closing with a `<map-a>` corner, and a whole-geometry-linked
-  polygon whose west edge is a `<map-a>` run — so link precedence is covered).
+- Tests: moved to the cross-port suite, mapml-test core/featureLinks.test.js
+  (sub-part stops named and exposed as links, a linked run inside a linked
+  line hovered, clicked and followed); test/map-a-subring.test.js and its
+  fixture were deleted.
 
 ## `<map-link rel="legend">` — DONE
 - Upstream splits one function two ways: `MapLayer._initialize` →

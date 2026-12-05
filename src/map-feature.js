@@ -358,8 +358,14 @@ export class HTMLFeatureElement extends HTMLElement {
     // A <map-a>-wrapped feature is a hyperlink: traverse instead of popping up.
     const link = this._olFeature?._featureLink;
     if (link) {
-      link.visited = true;
-      Util._handleLink(link, this._viewer, this.getLayerEl());
+      const featureInteraction = this._viewer?._featureInteraction;
+      if (featureInteraction) {
+        // marks it visited (drawn in the visited colour) and follows it
+        featureInteraction.activateLink(this._olFeature);
+      } else {
+        link.visited = true;
+        Util._handleLink(link, this._viewer, this.getLayerEl());
+      }
       return;
     }
     const featureInteraction = this._viewer?._featureInteraction;

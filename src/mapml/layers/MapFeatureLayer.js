@@ -63,6 +63,10 @@ function featureStyleClass(featureEl) {
   return cls || featureEl?.getAttribute('class') || null;
 }
 
+// MapML.js's link colours (featureRenderer.js, path.js).
+export const LINK_COLOR = '#0000EE';
+export const VISITED_COLOR = '#6c00a2';
+
 // MapML.js default feature style (src/mapml/features/path.js defaults):
 // #3388ff stroke, translucent fill, radius-6 point markers.
 const DEFAULT_STYLE = new Style({
@@ -165,6 +169,20 @@ export class MapFeatureLayer extends VectorLayer {
     else olFeature._probe.removeAttribute('class');
     if (id) olFeature._probe.setAttribute('id', id);
     else olFeature._probe.removeAttribute('id');
+    // A linked feature is drawn as MapML.js draws its path (featureRenderer
+    // `_updatePathStyle`, path.js `attachLinkHandler`): a solid 1px #0000EE
+    // stroke, #6c00a2 once followed, as presentation attributes, so the
+    // author's CSS still wins.
+    const link = olFeature._featureLink;
+    if (link) {
+      const probe = olFeature._probe;
+      probe.setAttribute('stroke', link.visited ? VISITED_COLOR : LINK_COLOR);
+      probe.setAttribute('stroke-opacity', '1');
+      probe.setAttribute('stroke-width', '1px');
+      probe.setAttribute('stroke-dasharray', 'none');
+      probe.classList.add('map-a');
+      probe.classList.toggle('map-a-visited', !!link.visited);
+    }
     // A span-split boundary (tile-clip runs) needs one probe per <map-span>
     // run, carrying that span's class so `.bbox { display:none }` resolves.
     if (olFeature._spanOutline) {
@@ -213,7 +231,11 @@ export class MapFeatureLayer extends VectorLayer {
   // Whether a feature's style has to be resolved from its probe(s): once the
   // layer has author CSS, or when a sub-part carries an inline `style`.
   _isStyled(olFeature) {
-    return this._hasAuthorStyles || olFeature._inlineStyled === true;
+    return (
+      this._hasAuthorStyles ||
+      olFeature._inlineStyled === true ||
+      !!olFeature._featureLink
+    );
   }
 
   // Re-resolve every styled feature's ol/style from its probe's computed style.
