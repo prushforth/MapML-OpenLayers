@@ -122,7 +122,7 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
 - MapKeyboard pans 80px per arrow, Shift x3, Ctrl /5 (MapML.js
   handlers/keyboard.js + Leaflet panDelta). Cross-port specs that pan with the
   keyboard (feature index results, history) depend on landing where MapML.js
-  lands.
+  lands; core/kbdAttribution checks the Shift and Ctrl steps.
 - MapKeyboard zoom targets `view.getConstrainedZoom(round(zoom) + delta)` and
   does nothing at the limit (MapML.js's #550 guard). `view.animate({zoom})`
   only SOFT-clamps: with a layer min zoom of 2, Minus settled at 1.89 (zoom
@@ -130,7 +130,7 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   clamp the same way. Cross-port core/history.test.js covers it.
 
 ## Control tab order (accessibility)
-- Full tab order: viewer host (whole-map focus ring, `:host(:focus-within)`) →
+- Full tab order: viewer host (whole-map focus ring, `.mapml-outline`) →
   features (ONE tab stop; arrow keys move between features) → controls in spatial
   corner order top-left → top-right → bottom-left → bottom-right.
 - Viewer host also gets `role="application"` (matches MapML.js); accessible name
@@ -164,18 +164,29 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   that UA ochre (`AccentColor`=black, `Highlight`/`SelectedItem`=blue here). So to
   match everything without the prefix we own the colour and override the controls
   (old `outline: revert` → `2px solid var(--mapml-focus-ring-color)`).
-- Whole-map ring: `:host(:focus-within) .ol-viewport::after { content:'';
-  position:absolute; inset:0; pointer-events:none;
-  outline:2px solid var(--mapml-focus-ring-color); outline-offset:-3px }`. MUST be
-  ::after on the TOP-most map child (`.ol-viewport`): an inset outline on
-  `.mapml-container` paints UNDER the tile canvas (invisible), and an OUTSET
-  outline is clipped by `:host{contain:content}` paint containment.
+- Whole-map ring = MapML.js's `.mapml-outline` (Crosshair.js
+  `_addOrRemoveMapOutline`): a div appended LAST to `.ol-viewport` (above the
+  tile canvas), `inset:0; outline:2px solid var(--mapml-focus-ring-color);
+  outline-offset:-3px` (crosshair.css.js), toggled `hidden` by
+  `Crosshair._render`. An inset outline on `.mapml-container` paints UNDER the
+  canvas (invisible); an outset one is clipped by containment.
+- WHEN it shows (cross-port CONTRACT "Map focus ring", mapml-test
+  core/mapFocusRing): the map ITSELF has focus (`_mapFocusTarget()`: host or
+  viewport, not a feature/control/popup; works for web-map, whose focus rests on
+  the `<map>`), AND either the last key event was on the map (`_outlined`, =
+  MapML.js `isFocused` from `_isMapFocused`) or the focus target is
+  `:focus-visible` with no mouse press on the map since the last keydown
+  (`_outlineSuppressed`, = Leaflet's `DomUtil.preventOutline`; set by the
+  viewport's pointerdown, cleared by a window keydown). MapML.js really shows
+  two rings (the UA outline on Leaflet's container + `.mapml-outline`); the port
+  draws one for both. It used to be `:host(:focus-within) .ol-viewport::after`:
+  lit while a feature/control had focus and after a mouse press, and never on a
+  web-map. `.ol-viewport:focus{outline:none}` hides the UA outline the
+  pointerdown focus would otherwise draw.
 - Focus target facts (verified): host has tabindex=0, shadowRoot.delegatesFocus
   =false. First real Tab into the viewer rests focus ON the host itself
   (`:host(:focus-visible)` true, no descendant focused) = the whole-map focus
-  state; the NEXT Tab moves to a feature proxy, then controls. The map ring uses
-  `:focus-within` (not `:focus-visible`) so it also stays lit while an inner
-  feature/control is focused — intentional.
+  state; the NEXT Tab moves to a feature proxy, then controls.
 - Feature ring (`.mapml-feature-focus-ring`): a positioned div, shown via JS
   (`focusRing.style.display='block'` in FeatureIndex.js `_onFocusIn`); reads
   `outline: 2px solid var(--mapml-focus-ring-color)`.
@@ -183,8 +194,7 @@ and open the multi-root workspace (`*.code-workspace`) that lists all three.
   `:focus:not(:focus-visible){outline:none}` hack (suppress ol.css gray ring) and
   draw `:focus-visible{ outline:2px solid var(--mapml-focus-ring-color) }`. Layer
   control (NOT .ol-control) gets its own `:is(a,button,input):focus-visible` rule
-  in layerControl.css.js. Test: keyboard.test.js "the viewport shows a focus ring"
-  asserts `getComputedStyle(viewport,'::after').outlineColor === 'rgb(229,151,0)'`.
+  in layerControl.css.js.
 
 ## Deferred behaviour / design experiments
 - Popup `autoPan: true` (matches MapML.js Leaflet default) moves the map to fit a

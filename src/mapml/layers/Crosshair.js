@@ -15,6 +15,13 @@
  *   - MapML.js hides it with `.leaflet-container:not(:focus-within)` CSS; here
  *     the viewer's `:focus-within` is read on focusin/focusout, because a
  *     web-map's focus rests on the `<map>`, outside the shadow host.
+ *
+ * It also draws the map's focus ring, `.mapml-outline` (MapML.js
+ * `_addOrRemoveMapOutline`), shown while the map itself has focus. MapML.js
+ * shows two rings that between them make one rule: its `.mapml-outline`,
+ * after a key event on the map, and the browser's `:focus-visible` outline on
+ * Leaflet's container, which Leaflet hides after a mouse press on the map
+ * until a key is next pressed (`DomUtil.preventOutline`).
  */
 
 // SVG crosshair design from https://github.com/xguaita/Leaflet.MapCenterCoord/blob/master/src/icons/MapCenterCoordIcon1.svg?short_path=81a5c76
@@ -30,6 +37,10 @@ export class Crosshair {
     // mouse press or an opening popup clears it).
     this._isFocused = false;
     this._mousePressed = false;
+    // MapML.js's `.mapml-outline`: `_isFocused` as `_isMapFocused` last left it.
+    this._outlined = false;
+    // Leaflet's `preventOutline`: a mouse press on the map, until a key.
+    this._outlineSuppressed = false;
     this._renderQueued = false;
 
     this._container = document.createElement('div');
@@ -37,12 +48,18 @@ export class Crosshair {
     this._container.innerHTML = CROSSHAIR_SVG;
     this._container.setAttribute('hidden', '');
     this._map.getViewport().appendChild(this._container);
+    this._outline = document.createElement('div');
+    this._outline.className = 'mapml-outline';
+    this._outline.setAttribute('hidden', '');
+    this._map.getViewport().appendChild(this._outline);
 
     this._isMapFocused = this._isMapFocused.bind(this);
     this._onPointerDownCapture = this._onPointerDownCapture.bind(this);
     this._onFocusIn = this._onFocusIn.bind(this);
     this._onFocusChange = this._onFocusChange.bind(this);
     this._queueRender = this._queueRender.bind(this);
+    this._onMapPointerDown = this._onMapPointerDown.bind(this);
+    this._onWindowKeyDown = this._onWindowKeyDown.bind(this);
 
     for (const type of ['keydown', 'keyup', 'pointerdown']) {
       viewer.addEventListener(type, this._isMapFocused);
@@ -53,6 +70,13 @@ export class Crosshair {
     viewer.addEventListener('focusin', this._onFocusChange);
     viewer.addEventListener('focusout', this._onFocusChange);
     viewer.addEventListener('mapml:layerschanged', this._queueRender);
+    // Presses on controls and popups don't reach the viewport (see the
+    // viewer's stopPropagation on the overlay container), as they don't reach
+    // Leaflet's map pane.
+    this._map
+      .getViewport()
+      .addEventListener('pointerdown', this._onMapPointerDown);
+    window.addEventListener('keydown', this._onWindowKeyDown, true);
     this._map.getLayerGroup().on('change', this._queueRender);
     this._map.on('moveend', this._queueRender);
   }
@@ -68,16 +92,26 @@ export class Crosshair {
     viewer.removeEventListener('focusin', this._onFocusChange);
     viewer.removeEventListener('focusout', this._onFocusChange);
     viewer.removeEventListener('mapml:layerschanged', this._queueRender);
+    this._map
+      .getViewport()
+      .removeEventListener('pointerdown', this._onMapPointerDown);
+    window.removeEventListener('keydown', this._onWindowKeyDown, true);
     this._map.getLayerGroup().un('change', this._queueRender);
     this._map.un('moveend', this._queueRender);
     this._container.remove();
+    this._outline.remove();
   }
 
   // Whether the map ITSELF has focus: not a control, feature or popup in it.
   _hasMapFocus() {
+    return this._mapFocusTarget() !== null;
+  }
+
+  // The element holding the map's focus: the viewport or the viewer, or null.
+  _mapFocusTarget() {
     const inner = this._viewer.renderRoot?.activeElement ?? null;
-    if (inner) return inner === this._map.getViewport();
-    return this._viewer.matches(':focus');
+    if (inner) return inner === this._map.getViewport() ? inner : null;
+    return this._viewer.matches(':focus') ? this._viewer : null;
   }
 
   _isMapFocused(e) {
@@ -92,6 +126,18 @@ export class Crosshair {
       this._isFocused =
         this._hasMapFocus() && (e.type === 'keydown' || e.type === 'keyup');
     }
+    this._outlined = this._isFocused;
+    this._render();
+  }
+
+  _onMapPointerDown() {
+    this._outlineSuppressed = true;
+    this._render();
+  }
+
+  _onWindowKeyDown() {
+    if (!this._outlineSuppressed) return;
+    this._outlineSuppressed = false;
     this._render();
   }
 
@@ -133,5 +179,11 @@ export class Crosshair {
     const shown =
       this._viewer.matches(':focus-within') && this._hasQueryableLayer();
     this._container.toggleAttribute('hidden', !shown);
+    const target = this._mapFocusTarget();
+    const outlined =
+      target !== null &&
+      (this._outlined ||
+        (!this._outlineSuppressed && target.matches(':focus-visible')));
+    this._outline.toggleAttribute('hidden', !outlined);
   }
 }

@@ -804,16 +804,8 @@ export const MapmlViewerMixin = (Base) =>
         // vendor prefix; forced-colors mode swaps to a system colour.
         ':host { --mapml-focus-ring-color: #e59700; }',
         '@media (forced-colors: active) { :host { --mapml-focus-ring-color: Highlight; } }',
-        // Frame the whole map whenever focus is anywhere inside the viewer (the
-        // map surface, a feature proxy, or a control). Unlike :host(:focus-visible),
-        // :focus-within fires when focus lands on an inner element (the normal case
-        // once features or controls exist), so the map's focus is actually visible.
-        // The ring is a ::after overlay on OpenLayers' top-most map child so it
-        // paints above the tile canvas (an inset outline on .mapml-container hides
-        // beneath the canvas), inset via outline-offset so no size containment is
-        // needed to clip it.
+        // The map's own focus ring is the crosshair's `.mapml-outline`.
         ':host(:focus) { outline: none; }',
-        ':host(:focus-within) .ol-viewport::after { content: ""; position: absolute; inset: 0; pointer-events: none; outline: 2px solid var(--mapml-focus-ring-color); outline-offset: -3px; }',
         '.mapml-container { position: relative; width: 100%; height: 100%; }'
       ].join('\n');
       const container = document.createElement('div');
