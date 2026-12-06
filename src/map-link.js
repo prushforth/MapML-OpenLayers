@@ -1094,8 +1094,12 @@ export class HTMLLinkElement extends HTMLElement {
     var template = this.tref;
     // A tile link without a tref is drawn by the author (CustomTileLayer); as
     // in MapML.js, its template references every input of its extent, so it
-    // has the extent and zoom range they give.
-    if (this.rel === 'tile' && !this.hasAttribute('tref')) {
+    // has the extent and zoom range they give. So does a features link
+    // without a tref, which draws nothing (`_applyFeatures`).
+    if (
+      (this.rel === 'tile' || this.rel === 'features') &&
+      !this.hasAttribute('tref')
+    ) {
       template = M.BLANK_TT_TREF;
       for (let i of this.parentElement.querySelectorAll('map-input')) {
         template += `{${i.getAttribute('name')}}`;

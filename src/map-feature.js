@@ -256,10 +256,9 @@ export class HTMLFeatureElement extends HTMLElement {
           mapEl: this._viewer
         });
         // No explicit zIndex: the run renders in the controller group's
-        // collection order (runs are registered in DOM/parse order), so it
-        // interleaves correctly with sibling tile runs without a leaf zIndex
-        // leaking into OL's global flat sort.
-        controller.addLayer(featureLayer);
+        // collection order, which the controller keeps in its response's
+        // DOM order.
+        controller.addLayer(featureLayer, this);
       } else {
         featureLayer = parent._createFeatureLayer(() => position);
       }

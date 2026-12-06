@@ -515,9 +515,9 @@ still live in per-machine repo memory; this section is the committed state.
   locateApi conversion (a z0-1 layer let `locate()` zoom to 16).
 - TEST COROLLARY: a test that zooms OUTSIDE a layer's zoom range needs another
   layer whose range reaches further, exactly as upstream's fixtures carry a
-  "Static MapML with tiles" layer (`min=0,max=10`) for the isVisible specs.
-  `test/helpers/isVisible.js` appends one in a `beforeEach`; query.test.js
-  appends one in its out-of-zoom test. Wait for `view.getMaxZoom()` to widen
+  "Static MapML with tiles" layer (`min=0,max=10`) for the isVisible specs
+  (cross-port layers/general/isVisible.js); query.test.js appends one in its
+  out-of-zoom test. Wait for `view.getMaxZoom()` to widen
   before zooming (the update runs after `whenLayersReady`, asynchronously).
 
 ## Controls: size budget decides EXISTENCE, `controls`/`controlslist` decide `hidden`
@@ -906,15 +906,9 @@ still live in per-machine repo memory; this section is the committed state.
   `<map-select>` details italic+disabled (`_selectdetails`) and the alternate-
   style radios (`_styles`) all work for inline AND remote (`map-layer src`)
   layers, static features/tiles, templated image/features/tiles, text/mapml
-  tiles and MVT. `test/helpers/isVisible.js` is the port of MapML.js
-  `test/e2e/layers/general/isVisible.js` (its shared "label goes italic out of
-  zoom range" spec), invoked at the foot of feature/static-tiles/
-  templated-image/templated-tiles .test.js — it reuses each
-  suite's own `beforeEach` navigation and takes `{layerSelector, lat, lon,
-  zoomOk, zoomIn, zoomOut}`. `zoomOk` must be a zoom INSIDE the layer's range
-  (the re-enable assertion); `zoomOut` is omitted where the fixture's min zoom
-  is 0 (OL's resolution constraint can't reach integer z0 at these viewport
-  sizes).
+  tiles and MVT. The shared "label goes italic out of zoom range" spec is
+  the cross-port mapml-test layers/general/isVisible.js (the port's own
+  test/helpers/isVisible.js was deleted with its last users).
 - NOT A BUG: a template link with no location `<map-input>`s and no
   `<map-meta name=extent>` (e.g. the pmtiles archive link, or a tile template
   whose x/y inputs carry no min/max) falls back to the WHOLE projection bounds,
@@ -1098,30 +1092,29 @@ still live in per-machine repo memory; this section is the committed state.
   with `mapmlskipheadstyles:true`). Interleaved tile/feature runs across docs are
   geometrically disjoint (each doc is clipped to its own cell), so graft order
   never mis-stacks.
-- RENDER-ORDER DECISION (tile < feature tiering): GeoServer lists every raster
-  `<map-tile>` run BEFORE the `<map-feature>` runs (raster = basemap, features on
-  top). Sub-layers carry NO leaf zIndex (that leaks into OL's global flat sort —
-  calculatePosition.js), so the controller group paints in COLLECTION order.
-  `TemplatedFeaturesOrTilesLayer.addLayer` therefore keeps ALL MapTileLayer runs
-  at the FRONT of the collection and APPENDS MapFeatureLayer runs after them,
-  each category in insertion (== document) order — so feature-vs-feature painter
-  order is preserved but a raster can never paint over a vector regardless of
-  graft/async timing. WHY it mattered: without the tiering the group painted in
-  pure add order; a features-first (or interleaved) per-tile doc — which the
-  WMS-GetMap `bbox={txmin}…` flavour can emit — then painted the raster ON TOP of
-  the vectors. The `{z}/{x}/{y}` (WMTS) flavour happened to be tiles-first so it
-  looked fine, masking the bug. Interleaving a tile ABOVE a feature within one
-  response is the deferred case (would need a real per-run painter index).
-- Tests: test/text-mapml-tiles.test.js (9) + fixtures text-mapml-tiles.html
-  (inline) and text-mapml-tiles-remote.html + spearfish-tiles.mapml (the
-  PRODUCTION shape: a remote `<map-layer src>` whose fetched doc supplies BOTH
-  the `<map-style>` and the rel=tile link, grafted into the layer shadow root) +
+- RENDER ORDER = DOM ORDER PER DOCUMENT (cross-port CONTRACT "Drawing
+  order", decided in mapml-test port tests batch 5; it replaced a
+  tiles-under-features tiering). Sub-layers carry NO leaf zIndex (that leaks
+  into OL's global flat sort — calculatePosition.js; map-tile.js gives a run
+  under a `<map-link>` none), so the controller group paints in COLLECTION
+  order. `_graft` stamps each `<map-tile>`/`<map-feature>` with `_docRun`, the
+  index of its run in ITS OWN document, and `addLayer(subLayer, first)`
+  inserts by the run's first element's `_docRun` (`insertByPosition`), so
+  async creation order doesn't matter. A `rel=features` response is one
+  document: plain DOM order (a tile after features covers them). The
+  `text/mapml` tile documents grafted side by side draw all their first runs,
+  then all their second runs, and so on: each tile in its DOM order (MapML.js
+  draws each in its own SVG) without one tile's raster covering the edges of
+  its neighbours' features. Plain DOM order across the whole shadow root (an
+  earlier attempt, stashed) did exactly that.
+- Tests: what text/mapml tiles draw is in the cross-port suite (mapml-test
+  layers/templatedMapMLTileLayer, templatedFeaturesOrTilesLayer,
+  templatedTileLayer). test/text-mapml-tiles.test.js keeps the port-only
+  graft into the link's shadow root, on text-mapml-tiles.html +
   test/fixtures/mapml-tiles/12/{866..869}/{1481..1483}.mapml (72K, trimmed from a
   live GeoServer Spearfish capture, every `<map-span class="bbox">` case kept).
   Raster `<map-tile src>` rewritten to `/test/fixtures/tiles/12/{col}/{row}.png`
-  so the standard `**/tiles/**` 1x1-png route makes it hermetic. Style
-  assertions MUST poll (`expect.poll`) — the `<map-style>` connects after the
-  viewer is ready, so a single read races.
+  so the standard `**/tiles/**` 1x1-png route makes it hermetic.
 - DEFERRED (next slice): `<map-span class="bbox">` tile-boundary hiding. Tile
   docs mark the synthetic tile-clip edges as classed spans inside
   `<map-coordinates>` and rely on `.bbox{display:none}`; parseGeometry currently
@@ -1216,7 +1209,8 @@ still live in per-machine repo memory; this section is the committed state.
   map-tile/map-feature/map-extent connect and disconnect under a `<map-layer>`
   schedules it; the layer-control extent drag calls it via
   `_reorderExtentGroups`. Templated `<map-link>` responses are replaced, not
-  moved, and keep their tiles-under-features tiering.
+  moved, and draw in their own DOM order (TemplatedFeaturesOrTilesLayer
+  `addLayer`).
 - A new feature run seeds its styles from `_connectedStyleContributors()`;
   an emptied run goes via `_removeContentLayer` (group, style container and
   registry).

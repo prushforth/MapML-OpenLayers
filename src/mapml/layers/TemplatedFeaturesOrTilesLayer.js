@@ -24,6 +24,7 @@
  */
 import LayerGroup from 'ol/layer/Group.js';
 import { MapFeatureLayer } from './MapFeatureLayer.js';
+import { insertByPosition } from '../elementSupport/layers/calculatePosition.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 import { toPoint as point } from '../geometry/Point.js';
 
@@ -116,31 +117,27 @@ export class TemplatedFeaturesOrTilesLayer {
     return this._group;
   }
 
-  // Add a position-keyed sub-layer (feature or tile) to the group. Replays any
-  // grafted style contributions into a new feature sub-layer so styles that
-  // arrived before it still apply. Called by map-feature/map-tile.
+  // Add a position-keyed sub-layer (feature or tile) to the group, for the run
+  // `first` (its first <map-tile>/<map-feature>) starts. Replays any grafted
+  // style contributions into a new feature sub-layer so styles that arrived
+  // before it still apply. Called by map-feature/map-tile.
   //
   // Sub-layers carry no leaf zIndex (that would leak into OL's global flat
   // sort — see calculatePosition.js), so the group paints them in collection
-  // order. A templated response (GeoServer's mapmlusetiles+mapmlusefeatures)
-  // emits every raster `<map-tile>` run BEFORE the vector `<map-feature>` runs;
-  // we make that painter order explicit and async-order-independent by keeping
-  // all tile runs grouped at the FRONT of the collection and appending feature
-  // runs AFTER them. Each category stays in insertion (== document) order, so
-  // feature-vs-feature painter order is preserved. (Interleaving a tile above a
-  // feature within one response is a deferred case; for now tiles < features.)
-  addLayer(subLayer) {
-    const layers = this._group.getLayers();
+  // order, which is kept in the order of each run within its document
+  // (`_docRun`, stamped by `_graft`): a response draws in DOM order, as
+  // MapML.js, whatever order its runs' sub-layers are created in. The
+  // text/mapml tile documents a TemplatedTileLayer grafts side by side then
+  // draw their first runs, then their second runs, and so on: each tile in
+  // its DOM order (MapML.js draws each in its own SVG), without one tile's
+  // raster covering the edges of its neighbours' features.
+  addLayer(subLayer, first) {
+    const key = first?._docRun ?? 0;
+    insertByPosition(this._group.getLayers(), subLayer, () => key);
     if (subLayer instanceof MapFeatureLayer) {
-      layers.push(subLayer);
       for (const contributor of this._styleContributors) {
         subLayer.renderStyles(contributor);
       }
-    } else {
-      const arr = layers.getArray();
-      let idx = arr.findIndex((l) => l instanceof MapFeatureLayer);
-      if (idx === -1) idx = arr.length;
-      layers.insertAt(idx, subLayer);
     }
   }
 
@@ -333,8 +330,17 @@ export class TemplatedFeaturesOrTilesLayer {
       (includeMeta ? 'map-head > map-meta, map-body > map-meta, ' : '') +
       'map-head > map-style, map-body > map-style, ' +
       'map-tile, map-feature';
+    // Each <map-tile>/<map-feature> carries the index of its run in this
+    // document (see addLayer).
+    let run = 0;
+    let lastTag = null;
     for (const el of mapml.querySelectorAll(selector)) {
       const node = clone ? document.importNode(el, true) : el;
+      if (node.localName === 'map-tile' || node.localName === 'map-feature') {
+        if (node.localName !== lastTag) run++;
+        lastTag = node.localName;
+        node._docRun = run;
+      }
       if (node.localName === 'map-tile') {
         node._responseURL = url;
       }
