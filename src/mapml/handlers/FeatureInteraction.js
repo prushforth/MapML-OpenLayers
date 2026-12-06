@@ -356,7 +356,9 @@ export class FeatureInteraction {
       const iframe = document.createElement('iframe');
       iframe.style = 'border: none';
       iframe.setAttribute('sandbox', 'allow-same-origin allow-forms');
-      iframe.srcdoc = properties.innerHTML;
+      // its properties are kept in a <template> (QueryHandler)
+      const template = properties.querySelector(':scope > template');
+      iframe.srcdoc = (template ?? properties).innerHTML;
       content.appendChild(iframe);
     } else {
       content.insertAdjacentHTML('afterbegin', properties.innerHTML);
@@ -430,10 +432,16 @@ export class FeatureInteraction {
       : '1/1';
 
     const onPrev = paginate
-      ? () => paginate.onNavigate(-1)
+      ? () => {
+          paginate.onNavigate(-1);
+          this._refocusButton(locale.kbdPrevFeature);
+        }
       : () => index?.previousFeature(featureEl);
     const onNext = paginate
-      ? () => paginate.onNavigate(1)
+      ? () => {
+          paginate.onNavigate(1);
+          this._refocusButton(locale.kbdNextFeature);
+        }
       : () => index?.nextFeature(featureEl);
 
     nav.append(
@@ -451,6 +459,19 @@ export class FeatureInteraction {
     const wrapper = document.createDocumentFragment();
     wrapper.append(divider, nav);
     return wrapper;
+  }
+
+  // A query popup is rebuilt for each result it pages to; MapML.js updates
+  // its popup in place, so focus stays on the button that paged.
+  _refocusButton(title) {
+    for (const button of this._popupEl.querySelectorAll(
+      '.mapml-popup-button'
+    )) {
+      if (button.title === title) {
+        button.focus();
+        return;
+      }
+    }
   }
 
   closePopup() {

@@ -1,4 +1,5 @@
 import Attribution from 'ol/control/Attribution.js';
+import { layerAttribution } from '../utils/license.js';
 
 /**
  * MapML-flavoured attribution control.
@@ -81,13 +82,25 @@ export class AttributionControl extends Attribution {
   }
 
   // Force the shortcuts button, then the fixed prefixes (W3C CG, then
-  // OpenLayers) left-most, then the source attributions in insertion order.
+  // OpenLayers) left-most, then the licenses of the checked layers, in DOM
+  // order, then any other source attributions in insertion order.
   // Overrides OL's private hook (mirrors MapML-MapLibre).
   collectSourceAttributions_(frameState) {
     const sources = super
       .collectSourceAttributions_(frameState)
       .filter((a) => !FIXED_ATTRIBUTIONS.includes(a));
-    return [this._shortcutsButtonHtml(), ...FIXED_ATTRIBUTIONS, ...sources];
+    // As MapML.js (MapLayer.getAttribution), a checked layer's license shows
+    // whatever the layer draws, and wherever it is: OL only lists the
+    // attributions of the sources a frame draws.
+    const licenses = [...(this._viewer?.layers ?? [])]
+      .filter((layer) => layer.checked)
+      .map(layerAttribution)
+      .filter(Boolean);
+    return [
+      this._shortcutsButtonHtml(),
+      ...FIXED_ATTRIBUTIONS,
+      ...new Set([...licenses, ...sources])
+    ];
   }
 
   setMap(map) {

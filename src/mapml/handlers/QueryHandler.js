@@ -25,6 +25,19 @@ import { MapFeatureLayer } from '../layers/MapFeatureLayer.js';
 import { toPoint as point } from '../geometry/Point.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 
+// A query response may come from anyone, so its result's properties are
+// shown only in the popup's sandboxed <iframe>. Everywhere else (the result
+// is grafted into its <map-link>'s shadow root) they are kept in a
+// <template>, whose content never loads or runs: an <img onerror> in a
+// response would otherwise run in the page. As MapML.js's QueryHandler.
+function inertProperties(feature) {
+  const properties = feature.querySelector('map-properties');
+  if (!properties) return;
+  const template = document.createElement('template');
+  template.content.append(...properties.childNodes);
+  properties.replaceChildren(template);
+}
+
 // Determine if a GeoJSON object has projected (non-CRS:84) coordinates.
 // Returns true if a "crs" member is present and non-null, or if coordinate
 // values exceed CRS:84 bounds (lon [-180,180], lat [-90,90]), indicating
@@ -379,6 +392,7 @@ export class QueryHandler {
             );
           }
         }
+        features.forEach(inertProperties);
         return { features, template: tmpl, projection };
       })
       .catch((err) => {

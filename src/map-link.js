@@ -18,7 +18,8 @@ import { getHeight, getWidth } from 'ol/extent.js';
 
 import { getProjection, getTileGrid } from './mapml/geo/crs/olcrs.js';
 import { Util } from './mapml/utils/Util.js';
-import { contentRoot, contentChildren } from './mapml/utils/contentRoot.js';
+import { contentRoot } from './mapml/utils/contentRoot.js';
+import { layerAttribution } from './mapml/utils/license.js';
 import {
   TemplatedFeaturesOrTilesLayer,
   steppedView
@@ -1073,28 +1074,10 @@ export class HTMLLinkElement extends HTMLElement {
     );
   }
 
-  // Build attribution HTML from the owning layer's `<map-link rel="license">`
-  // children. MapML conveys attribution through license links (per the
-  // `<map-link>` spec) rather than an `attribution=` attribute. Multiple
-  // license links are joined with `; `.
+  // The owning layer's license, for this link's OL source (see license.js).
   _attribution() {
     const layer = Util.getClosest(this, 'map-layer');
-    if (!layer) {
-      return undefined;
-    }
-    const parts = [];
-    for (const child of contentChildren(layer, 'map-link[rel=license i]')) {
-      const title = child.getAttribute('title') || '';
-      const href = child.getAttribute('href') || '';
-      if (!title && !href) {
-        continue;
-      }
-      const part = formatLicenseLink(title, href);
-      if (part) {
-        parts.push(part);
-      }
-    }
-    return parts.length > 0 ? parts.join('; ') : undefined;
+    return layer ? layerAttribution(layer) : undefined;
   }
 
   // Scoped port of MapML.js map-link.js _initTemplateVars: associates the
@@ -1478,29 +1461,4 @@ export class HTMLLinkElement extends HTMLElement {
 
     return zoomBounds;
   }
-}
-
-// Ported from MapML.js MapLayer.js parseLicenseAndLegend: the href is
-// author content, so only an http(s) one becomes a link (a javascript: href
-// would run when clicked), and the element is built with the DOM so that the
-// title and href can't inject markup.
-function formatLicenseLink(title, href) {
-  const licenseTitle = title.trim();
-  const licenseUrl = Util.sanitizeUrl(href);
-  const text = licenseTitle || licenseUrl;
-  if (licenseUrl) {
-    const a = document.createElement('a');
-    a.href = licenseUrl;
-    a.title = licenseTitle;
-    a.textContent = text;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    return a.outerHTML;
-  }
-  if (text) {
-    const span = document.createElement('span');
-    span.textContent = text;
-    return span.outerHTML;
-  }
-  return undefined;
 }
