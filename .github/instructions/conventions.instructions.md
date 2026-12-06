@@ -1454,7 +1454,8 @@ instead of painting a grid over the data. Live example:
 - This trap shipped FOUR times (`_connectedStyleContributors`,
   `_findVectorStyleLink`, `featureStyleClass`, and the layer control losing every
   remote `<map-extent>` — which also hid their `<map-select>` time/style pickers).
-  Regression: `test/remote-extent-layer-control.test.js`.
+  Regression: cross-port mapml-test layers/templatedFeaturesFilter.test.js
+  (its remote fixtures: a `<map-layer src>` extent's `<map-select>`).
 - Diffability corollary: MapML.js hoists ONE `let mapml = this.src ?
   this.shadowRoot : this` per function and reuses it. The layer-control bug came
   from the port scoping that root to one block and then re-deriving (and

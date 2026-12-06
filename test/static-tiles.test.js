@@ -11,6 +11,11 @@ import { expect, test } from '@playwright/test';
  *
  * Fixture order: tile,tile | feature,feature | extent | tile
  *                position 1 | position 2      | pos 3  | pos 4
+ *
+ * Only the registry test is the port's own. What the inline tiles draw, the
+ * layer's extent and `<map-tile>.extent` are tested in mapml-test
+ * (layers/staticTileLayer, layers/mixedLayer-zindex-rendering,
+ * elements/map-tile/map-tile).
  */
 
 test.beforeEach(async ({ page }) => {
@@ -32,96 +37,4 @@ test('the layer registry has one entry per <map-tile> run position', async ({
   // The <map-tile> runs (positions 1 and 4) and the <map-feature> run (2) are
   // registered; the extent (3) is its own group.
   expect(positions).toEqual([1, 2, 4]);
-});
-
-test('each tile layer resolves its cells to the map-tile src', async ({
-  page
-}) => {
-  const resolved = await page.evaluate(() => {
-    const layer = document.querySelector('#mix');
-    const tileLayers = layer._layerGroup
-      .getLayers()
-      .getArray()
-      .filter((l) => l._mapTiles)
-      .sort((a, b) => a.getZIndex() - b.getZIndex());
-    // Grid level z is zoom z; every tile here is at zoom 3.
-    const run1 = tileLayers[0].getSource().getTileUrlFunction();
-    const run2 = tileLayers[1].getSource().getTileUrlFunction();
-    return {
-      run1Col2: typeof run1([3, 2, 2]) === 'string',
-      run1Col3: typeof run1([3, 3, 2]) === 'string',
-      run1Absent: run1([3, 9, 9]),
-      run1OtherZoom: run1([2, 2, 2]),
-      run2Present: typeof run2([3, 2, 3]) === 'string',
-      run2Absent: run2([3, 2, 2])
-    };
-  });
-  expect(resolved.run1Col2).toBe(true);
-  expect(resolved.run1Col3).toBe(true);
-  expect(resolved.run1Absent).toBeFalsy();
-  expect(resolved.run1OtherZoom).toBeFalsy();
-  expect(resolved.run2Present).toBe(true);
-  // The trailing run only covers col2/row3 — run1's cell is not in run2.
-  expect(resolved.run2Absent).toBeFalsy();
-});
-
-test('the layer bounds union includes the static tile extents', async ({
-  page
-}) => {
-  const hasBounds = await page.evaluate(() => {
-    const layer = document.querySelector('#mix');
-    layer._calculateBounds();
-    return Boolean(layer.bounds && layer.zoomBounds);
-  });
-  expect(hasBounds).toBe(true);
-});
-
-test('map-tile.extent derives a single-cell envelope from row/col/zoom', async ({
-  page
-}) => {
-  const extent = await page.evaluate(() => {
-    const tile = document.querySelector('#mix map-tile'); // col=2 row=2 zoom=3
-    return tile.extent;
-  });
-  expect(extent).not.toBeNull();
-  expect(extent.projection).toBe('OSMTILE');
-  // A single tile spans exactly one tilematrix cell at its own zoom.
-  expect(extent.zoom).toEqual({
-    minZoom: 3,
-    maxZoom: 3,
-    minNativeZoom: 3,
-    maxNativeZoom: 3
-  });
-  expect(extent.topLeft.tilematrix[3].horizontal).toBeCloseTo(2, 5);
-  expect(extent.topLeft.tilematrix[3].vertical).toBeCloseTo(2, 5);
-  expect(extent.bottomRight.tilematrix[3].horizontal).toBeCloseTo(3, 5);
-  expect(extent.bottomRight.tilematrix[3].vertical).toBeCloseTo(3, 5);
-});
-
-test('map-extent.extent unions its template links (calculating bounds on read)', async ({
-  page
-}) => {
-  const extent = await page.evaluate(() => {
-    return document.querySelector('#mix map-extent').extent;
-  });
-  expect(extent).not.toBeNull();
-  expect(extent.projection).toBe('OSMTILE');
-  expect(Number.isFinite(extent.zoom.minZoom)).toBe(true);
-  expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
-  expect(Number.isFinite(extent.topLeft.pcrs.horizontal)).toBe(true);
-  expect(Number.isFinite(extent.bottomRight.pcrs.vertical)).toBe(true);
-});
-
-test('mapml-viewer.extent reports the current view envelope', async ({
-  page
-}) => {
-  const extent = await page.evaluate(() => {
-    return document.querySelector('mapml-viewer').extent;
-  });
-  expect(extent).not.toBeNull();
-  expect(extent.projection).toBe('OSMTILE');
-  expect(Number.isFinite(extent.zoom.minZoom)).toBe(true);
-  expect(Number.isFinite(extent.zoom.maxZoom)).toBe(true);
-  expect(Number.isFinite(extent.topLeft.pcrs.horizontal)).toBe(true);
-  expect(Number.isFinite(extent.bottomRight.pcrs.vertical)).toBe(true);
 });
