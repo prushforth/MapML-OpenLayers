@@ -467,9 +467,10 @@ still live in per-machine repo memory; this section is the committed state.
   `viewer.setAttribute('projection', ...)` (viewer has a `projection` GETTER only,
   no setter — assigning the property would throw; setAttribute is forward-compatible
   once Phase 12 adds the `projection` case to the viewer attributeChangedCallback).
-- Tests: alternate-projection.test.js (+ fixtures alternate-projection.html,
-  alternate-source.mapml [CBMTILE], alternate-osmtile.mapml [OSMTILE]). Modelled on
-  MapML.js us_pop_density.mapml <-> vector-tile-test.mapml alternate pair.
+- Tests: moved to the cross-port suite, mapml-test
+  elements/map-layer/map-layer-alternate.test.js (each projection, remote and
+  inline layers, `src` set later); test/alternate-projection.test.js and its
+  fixtures were deleted.
 
 ### Phase 10 — top-left controls: Zoom, Reload, Fullscreen (DONE)
 - Ported MapML.js's `_createControls` top-left trio to OL. Order (spatial +
@@ -1597,11 +1598,10 @@ instead of painting a grid over the data. Live example:
 - `_handleChangeProjection` does `setAttribute('src', href)` then `_onRemove()`
   + `await _onAdd()`, so a test that waits on the `src` ATTRIBUTE can proceed
   while the shadow root still holds the PREVIOUS document - `getProjection()`
-  then reads the old CRS. Observed as a 1-in-N full-suite failure of
-  alternate-projection.test.js "the resolved projection matches the map"
-  (expected OSMTILE, received CBMTILE); passes in isolation. `beforeEach` now
-  gates on `getProjection() === 'OSMTILE'` as well as the attribute. Wait on
-  the grafted CONTENT, never on `src` alone.
+  then reads the old CRS. Observed as a 1-in-N full-suite failure of the
+  since-deleted alternate-projection.test.js (expected OSMTILE, received
+  CBMTILE); passes in isolation. Wait on the grafted CONTENT, never on `src`
+  alone (cross-port map-layer-alternate polls the shadow root's extent units).
 
 ## A remote layer's load can outlive the layer: `_contentGeneration`
 - `_onRemove()` bumps `this._contentGeneration`; `_onAdd()` captures it and
