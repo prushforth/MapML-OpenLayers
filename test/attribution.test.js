@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Attribution slice. MapML conveys attribution through
- * `<map-link rel="license">` (per the `<map-link>` spec) rather than a
- * non-spec `attribution=` attribute. The link's `title`/`href` become an
- * HTML anchor fed to the OpenLayers attribution control.
+ * The attribution's OpenLayers credit, this port's own (MapML.js credits
+ * Leaflet in the same place). The rest of the attribution (the license
+ * links, the Maps for HTML Community Group link before them, starting
+ * collapsed) is tested for every implementation by mapml-test's
+ * mapml-viewer/general/mapml-viewer.js and
+ * elements/map-link/map-link-security.test.js.
  */
 
 // 1×1 transparent PNG so tile requests never hit the network.
@@ -27,32 +29,6 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('renders the license link in the attribution control', async ({
-  page
-}) => {
-  const link = page.locator(
-    '.ol-attribution a[href="https://example.test/copyright"]'
-  );
-  await expect(link).toHaveText('© Example contributors');
-  await expect(link).toHaveAttribute('target', '_blank');
-});
-
-test('prepends the fixed Maps for HTML Community Group attribution', async ({
-  page
-}) => {
-  const cgLink = page.locator(
-    '.ol-attribution a[href="https://www.w3.org/community/maps4html/"]'
-  );
-  await expect(cgLink).toHaveText('Maps for HTML Community Group');
-  // The shortcuts button is left-most; the CG prefix is the first anchor,
-  // ahead of the source license.
-  const firstAnchor = page.locator('.ol-attribution ul li a').first();
-  await expect(firstAnchor).toHaveAttribute(
-    'href',
-    'https://www.w3.org/community/maps4html/'
-  );
-});
-
 test('includes the permanent OpenLayers link with its logo', async ({
   page
 }) => {
@@ -62,12 +38,7 @@ test('includes the permanent OpenLayers link with its logo', async ({
   await expect(olLink).toHaveText('OpenLayers');
   await expect(olLink).toHaveAttribute('target', '_blank');
   await expect(olLink.locator('img.mapml-ol-logo')).toHaveCount(1);
-  // OpenLayers sits between the CG prefix and the source license.
+  // OpenLayers comes right after the Community Group, before the licenses.
   const items = page.locator('.ol-attribution ul li a');
   await expect(items.nth(1)).toHaveAttribute('href', 'https://openlayers.org/');
-});
-
-test('collapses to a circular disclosure button', async ({ page }) => {
-  await expect(page.locator('.ol-attribution')).toHaveClass(/ol-collapsed/);
-  await expect(page.locator('.ol-attribution > button')).toBeVisible();
 });
