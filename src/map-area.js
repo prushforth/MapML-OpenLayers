@@ -18,7 +18,8 @@
  *    surface (`stroke`, `fill`, `stroke-width`, `fill-opacity`, …) is
  *    unchanged.
  *  - `alt` becomes a `title` tooltip on the map viewport rather than an
- *    `<svg:title>` child of the path (there is no per-feature DOM to carry it).
+ *    `<svg:title>` child of the path (there is no per-feature DOM to carry it),
+ *    and names the linked area's focus stop, a proxy in `FeatureIndex`.
  *  - Activation goes through the shared `Util._handleLink` pipeline instead of
  *    a bare `window.open`, so `target`/`type` are honoured and the URL is
  *    scheme-checked; the defaults (`_blank` + `text/html`) reproduce MapML.js's
@@ -169,6 +170,7 @@ export class HTMLMapAreaElement extends HTMLAreaElement {
       entry.count--;
       if (entry.hovered === this) entry.hovered = null;
       releaseAreaLayer(this._viewer);
+      this._viewer._featureIndex?.scheduleRefresh();
     }
     this._feature = null;
     this._viewer = null;
@@ -201,6 +203,8 @@ export class HTMLMapAreaElement extends HTMLAreaElement {
     }
     this._feature.setGeometry(geometry);
     this._feature.setStyle(resolveFeatureStyle(this, 'polygon'));
+    // a linked area is a feature focus stop
+    this._viewer._featureIndex?.scheduleRefresh();
   }
 
   // The area's shape in map coordinates, or null when `coords` don't describe

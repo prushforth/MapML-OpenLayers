@@ -118,7 +118,9 @@ export class FeatureIndex {
   }
 
   // Every ol/Feature that belongs to a <map-feature> in a currently-visible
-  // layer, walking nested ol/layer/Groups.
+  // layer, walking nested ol/layer/Groups, and every linked
+  // `<area is="map-area">`'s (an `<area>` without an href isn't focusable in
+  // an HTML image map either).
   _collectFeatures() {
     const out = [];
     const walk = (layers) => {
@@ -129,6 +131,7 @@ export class FeatureIndex {
         } else if (layer.getSource?.()?.getFeatures) {
           for (const f of layer.getSource().getFeatures()) {
             if (f._featureEl) out.push({ olFeature: f, featureEl: f._featureEl });
+            else if (f._areaEl?.href) out.push({ olFeature: f, areaEl: f._areaEl });
           }
         }
       }
@@ -151,7 +154,7 @@ export class FeatureIndex {
     proxy._segment = segment;
     // The proxy stands in for MapML.js's focusable SVG <g>: re-dispatch its
     // focus/blur on the <map-feature> (MapML.js map-feature.js `_setUpEvents`).
-    if (!segment) {
+    if (featureEl && !segment) {
       for (const name of ['focus', 'blur']) {
         proxy.addEventListener(name, (e) => {
           const focusEv = new FocusEvent(name, { cancelable: true });
@@ -171,7 +174,7 @@ export class FeatureIndex {
   // being always set), whose `<g>` has an aria-label and no role, which
   // Chromium exposes as a group.
   _applyProxyRole(proxy, entry) {
-    if (this._entryLink(entry)) {
+    if (entry.areaEl || this._entryLink(entry)) {
       proxy.setAttribute('role', 'link');
     } else if (
       !entry.segment &&
@@ -190,6 +193,7 @@ export class FeatureIndex {
   // The accessible name of a focus stop: a sub-ring's own aria-label (MapML.js
   // copies the sub-part's attributes onto its path), else the feature caption.
   _entryLabel(entry) {
+    if (entry.areaEl) return entry.areaEl.alt;
     return entry.segment?.label ?? this._featureCaption(entry.featureEl);
   }
 
@@ -211,8 +215,8 @@ export class FeatureIndex {
     const [cx, cy] = centerCoord;
 
     const candidates = [];
-    for (const { olFeature, featureEl } of this._collectFeatures()) {
-      if (zoom < featureEl.min || zoom > featureEl.max) continue;
+    for (const { olFeature, featureEl, areaEl } of this._collectFeatures()) {
+      if (featureEl && (zoom < featureEl.min || zoom > featureEl.max)) continue;
       const add = (geometry, segment) => {
         const center = indexCenter(geometry);
         if (!containsCoordinate(extent, center)) return;
@@ -220,6 +224,7 @@ export class FeatureIndex {
         const dy = center[1] - cy;
         candidates.push({
           featureEl,
+          areaEl,
           olFeature,
           segment,
           geometry,
@@ -228,6 +233,7 @@ export class FeatureIndex {
         });
       };
       add(olFeature.getGeometry(), null);
+      if (areaEl) continue;
       // A sub-part (a <map-span>/<map-a> run inside <map-coordinates>, or a
       // <map-a>-wrapped collection member) is its own focus stop when it
       // carries a tabindex, authored or synthesized for a link (MapML.js
@@ -241,7 +247,7 @@ export class FeatureIndex {
     // Sync proxies: reuse existing, create new, drop gone.
     const seen = new Set();
     for (const entry of candidates) {
-      const key = entry.segment ?? entry.featureEl;
+      const key = entry.segment ?? entry.areaEl ?? entry.featureEl;
       let proxy = this._proxies.get(key);
       if (!proxy) {
         proxy = this._createProxy(entry.featureEl, entry.segment);
@@ -291,14 +297,20 @@ export class FeatureIndex {
 
   // The in-view features, nearest-to-centre first, as { label, extent (view
   // projection coords), activate() } — the data the reticle overlay indexes.
-  // Sub-ring entries are focus stops only; upstream's overlay indexes features.
+  // Sub-ring entries are focus stops only; upstream's overlay indexes features
+  // (and, by its alt, a linked area, which its key focuses).
   getInboundEntries() {
     return this._sorted
       .filter((entry) => !entry.segment)
       .map((entry) => ({
-        label: this._featureCaption(entry.featureEl),
+        label: this._entryLabel(entry),
         extent: entry.olFeature.getGeometry().getExtent(),
-        activate: () => this._activateFeature(entry.featureEl)
+        activate: entry.areaEl
+          ? () => {
+              this._viewer._featureInteraction?.closePopup();
+              this._focusEntry(this._sorted.indexOf(entry));
+            }
+          : () => this._activateFeature(entry.featureEl)
       }));
   }
 
@@ -418,9 +430,9 @@ export class FeatureIndex {
     this._focusRing.style.display = 'block';
     const entry = this._sorted[i];
     this._reflowFocusRing(entry);
-    // A feature shows its caption; a linked sub-part has no tooltip of its
-    // own upstream (only the feature's SVG group binds one).
-    if (entry.segment) {
+    // A feature shows its caption; a linked sub-part or an area has no
+    // tooltip of its own upstream (only the feature's SVG group binds one).
+    if (entry.segment || entry.areaEl) {
       this._viewer._featureInteraction?.hideTooltip();
     } else {
       this._viewer._featureInteraction?.showTooltip(
@@ -499,6 +511,8 @@ export class FeatureIndex {
             entry.olFeature,
             entry.segment
           );
+        } else if (entry.areaEl) {
+          entry.areaEl._activate();
         } else {
           entry.featureEl.click();
         }
