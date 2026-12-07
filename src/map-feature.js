@@ -21,7 +21,6 @@ import {
   repositionContent
 } from './mapml/elementSupport/layers/calculatePosition.js';
 import { MapFeatureLayer } from './mapml/layers/MapFeatureLayer.js';
-import proj4 from 'proj4';
 import { getCenter } from 'ol/extent.js';
 
 // The `<map-meta name={name} content>` a templated response contributed to
@@ -510,8 +509,8 @@ export class HTMLFeatureElement extends HTMLElement {
 
   // Return a GeoJSON representation of this <map-feature>'s geometry.
   // Ported from MapML.js map-feature.js mapml2geojson. The `transform` option
-  // (default true) reprojects PCRS coordinates to gcrs (EPSG:4326) via proj4;
-  // for EPSG:3857 / EPSG:4326 layers it is a no-op (coordinates pass through).
+  // (default true) converts the coordinates from the feature's cs (at its
+  // native zoom, for tcrs and tilematrix) to gcrs.
   mapml2geojson(options = {}) {
     let defaults = {
       propertyFunction: null,
@@ -541,17 +540,11 @@ export class HTMLFeatureElement extends HTMLElement {
       };
     }
 
-    // transform to gcrs if options.transform = true (default)
-    let source = null,
-      dest = null;
-    if (options.transform) {
-      const code = window.M[this.getLayerEl().getProjection()].code;
-      source = new proj4.Proj(code);
-      dest = new proj4.Proj('EPSG:4326');
-      if (code === 'EPSG:3857' || code === 'EPSG:4326') {
-        options.transform = false;
-      }
-    }
+    // transform to gcrs from the feature's cs if options.transform = true
+    // (default)
+    let toGcrs = options.transform
+      ? Util._toGcrsFunction(this, this.getLayerEl().getProjection())
+      : null;
 
     let collection = this.querySelector('map-geometry').querySelector(
         'map-geometrycollection'
@@ -564,17 +557,10 @@ export class HTMLFeatureElement extends HTMLElement {
       json.geometry.type = 'GeometryCollection';
       json.geometry.geometries = [];
       for (let shape of shapes) {
-        json.geometry.geometries.push(
-          Util._geometry2geojson(shape, source, dest, options.transform)
-        );
+        json.geometry.geometries.push(Util._geometry2geojson(shape, toGcrs));
       }
     } else {
-      json.geometry = Util._geometry2geojson(
-        shapes[0],
-        source,
-        dest,
-        options.transform
-      );
+      json.geometry = Util._geometry2geojson(shapes[0], toGcrs);
     }
     return json;
   }
