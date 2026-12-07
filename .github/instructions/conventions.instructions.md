@@ -443,9 +443,16 @@ still live in per-machine repo memory; this section is the committed state.
 - DEFERRED: `media` attribute on `<map-style>`/`<map-link>` (needs
   `map.matchMedia`, Phase 10/12). `<map-extent>`-child styles: see "Layer-scoped
   styles must reach templated `<map-link>` sub-layers".
-- Tests: map-style.test.js, map-link-style.test.js (+ fixtures,
-  style-light/dark `.mapml`). map-link-stylesheet.test.js was deleted,
-  superseded by mapml-test core/styleParsing.test.js.
+- Tests: map-style.test.js. map-link-stylesheet.test.js and
+  map-link-style.test.js were deleted, superseded by mapml-test
+  core/styleParsing, elements/map-link/map-link-stylesheet and
+  elements/map-link/map-link-style.
+- Choosing a style rebuilds the layer control's list (LayerControl
+  `_rebuildList`), which removes the radio under the pointer; Chrome then
+  sends the container no `mouseleave`, though the layer's settings close and
+  the pointer is left over the map. `_checkHoverOnNextMove` collapses the
+  control on the next pointer move outside it (unless focus is inside), as
+  the mouseleave would have. Any rebuild under the pointer relies on it.
 
 ### Phase 9 — projection negotiation `<map-link rel=alternate projection>` (Path A DONE)
 - `map-layer.selectAlternateOrChangeProjection()` (ported from MapML.js layer.js)
@@ -1520,11 +1527,12 @@ instead of painting a grid over the data. Live example:
   adjustment in map-area `_geometry`. Fixture corollary: the poster must have
   the map's dimensions or every area shifts — map-area.html uses a 600×400 SVG
   data URI with matching `width`/`height` attributes.
-- Tests: test/map-area.test.js (8) + fixture map-area.html. Upstream ships NO
-  map-area test; scenarios follow MapML-MapLibre tests/map-area.spec.ts but
-  assert native OL state. The click test hit-tests with
-  `map.forEachFeatureAtPixel([125,100], …)` then calls `_activate()` (synthetic
-  mouse coords are unreliable here — see the Playwright gotcha above).
+- Tests: moved to the cross-port suite, mapml-test
+  elements/map-area/map-area.test.js (shapes judged by their colours in
+  OSMTILE and CBMTILE, a click opening the href, the poster hidden,
+  `areas`); test/map-area.test.js and its fixture were deleted. OL's
+  `singleclick` waits out the double-click interval, so two clicks on two
+  areas in quick succession are a double click (which zooms).
 
 ## Cross-port suite (`cross-port-test/`) — renderer-agnostic render assertions
 - Upstream specs assert Leaflet internals (`.leaflet-tile-loaded:nth-child(1)`

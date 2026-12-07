@@ -104,6 +104,7 @@ export class LayerControl extends Control {
   // layer control, so this one would otherwise rebuild against a dead map.
   destroy() {
     this._viewer.removeEventListener('mapml:layerschanged', this._rebuild);
+    this._stopHoverCheck();
   }
 
   // Called by map.addControl / removeControl; wire the map-scoped listeners.
@@ -183,6 +184,36 @@ export class LayerControl extends Control {
       overlays.appendChild(layer.getLayerControlHTML(this._viewer.locale));
     }
     list.appendChild(overlays);
+    if (container.classList.contains('leaflet-control-layers-expanded')) {
+      this._checkHoverOnNextMove();
+    }
+  }
+
+  // Replacing the list removes the element under the pointer (e.g. the style
+  // radio just clicked), and the browser then sends the container no
+  // mouseleave, though the control may have shrunk (the layer's settings
+  // close) and left the pointer over the map. So the control would stay open
+  // until the map moves. Check on the next pointer move instead, as the
+  // mouseleave would have. Focus inside the control keeps it open.
+  _checkHoverOnNextMove() {
+    if (this._hoverCheck) return;
+    this._hoverCheck = (e) => {
+      this._stopHoverCheck();
+      const focused = this._viewer.renderRoot?.activeElement;
+      if (
+        !e.composedPath().includes(this._container) &&
+        !this._container.contains(focused)
+      ) {
+        this._collapse();
+      }
+    };
+    document.addEventListener('mousemove', this._hoverCheck, true);
+  }
+
+  _stopHoverCheck() {
+    if (!this._hoverCheck) return;
+    document.removeEventListener('mousemove', this._hoverCheck, true);
+    this._hoverCheck = null;
   }
 
   _focusFirstCheckbox() {
