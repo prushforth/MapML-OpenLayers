@@ -414,6 +414,13 @@ export class HTMLLayerElement extends HTMLElement {
       }
       this._notifyLayersChanged();
       this._readyReject(error);
+      // As MapML.js layer.js: a response that isn't OK or isn't MapML is
+      // reported to the author; a network failure only rejects whenReady.
+      if (error.message !== 'Failed to fetch') {
+        this.dispatchEvent(
+          new CustomEvent('error', { detail: { target: this } })
+        );
+      }
     }
   }
 
@@ -1027,7 +1034,11 @@ export class HTMLLayerElement extends HTMLElement {
         }
         if (mapExtentLayer.zoomBounds) {
           if (!zoomBounds) {
-            zoomBounds = mapExtentLayer.zoomBounds;
+            zoomBounds = { ...mapExtentLayer.zoomBounds };
+            zoomMax = zoomBounds.maxZoom;
+            zoomMin = zoomBounds.minZoom;
+            maxNativeZoom = zoomBounds.maxNativeZoom;
+            minNativeZoom = zoomBounds.minNativeZoom;
           } else {
             // Extend layer zoombounds
             zoomMax = Math.max(zoomMax, mapExtentLayer.zoomBounds.maxZoom);
@@ -1068,7 +1079,7 @@ export class HTMLLayerElement extends HTMLElement {
       }
       if (layer.zoomBounds) {
         if (!zoomBounds) {
-          zoomBounds = layer.zoomBounds;
+          zoomBounds = { ...layer.zoomBounds };
           zoomMax = zoomBounds.maxZoom;
           zoomMin = zoomBounds.minZoom;
           maxNativeZoom = zoomBounds.maxNativeZoom ?? -Infinity;
