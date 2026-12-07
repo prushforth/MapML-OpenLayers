@@ -14,6 +14,7 @@ import Map from 'ol/Map.js';
 import View from 'ol/View.js';
 import Zoom from 'ol/control/Zoom.js';
 import { defaults as defaultInteractions } from 'ol/interaction/defaults.js';
+import MouseWheelZoom from 'ol/interaction/MouseWheelZoom.js';
 import { transform } from 'ol/proj.js';
 import olCss from 'ol/ol.css?inline';
 
@@ -854,8 +855,14 @@ export const MapmlViewerMixin = (Base) =>
         controls: [this._attributionControl],
         // Replace OpenLayers' split KeyboardPan/KeyboardZoom with a single
         // MapML.js-style handler (Shift/Ctrl+Arrow pan modifiers, whole-level
-        // +/- zoom).
-        interactions: defaultInteractions({ keyboard: false }).extend([
+        // +/- zoom). The wheel, too, ends on a whole level, in one move, as
+        // Leaflet's (zoomSnap 1) does: OpenLayers' default zooms a third of
+        // a level per notch.
+        interactions: defaultInteractions({
+          keyboard: false,
+          mouseWheelZoom: false
+        }).extend([
+          new MouseWheelZoom({ constrainResolution: true }),
           new MapKeyboard()
         ]),
         layers: []
