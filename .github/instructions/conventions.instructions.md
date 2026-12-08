@@ -1633,6 +1633,12 @@ instead of painting a grid over the data. Live example:
   flattened every gcrs feature south of the limit onto that parallel (Arizona
   in CBMTILE drew as a line) and corrupted `<map-feature>`/`<map-layer>.extent`.
   Caught by cross-port core/axisInferring.test.js (CBMTILE).
+- The one REPORTING clamp: in WGS84 (`crs.code === 'EPSG:4326'`),
+  `Util._convertAndFormatPCRS` limits an extent's gcrs corners to ±180/±90,
+  or NaN when its pcrs box misses the earth (cross-port CONTRACT "WGS84
+  extents", mapml-viewer/wgs84Extent). Projection math is untouched; pcrs
+  stays unbounded. WGS84's pcrs axes are `easting`/`northing` (they were
+  `longitude`/`latitude`, bounded by gcrs; no code read them).
 
 ## `<map-feature>` events, subtree observer, zoomTo — DONE (cross-port core/mapFeature)
 - `focus`/`blur`: each feature's MAIN proxy (not sub-ring proxies) re-dispatches
