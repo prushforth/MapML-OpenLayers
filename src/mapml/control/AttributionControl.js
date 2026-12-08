@@ -33,7 +33,7 @@ const MAPS4HTML_W3CCG_ICON =
 
 const maps4htmlAttributionHtml = (locale) =>
   `<img src="${MAPS4HTML_W3CCG_ICON}" class="mapml-cg-logo" alt="${locale.altCGLogo}"> ` +
-  `<a href="https://www.w3.org/community/maps4html/" target="_blank" rel="noopener">Maps for HTML Community Group</a>`;
+  `<a href="https://www.w3.org/community/maps4html/" target="_blank" rel="noopener">${locale.attrCG}</a>`;
 
 // OpenLayers three-diamond brand mark (openlayers.org logo, base64 SVG), inlined
 // so the attribution has no network dependency. Rendered inside the permanent
