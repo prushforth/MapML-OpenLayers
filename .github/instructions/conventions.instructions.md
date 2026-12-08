@@ -802,10 +802,13 @@ still live in per-machine repo memory; this section is the committed state.
   tilematrix zoom == map zoom (1:1), same as the RASTER tile path. This DIFFERS
   from pmtiles (ol-pmtiles builds a 512px grid from the archive header → data
   zoom = display-1). So GeoServer WMTS MVT tiles at tilematrix z render at map
-  zoom z (NOT z+1 like Leaflet/protomaps' 512px quirk). Corollary: data must
-  exist at the tilematrix zoom; the experiment and the cross-port test data
-  carry the Spearfish tiles at z11 and z12 so every port draws at map zoom 12
-  (which tile `{z}` names is mapml-test docs/OPEN-ISSUES.md issue 3).
+  zoom z. That is the contract (mapml-test CONTRACT.md "Vector tile zooms",
+  open issue 3): MapML.js now gives protomaps `levelDiff: 0` for MVT;
+  MapML-MapLibre can't (MapLibre draws only 512px vector tiles,
+  prushforth/MapML-MapLibre#3), hence the z11 tiles in the test data. The
+  grid is cut at the zoom input's `maxNativeZoom`, so past it (shown by a
+  zoom meta) OL draws the max's tiles scaled instead of asking for tiles
+  that don't exist (cross-port templatedPMTilesMVTLayer, MaxZoom fixture).
 - url: `_toOLTemplate(tref, extent.getInputs())` rewrites author var names to OL
   `{z}/{x}/{y}` (order preserved, so `{z}/{y}/{x}.mvt` stays valid — OL fills
   placeholders by name). pmtiles url stays `new URL(tref, getBase())` (archive).

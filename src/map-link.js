@@ -12,6 +12,7 @@
 import TileLayer from 'ol/layer/Tile.js';
 import ImageLayer from 'ol/layer/Image.js';
 import XYZ from 'ol/source/XYZ.js';
+import TileGrid from 'ol/tilegrid/TileGrid.js';
 import ImageSource from 'ol/source/Image.js';
 import { decode } from 'ol/Image.js';
 import { getHeight, getWidth } from 'ol/extent.js';
@@ -715,10 +716,20 @@ export class HTMLLinkElement extends HTMLElement {
     };
     if (kind === 'mvt') {
       // XYZ MVT tiles: rewrite author var names to OL {z}/{x}/{y} and render on
-      // the extent's MapML tile grid (tilematrix zoom == map zoom), like raster.
+      // the extent's MapML tile grid (tilematrix zoom == map zoom), like raster,
+      // up to the zoom input's max: past it, OL draws the max's tiles scaled.
+      const grid = getTileGrid(mProj);
+      const maxNativeZoom = options.zoomBounds?.maxNativeZoom;
       options.url = this._toOLTemplate(this.tref, this._extent.getInputs());
       options.projection = getProjection(mProj);
-      options.tileGrid = getTileGrid(mProj);
+      options.tileGrid = Number.isInteger(maxNativeZoom)
+        ? new TileGrid({
+            extent: grid.getExtent(),
+            origin: grid.getOrigin(0),
+            resolutions: grid.getResolutions().slice(0, maxNativeZoom + 1),
+            tileSize: grid.getTileSize(0)
+          })
+        : grid;
     } else {
       // pmtiles archive: the tref points straight at the .pmtiles file.
       options.url = new URL(this.tref, this.getBase()).href;
