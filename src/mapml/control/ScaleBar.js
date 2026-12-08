@@ -205,22 +205,29 @@ export class ScaleBar extends Control {
   _updateOutput() {
     const inner = this._line;
     if (!inner.style.width) return;
+    // The bar's text, such as "500 m", "2000 km", "500 ft" or "300 mi".
+    const scaleText = inner.textContent.trim().match(/^(\d+)\s*(\w+)$/);
+    if (!scaleText) return;
+    const [, ground, unit] = scaleText;
+    const locale = this._viewer.locale;
+    const units = {
+      m: locale.scaleMeters,
+      km: locale.scaleKilometers,
+      ft: locale.scaleFeet,
+      mi: locale.scaleMiles
+    };
     const px = this._scaleLength(inner);
     let output = '';
     if (this._metric) {
       const distance = parseFloat(
         this._pixelsToDistance(px, 'metric').toFixed(1)
       );
-      output = `${distance} centimeters to ${inner.textContent.trim()}`;
-      output = output.replace(/(\d+)\s*m\b/g, '$1 meters');
-      output = output.replace(/ km/g, ' kilometers');
+      output = `${distance} ${locale.scaleCentimetersTo} ${ground} ${units[unit]}`;
     } else {
       const distance = parseFloat(
         this._pixelsToDistance(px, 'imperial').toFixed(1)
       );
-      output = `${distance} inches to ${inner.textContent.trim()}`;
-      output = output.replace(/ft/g, 'feet');
-      output = output.replace(/mi/g, 'miles');
+      output = `${distance} ${locale.scaleInchesTo} ${ground} ${units[unit]}`;
     }
     this.element.setAttribute('aria-label', output);
     if (this._output) this._output.textContent = output;

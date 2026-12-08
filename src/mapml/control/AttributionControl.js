@@ -31,8 +31,8 @@ import { layerAttribution } from '../utils/license.js';
 const MAPS4HTML_W3CCG_ICON =
   'data:image/x-icon;base64,AAABAAEAEBAAAAEAIABoBAAAFgAAACgAAAAQAAAAIAAAAAEAIAAAAAAAAAQAABMLAAATCwAAAAAAAAAAAAD///8A////AP///wD///8A6/X+N/3+/zL///8A////AP///wD///8A////AP///wD///8A////AP///wD///8A+fz/APn8/wD7/f8A5vP9EZDI+JPL5vyA////B////wD///8A////AP///wD///8A////AP///wD///8A////ADif8wA4n/MAO6DzACSW8msAdO7/MZzz8////yD///8L////Dv///wD///8A////AP///wD///8A////AP///wAOi/EADovxAA6L8QAUjvE3HZDx1Vqw9bF7vvelX7L2wsPg+zbAvPIg9PT9QP///wD///8A////Bv///wD///8A8/n+APP5/gDz+f4A4PD9B2y49p1AoPPXDojw9bjf/EjN3PkAIBvTSDs52PTY1/dwj43pfnp45cHy8fxH////ANvu/QDc7v0A4PD9BFmv9aMAfO//AHnu/5LL+Zb///8A////AKek7T4AAMr/SUXb4gcCzv4AAMj/paPtkf///wBOrf8AT67/AC+c/A1EpPRaJJbySQB97+vA4ft/////AO3s+xgzMdfSAADL/zs32OxNSdzeJyXUv9PT9iz///8A7tuqAO7cqwDi4tAi8fr/AJrQ/QAZjvVCmtD6VtLO9Sg7ONnRAADL/wQAzv8AAMz/V1Te3e7t/Br///8A////ANu9agDSrUQAzJwclfrw14P//vA74eroPsHU9hiBduc6MS7XWyci1UIhHdQ+AADLoC0p1vn///8k////AP///wD///8A////AM+oOozBjwr/xpYb++GvRNil59E+wPjnY/nv/wC6tvIAl5LrAIF26QBhXeFy/Pz+EP///wD///8A7uC6L+DGf5jfxXy9yZ0k5r+JAP/537Vbb+DQDg3Bmuue69e4///+Q////yC3+d9z3vnxN////wD///8A////AMKQBIe8hgD/yJsd+NOvSbfOpTL4////IoThzwAAv5baAL2T/yjKqPopyaftP9Cxx/T9+hT37uMA2reLAPLm1gLDkQccwI0AZty+bE/ew3YZwY0IuPjnx23L9fI1B8Ga+QK/l/8oyqjXRNCz0uf59UH///8A5s6yAKROAADfwZsBw5IIAMGOAADjy4oA4smGAMaGAAalrVQjGcyxeAjBmbQ1za2NQdCyxiHFofR63snM////Ff///wDAhD0A27mQAMOSCADBjgAA4smGAOHIhADKhwAAjqhNAAfIqQAZxqMAEMSeAAC/l70AvZL2UNS4pf///wn///8A5MqqANy7kwDDkggAwY4AAOLJhgDhyIQAyYcAAJGpTwALyasAGcajAAfCmwACwZllAL6WoHzeyk7///8B////AOjStwDdvJUA8/8AAOH/AADgfwAA4BsAAOCBAADBgQAAwQEAANgDAADAAwAAwPMAAAAHAAACBgAAAA4AAP';
 
-const MAPS4HTML_ATTRIBUTION_HTML =
-  `<img src="${MAPS4HTML_W3CCG_ICON}" class="mapml-cg-logo" alt="W3C Community and Business Groups logo"> ` +
+const maps4htmlAttributionHtml = (locale) =>
+  `<img src="${MAPS4HTML_W3CCG_ICON}" class="mapml-cg-logo" alt="${locale.altCGLogo}"> ` +
   `<a href="https://www.w3.org/community/maps4html/" target="_blank" rel="noopener">Maps for HTML Community Group</a>`;
 
 // OpenLayers three-diamond brand mark (openlayers.org logo, base64 SVG), inlined
@@ -46,8 +46,8 @@ const OPENLAYERS_ATTRIBUTION_HTML =
   `<img src="${OPENLAYERS_LOGO_ICON}" class="mapml-ol-logo" alt="">OpenLayers</a>`;
 
 // Fixed, always-present attributions in display order (left-to-right).
-const FIXED_ATTRIBUTIONS = [
-  MAPS4HTML_ATTRIBUTION_HTML,
+const fixedAttributions = (locale) => [
+  maps4htmlAttributionHtml(locale),
   OPENLAYERS_ATTRIBUTION_HTML
 ];
 
@@ -86,9 +86,10 @@ export class AttributionControl extends Attribution {
   // order, then any other source attributions in insertion order.
   // Overrides OL's private hook (mirrors MapML-MapLibre).
   collectSourceAttributions_(frameState) {
+    const fixed = fixedAttributions(this._locale());
     const sources = super
       .collectSourceAttributions_(frameState)
-      .filter((a) => !FIXED_ATTRIBUTIONS.includes(a));
+      .filter((a) => !fixed.includes(a));
     // As MapML.js (MapLayer.getAttribution), a checked layer's license shows
     // whatever the layer draws, and wherever it is: OL only lists the
     // attributions of the sources a frame draws.
@@ -98,7 +99,7 @@ export class AttributionControl extends Attribution {
       .filter(Boolean);
     return [
       this._shortcutsButtonHtml(),
-      ...FIXED_ATTRIBUTIONS,
+      ...fixed,
       ...new Set([...licenses, ...sources])
     ];
   }
@@ -150,7 +151,7 @@ export class AttributionControl extends Attribution {
     // keys, and FeatureIndex's arrow keys between features.
     dialog.innerHTML =
       `<b>${locale.kbdShortcuts} </b>` +
-      `<button type="button" aria-label="Close" class="shortcuts-close mapml-button"><span aria-hidden="true">&#10005;</span></button>` +
+      `<button type="button" aria-label="${locale.btnClose}" class="shortcuts-close mapml-button"><span aria-hidden="true">&#10005;</span></button>` +
       `<ul><b>${locale.kbdMovement}</b>` +
       `<li><kbd>&#8593;</kbd> ${locale.kbdPanUp}</li>` +
       `<li><kbd>&#8595;</kbd> ${locale.kbdPanDown}</li>` +

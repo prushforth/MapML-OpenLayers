@@ -60,7 +60,7 @@
     "eslint-config-prettier": "^9.1.0",
     "globals": "^15.12.0",
     "jsdom": "^30.0.1",
-    "mapml-extension": "git+https://github.com/Maps4HTML/mapml-extension.git",
+    "mapml-extension": "git+https://github.com/prushforth/mapml-extension.git#36aa80d6e18ef52f8c9ceb76baf92cd4fda33b41",
     "ol": "^10.10.0",
     "playwright": "^1.61.1",
     "prettier": "^3.3.3",

@@ -26,9 +26,9 @@ export class LayerControl extends Control {
     const toggle = document.createElement('a');
     toggle.className = 'leaflet-control-layers-toggle';
     toggle.href = '#';
-    toggle.title = 'Layers';
+    toggle.title = viewer.locale.btnLayers;
     toggle.setAttribute('role', 'button');
-    toggle.setAttribute('aria-label', 'Layers');
+    toggle.setAttribute('aria-label', viewer.locale.btnLayers);
 
     const list = document.createElement('div');
     list.className = 'leaflet-control-layers-list';

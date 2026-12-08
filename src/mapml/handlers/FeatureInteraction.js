@@ -341,7 +341,7 @@ export class FeatureInteraction {
     const closeButton = document.createElement('button');
     closeButton.type = 'button';
     closeButton.className = 'mapml-popup-close-button';
-    closeButton.setAttribute('aria-label', 'Close popup');
+    closeButton.setAttribute('aria-label', locale.btnClosePopup);
     closeButton.innerHTML = "<span aria-hidden='true'>&#215;</span>";
     closeButton.addEventListener('click', () => this.closePopup());
 
