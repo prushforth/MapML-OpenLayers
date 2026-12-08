@@ -27,6 +27,7 @@ import { MapFeatureLayer } from './MapFeatureLayer.js';
 import { insertByPosition } from '../elementSupport/layers/calculatePosition.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
 import { toPoint as point } from '../geometry/Point.js';
+import { Util } from '../utils/Util.js';
 
 // Substitute `{name}` tokens, invoking function-valued members (select/hidden
 // query vars). Port of Leaflet's `Util.template` used by the reference layer.
@@ -261,6 +262,14 @@ export class TemplatedFeaturesOrTilesLayer {
     if (p.right) obj[p.right] = maxX;
     if (p.top) obj[p.top] = maxY;
     if (p.bottom) obj[p.bottom] = minY;
+    const gcrs = Util.pcrsBoundsToGcrsBounds(
+      bounds(point(minX, minY), point(maxX, maxY)),
+      window.M[this._projection]
+    );
+    obj[p.gcrsleft] = gcrs.min.x;
+    obj[p.gcrsright] = gcrs.max.x;
+    obj[p.gcrstop] = gcrs.max.y;
+    obj[p.gcrsbottom] = gcrs.min.y;
     const reserved = [
       'width',
       'height',
@@ -268,6 +277,10 @@ export class TemplatedFeaturesOrTilesLayer {
       'right',
       'top',
       'bottom',
+      'gcrsleft',
+      'gcrsright',
+      'gcrstop',
+      'gcrsbottom',
       'zoom'
     ];
     for (const v in p) {
@@ -377,15 +390,19 @@ export class TemplatedFeaturesOrTilesLayer {
         type === 'location' &&
         (units === 'pcrs' || units === 'gcrs')
       ) {
+        // the axis names the coordinate system: longitude and latitude are
+        // filled from the gcrs box of the view, easting and northing from its
+        // pcrs box
+        const cs = axis === 'longitude' || axis === 'latitude' ? 'gcrs' : '';
         switch (axis) {
           case 'x':
           case 'longitude':
           case 'easting':
             if (position) {
               if (position.match(/.*?-left/i)) {
-                param.left = name;
+                param[cs + 'left'] = name;
               } else if (position.match(/.*?-right/i)) {
-                param.right = name;
+                param[cs + 'right'] = name;
               }
             }
             break;
@@ -394,9 +411,9 @@ export class TemplatedFeaturesOrTilesLayer {
           case 'northing':
             if (position) {
               if (position.match(/top-.*?/i)) {
-                param.top = name;
+                param[cs + 'top'] = name;
               } else if (position.match(/bottom-.*?/i)) {
-                param.bottom = name;
+                param[cs + 'bottom'] = name;
               }
             }
             break;

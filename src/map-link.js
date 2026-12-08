@@ -545,7 +545,8 @@ export class HTMLLinkElement extends HTMLElement {
       attributions: this._attribution()
     };
     // A tref that only references zoom/column/row maps 1:1 onto OL's `{z}/{x}/{y}`
-    // URL template. A BBOX/WMS-GetMap tref (easting/northing corner inputs) or one
+    // URL template. A BBOX/WMS-GetMap tref (corner inputs, on easting/northing
+    // or longitude/latitude axes) or one
     // with a <map-select>/hidden variable needs the tile's PCRS corners computed
     // per request, so build a tileUrlFunction. Port of MapML.js
     // TemplatedTileLayer.getTileUrl (`_tileMatrixToPCRSPosition` per corner).
@@ -554,10 +555,9 @@ export class HTMLLinkElement extends HTMLElement {
       : null;
     if (
       tileVars &&
-      (tileVars.left ||
-        tileVars.right ||
-        tileVars.top ||
-        tileVars.bottom ||
+      (['left', 'right', 'top', 'bottom'].some(
+        (edge) => tileVars[edge] || tileVars['gcrs' + edge]
+      ) ||
         Object.keys(tileVars.extras).length)
     ) {
       sourceOptions.tileUrlFunction = (tileCoord) =>
@@ -902,8 +902,29 @@ export class HTMLLinkElement extends HTMLElement {
     obj[ev.right] = maxX;
     obj[ev.top] = maxY;
     obj[ev.bottom] = minY;
+    const gcrs = Util.pcrsBoundsToGcrsBounds(
+      bounds(point(minX, minY), point(maxX, maxY)),
+      window.M[this.getMapEl().projection]
+    );
+    obj[ev.gcrsleft] = gcrs.min.x;
+    obj[ev.gcrsright] = gcrs.max.x;
+    obj[ev.gcrstop] = gcrs.max.y;
+    obj[ev.gcrsbottom] = gcrs.min.y;
     for (const v in ev) {
-      if (['width', 'height', 'left', 'right', 'top', 'bottom'].indexOf(v) < 0) {
+      if (
+        [
+          'width',
+          'height',
+          'left',
+          'right',
+          'top',
+          'bottom',
+          'gcrsleft',
+          'gcrsright',
+          'gcrstop',
+          'gcrsbottom'
+        ].indexOf(v) < 0
+      ) {
         obj[v] = typeof ev[v] === 'function' ? ev[v]() : ev[v];
       }
     }
@@ -935,14 +956,18 @@ export class HTMLLinkElement extends HTMLElement {
         type === 'location' &&
         (units === 'pcrs' || units === 'gcrs')
       ) {
+        // the axis names the coordinate system: longitude and latitude are
+        // filled from the gcrs box of the view, easting and northing from its
+        // pcrs box
+        const cs = axis === 'longitude' || axis === 'latitude' ? 'gcrs' : '';
         switch (axis) {
           case 'longitude':
           case 'easting':
             if (position) {
               if (position.match(/.*?-left/i)) {
-                extentVarNames.extent.left = name;
+                extentVarNames.extent[cs + 'left'] = name;
               } else if (position.match(/.*?-right/i)) {
-                extentVarNames.extent.right = name;
+                extentVarNames.extent[cs + 'right'] = name;
               }
             }
             break;
@@ -950,9 +975,9 @@ export class HTMLLinkElement extends HTMLElement {
           case 'northing':
             if (position) {
               if (position.match(/top-.*?/i)) {
-                extentVarNames.extent.top = name;
+                extentVarNames.extent[cs + 'top'] = name;
               } else if (position.match(/bottom-.*?/i)) {
-                extentVarNames.extent.bottom = name;
+                extentVarNames.extent[cs + 'bottom'] = name;
               }
             }
             break;
@@ -1011,6 +1036,9 @@ export class HTMLLinkElement extends HTMLElement {
         position = el.getAttribute('position'),
         select = el.tagName.toLowerCase() === 'map-select';
       if (type === 'location' && units === 'tilematrix') {
+        // the axis names the coordinate system: a tile's longitude and
+        // latitude corners come from its gcrs box
+        const cs = axis === 'longitude' || axis === 'latitude' ? 'gcrs' : '';
         switch (axis) {
           case 'column':
             tv.col = name;
@@ -1020,13 +1048,15 @@ export class HTMLLinkElement extends HTMLElement {
             break;
           case 'longitude':
           case 'easting':
-            if (position && position.match(/.*?-left/i)) tv.left = name;
-            else if (position && position.match(/.*?-right/i)) tv.right = name;
+            if (position && position.match(/.*?-left/i)) tv[cs + 'left'] = name;
+            else if (position && position.match(/.*?-right/i))
+              tv[cs + 'right'] = name;
             break;
           case 'latitude':
           case 'northing':
-            if (position && position.match(/top-.*?/i)) tv.top = name;
-            else if (position && position.match(/bottom-.*?/i)) tv.bottom = name;
+            if (position && position.match(/top-.*?/i)) tv[cs + 'top'] = name;
+            else if (position && position.match(/bottom-.*?/i))
+              tv[cs + 'bottom'] = name;
             break;
           default:
         }
@@ -1054,6 +1084,21 @@ export class HTMLLinkElement extends HTMLElement {
     if (tileVars.right) obj[tileVars.right] = maxX;
     if (tileVars.top) obj[tileVars.top] = maxY;
     if (tileVars.bottom) obj[tileVars.bottom] = minY;
+    if (
+      tileVars.gcrsleft ||
+      tileVars.gcrsright ||
+      tileVars.gcrstop ||
+      tileVars.gcrsbottom
+    ) {
+      const gcrs = Util.pcrsBoundsToGcrsBounds(
+        bounds(point(minX, minY), point(maxX, maxY)),
+        window.M[this.getMapEl().projection]
+      );
+      obj[tileVars.gcrsleft] = gcrs.min.x;
+      obj[tileVars.gcrsright] = gcrs.max.x;
+      obj[tileVars.gcrstop] = gcrs.max.y;
+      obj[tileVars.gcrsbottom] = gcrs.min.y;
+    }
     if (tileVars.col) obj[tileVars.col] = x;
     // TMS inverts the row: identical math to OL's `{-y}` placeholder and to
     // MapML.js's `_globalTileRange.max.y - coords.y`.
@@ -1167,6 +1212,9 @@ export class HTMLLinkElement extends HTMLElement {
       } else if (type === 'height') {
         queryVarNames.query.height = name;
       } else if (type === 'location') {
+        // the axis names the coordinate system: a map or tile box's longitude
+        // and latitude corners are filled from its gcrs box
+        const cs = axis === 'longitude' || axis === 'latitude' ? 'gcrs' : '';
         switch (axis) {
           case 'x':
           case 'y':
@@ -1181,17 +1229,17 @@ export class HTMLLinkElement extends HTMLElement {
                 if (rel === 'pixel') {
                   queryVarNames.query.pixelleft = name;
                 } else if (rel === 'tile') {
-                  queryVarNames.query.tileleft = name;
+                  queryVarNames.query[cs + 'tileleft'] = name;
                 } else {
-                  queryVarNames.query.mapleft = name;
+                  queryVarNames.query[cs + 'mapleft'] = name;
                 }
               } else if (position.match(/.*?-right/i)) {
                 if (rel === 'pixel') {
                   queryVarNames.query.pixelright = name;
                 } else if (rel === 'tile') {
-                  queryVarNames.query.tileright = name;
+                  queryVarNames.query[cs + 'tileright'] = name;
                 } else {
-                  queryVarNames.query.mapright = name;
+                  queryVarNames.query[cs + 'mapright'] = name;
                 }
               }
             } else {
@@ -1205,17 +1253,17 @@ export class HTMLLinkElement extends HTMLElement {
                 if (rel === 'pixel') {
                   queryVarNames.query.pixeltop = name;
                 } else if (rel === 'tile') {
-                  queryVarNames.query.tiletop = name;
+                  queryVarNames.query[cs + 'tiletop'] = name;
                 } else {
-                  queryVarNames.query.maptop = name;
+                  queryVarNames.query[cs + 'maptop'] = name;
                 }
               } else if (position.match(/bottom-.*?/i)) {
                 if (rel === 'pixel') {
                   queryVarNames.query.pixelbottom = name;
                 } else if (rel === 'tile') {
-                  queryVarNames.query.tilebottom = name;
+                  queryVarNames.query[cs + 'tilebottom'] = name;
                 } else {
-                  queryVarNames.query.mapbottom = name;
+                  queryVarNames.query[cs + 'mapbottom'] = name;
                 }
               }
             } else {

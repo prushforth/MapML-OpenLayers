@@ -24,6 +24,7 @@
 import { MapFeatureLayer } from '../layers/MapFeatureLayer.js';
 import { toPoint as point } from '../geometry/Point.js';
 import { toBounds as bounds } from '../geometry/Bounds.js';
+import { Util } from '../utils/Util.js';
 
 // A query response may come from anyone, so its result's properties are
 // shown only in the popup's sandboxed <iframe>. Everywhere else (the result
@@ -222,6 +223,22 @@ export class QueryHandler {
       obj[q.tileleft] = tcrs2pcrs(tileBounds.min).x;
       obj[q.tiletop] = tcrs2pcrs(tileBounds.min).y;
       obj[q.tileright] = tcrs2pcrs(tileBounds.max).x;
+      for (const [box, pcrsBox] of [
+        [
+          'map',
+          bounds(
+            tcrs2pcrs(tcrsClickLoc.subtract(size.divideBy(2))),
+            tcrs2pcrs(tcrsClickLoc.add(size.divideBy(2)))
+          )
+        ],
+        ['tile', bounds(tcrs2pcrs(tileBounds.min), tcrs2pcrs(tileBounds.max))]
+      ]) {
+        const gcrs = Util.pcrsBoundsToGcrsBounds(pcrsBox, crs);
+        obj[q[`gcrs${box}left`]] = gcrs.min.x;
+        obj[q[`gcrs${box}right`]] = gcrs.max.x;
+        obj[q[`gcrs${box}top`]] = gcrs.max.y;
+        obj[q[`gcrs${box}bottom`]] = gcrs.min.y;
+      }
 
       // copy any hidden/select variables (non-role keys) into the values
       const roles = [
@@ -251,7 +268,15 @@ export class QueryHandler {
         'pixeltop',
         'pixelbottom',
         'pixelleft',
-        'pixelright'
+        'pixelright',
+        'gcrsmapleft',
+        'gcrsmapright',
+        'gcrsmaptop',
+        'gcrsmapbottom',
+        'gcrstileleft',
+        'gcrstileright',
+        'gcrstiletop',
+        'gcrstilebottom'
       ];
       for (const v in q) {
         if (roles.indexOf(v) < 0) {

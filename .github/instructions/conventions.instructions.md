@@ -1639,6 +1639,15 @@ instead of painting a grid over the data. Live example:
   extents", mapml-viewer/wgs84Extent). Projection math is untouched; pcrs
   stays unbounded. WGS84's pcrs axes are `easting`/`northing` (they were
   `longitude`/`latitude`, bounded by gcrs; no code read them).
+- LOCATION INPUTS: an input's `axis` names its coordinate system (cross-port
+  CONTRACT "Location inputs", layers/gcrsLocationInputs). Positioned
+  longitude/latitude inputs are recorded under `gcrsleft`/`gcrsright`/
+  `gcrstop`/`gcrsbottom` (image `_setUpExtentTemplateVars`, features
+  `_setUpTemplateVars`, tile `_setUpTileTemplateVars`, query `gcrsmap*`/
+  `gcrstile*`) and filled from `Util.pcrsBoundsToGcrsBounds` (ported from
+  MapML.js): corners in OSMTILE/WGS84, NOT clamped to the earth (a request
+  is for what's drawn over the view); elsewhere the box round the edges,
+  every longitude when it crosses the antimeridian or holds a pole.
 
 ## `<map-feature>` events, subtree observer, zoomTo — DONE (cross-port core/mapFeature)
 - `focus`/`blur`: each feature's MAIN proxy (not sub-ring proxies) re-dispatches
