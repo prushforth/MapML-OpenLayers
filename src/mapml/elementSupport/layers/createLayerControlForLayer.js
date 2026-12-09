@@ -59,22 +59,8 @@ export function createLayerControlForLayer(layerEl, locale) {
   nameSpan.className = 'mapml-layer-item-name';
   const nameId = `mapml-layer-item-name-${nextControlId()}`;
   nameSpan.id = nameId;
-  if (layerEl._legendUrl) {
-    // `_legendUrl` is scheme-allowlisted by map-layer's `_parseLegend`, so it
-    // is safe to assign to `.href`; `noopener noreferrer` closes the
-    // reverse-tabnabbing and referrer-leak channels for the author-supplied
-    // cross-origin destination.
-    const legendLink = document.createElement('a');
-    legendLink.text = ' ' + layerEl.label;
-    legendLink.href = layerEl._legendUrl;
-    legendLink.target = '_blank';
-    legendLink.rel = 'noopener noreferrer';
-    legendLink.draggable = false;
-    nameSpan.appendChild(legendLink);
-  } else {
-    // textContent (not innerHTML) so a malicious label can't inject markup.
-    nameSpan.textContent = layerEl.label;
-  }
+  // textContent (not innerHTML) so a malicious label can't inject markup.
+  nameSpan.textContent = layerEl.label;
   fieldset.setAttribute('aria-labelledby', nameId);
   toggleLabel.appendChild(nameSpan);
   layerEl._layerControlLabel = nameSpan;
@@ -138,6 +124,45 @@ export function createLayerControlForLayer(layerEl, locale) {
   });
   opacityDetails.appendChild(opacitySlider);
   layerEl._opacitySlider = opacitySlider;
+
+  // Legend, after the opacity, as in MapML.js
+  if (layerEl._legendUrl) {
+    // `_legendUrl` is scheme-allowlisted by map-layer's `_parseLegend`, so it
+    // is safe to assign to `.href` and `.src`; `noopener noreferrer` closes the
+    // reverse-tabnabbing and referrer-leak channels for the author-supplied
+    // cross-origin destination.
+    const legendControl = document.createElement('details');
+    legendControl.className = 'mapml-layer-item-legend mapml-control-layers';
+    const legendSummary = document.createElement('summary');
+    legendSummary.textContent = locale.lmLegend;
+    legendControl.appendChild(legendSummary);
+
+    const legendLink = document.createElement('a');
+    legendLink.href = layerEl._legendUrl;
+    legendLink.target = '_blank';
+    legendLink.rel = 'noopener noreferrer';
+    legendLink.draggable = false;
+    legendLink.className = 'mapml-layer-item-legend-link';
+
+    const legendImage = document.createElement('img');
+    legendImage.alt = `${layerEl.label} ${locale.lmLegend}`;
+    // as the link's `noreferrer`: loading the image doesn't tell the
+    // author-supplied host which page it is shown on
+    legendImage.referrerPolicy = 'no-referrer';
+    legendImage.loading = 'lazy';
+    legendImage.decoding = 'async';
+    legendImage.className = 'mapml-layer-item-legend-image';
+    // last, once the policy and lazy loading are in place
+    legendImage.src = layerEl._legendUrl;
+    legendImage.addEventListener('error', () => {
+      legendLink.textContent = locale.lmOpenInNewTab;
+      legendImage.remove();
+    });
+
+    legendLink.appendChild(legendImage);
+    legendControl.appendChild(legendLink);
+    settings.appendChild(legendControl);
+  }
 
   // Alternate-style radio group (rel=style / self style). Ported from MapML.js
   // layer.js `getAlternateStyles`: only emitted when a layer advertises two or

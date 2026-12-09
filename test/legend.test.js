@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 /**
  * `<map-link rel="legend">`: the `<map-layer>`'s `legendLinks` (ported from
  * MapML.js layer.js). What the layer control does with a legend link is
- * tested in mapml-test elements/map-link/map-link-security.test.js.
+ * tested in mapml-test layers/layerLegend.test.js and
+ * elements/map-link/map-link-security.test.js.
  */
 
 // 1×1 transparent PNG so tile requests never hit the network.
