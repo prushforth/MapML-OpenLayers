@@ -45,6 +45,7 @@ export class LayerControl extends Control {
     this._expand = (event) => {
       event?.preventDefault();
       container.classList.add('leaflet-control-layers-expanded');
+      this._fitToMap();
       // Keyboard-triggered "clicks" have detail === 0; move focus to the
       // first checkbox so the list is immediately navigable (MapML.js's
       // _focusFirstLayer). A mouseenter has detail 0 too, but hovering leaves
@@ -93,6 +94,16 @@ export class LayerControl extends Control {
       }
     };
 
+    // As MapML.js: fit the list to the map as the control opens (Leaflet's
+    // expand()), and again whenever the list's content or the map changes
+    // size while it is open, e.g. when a layer's settings or legend opens.
+    // A frame later, as fitting can itself resize what is observed (the
+    // scrollbar narrows the list).
+    this._fitObserver = new ResizeObserver(() => {
+      cancelAnimationFrame(this._fitFrame);
+      this._fitFrame = requestAnimationFrame(() => this._fitToMap());
+    });
+
     this._rebuild = () => this._rebuildList();
     viewer.addEventListener('mapml:layerschanged', this._rebuild);
 
@@ -105,6 +116,8 @@ export class LayerControl extends Control {
   destroy() {
     this._viewer.removeEventListener('mapml:layerschanged', this._rebuild);
     this._stopHoverCheck();
+    this._fitObserver.disconnect();
+    cancelAnimationFrame(this._fitFrame);
   }
 
   // Called by map.addControl / removeControl; wire the map-scoped listeners.
@@ -115,9 +128,11 @@ export class LayerControl extends Control {
       previous
         .getTargetElement()
         ?.removeEventListener('touchstart', this._outsideTouch);
+      this._fitObserver.unobserve(previous.getViewport());
     }
     super.setMap(map);
     if (map) {
+      this._fitObserver.observe(map.getViewport());
       // Auto-collapse on pan/zoom and on any touch outside the control.
       // OL dispatches the map's first movestart (+ moveend) on its SECOND
       // frame, i.e. once tiles arrive, well after load and with nothing
@@ -153,6 +168,10 @@ export class LayerControl extends Control {
       return;
     }
     list.replaceChildren();
+    if (this._overlays) {
+      this._fitObserver.unobserve(this._overlays);
+      this._overlays = null;
+    }
     // `hidden` map-layers are hidden from the control (rendering follows
     // `checked` only), matching MapML.js. A layer whose `media` query no longer
     // matches (`_mql` present and not matching) is removed entirely (MapML.js
@@ -184,6 +203,8 @@ export class LayerControl extends Control {
       overlays.appendChild(layer.getLayerControlHTML(this._viewer.locale));
     }
     list.appendChild(overlays);
+    this._overlays = overlays;
+    this._fitObserver.observe(overlays);
     if (container.classList.contains('leaflet-control-layers-expanded')) {
       this._checkHoverOnNextMove();
     }
@@ -214,6 +235,31 @@ export class LayerControl extends Control {
     if (!this._hoverCheck) return;
     document.removeEventListener('mousemove', this._hoverCheck, true);
     this._hoverCheck = null;
+  }
+
+  // Leaflet's Control.Layers expand() sizing, for an open control (MapML.js
+  // LayerControl _fitToMap): cap the list at the map's height, less the
+  // control's offset and 50px, and let it scroll. scrollHeight is the
+  // content's height whether the list is capped or not, so refitting keeps
+  // the list's scroll position.
+  _fitToMap() {
+    const map = this.getMap();
+    const list = this._list;
+    if (
+      !map ||
+      !this._container.classList.contains('leaflet-control-layers-expanded')
+    ) {
+      return;
+    }
+    const acceptableHeight =
+      map.getViewport().clientHeight - (this._container.offsetTop + 50);
+    if (acceptableHeight < list.scrollHeight) {
+      list.classList.add('leaflet-control-layers-scrollbar');
+      list.style.height = `${acceptableHeight}px`;
+    } else {
+      list.classList.remove('leaflet-control-layers-scrollbar');
+      list.style.height = '';
+    }
   }
 
   _focusFirstCheckbox() {

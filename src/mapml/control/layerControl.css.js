@@ -78,6 +78,14 @@ export const layerControlCss = /* css */ `
   min-width: 180px;
 }
 
+/* A list taller than the map scrolls (LayerControl _fitToMap); from
+   leaflet.css. */
+.mapml-layer-control .leaflet-control-layers-scrollbar {
+  overflow-y: scroll;
+  overflow-x: hidden;
+  padding-right: 5px;
+}
+
 .mapml-layer-control fieldset {
   border: none;
   margin: 0;
