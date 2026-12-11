@@ -170,7 +170,7 @@ export class HTMLExtentElement extends HTMLElement {
       return;
     }
     this._viewer = Util.getClosest(this, 'mapml-viewer,map[is="web-map"]');
-    if (!this._viewer) {
+    if (!this._viewer || Util.isFallbackMap(this._viewer)) {
       return;
     }
     // Ported from MapML.js map-extent.js: units may name a custom projection

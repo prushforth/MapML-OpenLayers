@@ -186,6 +186,7 @@ export class HTMLLinkElement extends HTMLElement {
     ) {
       return;
     }
+    if (Util.isFallbackMap(this.getMapEl())) return;
     this._hasConnected = true;
     this._viewer = Util.getClosest(this, 'mapml-viewer,map[is="web-map"]');
     this._extent = this.closest('map-extent');

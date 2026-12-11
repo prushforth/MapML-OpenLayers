@@ -133,6 +133,7 @@ export class HTMLStyleElement extends HTMLElement {
   }
 
   async connectedCallback() {
+    if (Util.isFallbackMap(this.getMapEl())) return;
     this._hasConnected = true;
     // If the parent is a shadow root, the host (a <map-layer> or <map-link>) is
     // the styling target; otherwise the light-DOM parent element.

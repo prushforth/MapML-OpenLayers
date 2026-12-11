@@ -144,6 +144,7 @@ export class HTMLTileElement extends HTMLElement {
     ) {
       return;
     }
+    if (Util.isFallbackMap(this.getMapEl())) return;
     this._initialZoom = this.hasAttribute('zoom')
       ? +this.getAttribute('zoom')
       : this.getMapEl()?.zoom ?? 0;

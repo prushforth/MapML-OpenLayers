@@ -161,6 +161,7 @@ export class HTMLFeatureElement extends HTMLElement {
     ) {
       return;
     }
+    if (Util.isFallbackMap(this.getMapEl())) return;
     this._hasConnected = true;
     // Resolve the owning element: a light-DOM <map-layer>, or — when this
     // feature was grafted into a <map-link rel=features> shadow root — the

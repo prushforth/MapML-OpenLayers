@@ -267,7 +267,7 @@ export class HTMLLayerElement extends HTMLElement {
     // the full teardown/rebuild. Ported from MapML.js layer.js.
     if (this.hasAttribute('data-moving')) return;
     this._viewer = this.closest('mapml-viewer,map[is="web-map"]');
-    if (!this._viewer) {
+    if (!this._viewer || Util.isFallbackMap(this._viewer)) {
       return;
     }
     await this._viewer.whenReady();

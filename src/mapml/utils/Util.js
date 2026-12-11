@@ -1536,6 +1536,13 @@ export const Util = {
     view.setZoom(zoom);
     viewer._updateMapCenter();
   },
+  // A <map is="web-map"> that never became one, as in a browser without
+  // customized built-ins (WebKit): a plain <map>, whose <img usemap> image map
+  // is the page's content. The MapML elements in it leave it alone. Ported
+  // from MapML.js Util.js.
+  isFallbackMap(mapEl) {
+    return mapEl instanceof HTMLMapElement && !('whenReady' in mapEl);
+  },
   getClosest(node, selector) {
     if (!node) {
       return null;
